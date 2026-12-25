@@ -1,5 +1,6 @@
-import { bindings, defineConfig, exports } from "cf/config";
+import { bindings, defineConfig, exports, triggers } from "cf/config";
 import {
+  aiJobsQueueName,
   apiWorkerName,
   customDomains,
   databaseName,
@@ -7,6 +8,7 @@ import {
   LOCAL_DATABASE_ID,
 } from "../../config/environments.ts";
 import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
+import type { AiJobMessage } from "./src/services/ai-jobs.ts";
 
 export default defineConfig(({ mode }) => {
   const environment = environmentFor(mode);
@@ -25,12 +27,18 @@ export default defineConfig(({ mode }) => {
         // API quản trị. Không có địa chỉ công khai: chỉ CMS gọi được, qua service binding.
         Admin: exports.worker(),
       },
+      triggers: [
+        // Mỗi lần một job, vì một lần gọi nhà cung cấp có thể mất vài phút.
+        triggers.queue({ name: aiJobsQueueName(environment), maxBatchSize: 1, maxRetries: 3 }),
+        triggers.scheduled({ schedule: "*/10 * * * *" }),
+      ],
       env: {
         DB: bindings.d1({
           name: databaseName(environment),
           ...(deployed ? {} : { id: LOCAL_DATABASE_ID }),
         }),
         FILES: bindings.r2({ name: `app-hub-files${environment.suffix}` }),
+        AI_JOBS: bindings.queue<AiJobMessage>({ name: aiJobsQueueName(environment) }),
         EMAIL: bindings.sendEmail({ allowedSenderAddresses: [environment.emailFrom] }),
         EMAIL_FROM: bindings.text<string>(environment.emailFrom),
         ENVIRONMENT: bindings.text<typeof environment.name>(environment.name),

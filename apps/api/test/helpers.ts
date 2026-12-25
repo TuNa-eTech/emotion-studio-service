@@ -1,6 +1,6 @@
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { expect } from "vitest";
+import { expect, vi } from "vitest";
 import { createAdminApp } from "../src/routes/admin/index.ts";
 import { createPublicApp } from "../src/routes/public/index.ts";
 
@@ -32,6 +32,28 @@ export async function createTestApp(): Promise<string> {
   const slug = `app-${crypto.randomUUID()}`;
   await admin("POST", "/apps", { slug, name: "App thử", tagline: "" }, 201);
   return slug;
+}
+
+export const postAuth = (path: string, body: unknown, headers: HeadersInit = {}) =>
+  publicFetch(`/auth${path}`, {
+    method: "POST",
+    body: JSON.stringify(body),
+    headers: { "Content-Type": "application/json", Origin: env.SITE_ORIGIN, ...headers },
+  });
+
+/** Đăng nhập bằng mã email và trả về Bearer token. */
+export async function signIn(email: string): Promise<string> {
+  const send = vi.spyOn(env.EMAIL, "send").mockResolvedValue({ messageId: "test" });
+  try {
+    expect((await postAuth("/email-otp/send-verification-otp", { email, type: "sign-in" })).status).toBe(200);
+    const message = send.mock.calls[0]?.[0] as unknown as { subject: string };
+    const otp = message.subject.slice(0, 6);
+    const response = await postAuth("/sign-in/email-otp", { email, otp });
+    expect(response.status).toBe(200);
+    return response.headers.get("set-auth-token") ?? "";
+  } finally {
+    send.mockRestore();
+  }
 }
 
 async function sha256(content: Uint8Array): Promise<string> {

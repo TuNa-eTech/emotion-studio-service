@@ -4,7 +4,7 @@ Backend, CMS và landing page cho Emotion Studio, chạy trên Cloudflare Worker
 
 | Thư mục | Là gì | Địa chỉ local |
 | --- | --- | --- |
-| `apps/api` | API (Hono, D1, R2) | http://localhost:8787 |
+| `apps/api` | API (Hono, D1, R2, Queues) | http://localhost:8787 |
 | `apps/cms` | Trang quản trị (React, TanStack Router + Query, shadcn/ui) | http://localhost:5173 |
 | `apps/landing` | Trang giới thiệu, blog, changelog, trang duyệt đăng nhập (Astro) | http://localhost:4321 |
 | `packages/contracts` | Schema Zod dùng chung cho cả ba app | |
@@ -56,11 +56,12 @@ Làm từng môi trường một. Ví dụ dưới đây là `staging`; với pr
 1. Thay `example.com` trong `config/environments.ts`. Tên miền phải nằm trong tài khoản Cloudflare của bạn.
 2. Bật Email Sending cho tên miền của `emailFrom`.
 3. Tạo ứng dụng Cloudflare Access (self-hosted) cho tên miền CMS và chọn ai được vào. Điền `teamDomain` và `aud` vào `config/environments.ts`. Bỏ trống thì API quản trị từ chối mọi yêu cầu.
-4. Đăng nhập và tạo database. R2 bucket được tạo tự động khi deploy.
+4. Đăng nhập, tạo database và hàng đợi cho job AI. R2 bucket được tạo tự động khi deploy.
 
    ```bash
    pnpm --filter @app-hub/api exec cf auth login
    pnpm --filter @app-hub/api exec cf d1 create --name app-hub-staging
+   pnpm --filter @app-hub/api exec cf queues create --queue-name app-hub-ai-jobs-staging
    ```
 
 5. Tạo file `apps/api/.env.secrets` (đã nằm trong `.gitignore`) chứa một dòng `BETTER_AUTH_SECRET=<chuỗi ngẫu nhiên>`. Tạo chuỗi bằng `openssl rand -base64 32`, mỗi môi trường một chuỗi riêng. Rồi deploy API lần đầu kèm file đó:

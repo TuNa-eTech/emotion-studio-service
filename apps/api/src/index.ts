@@ -1,7 +1,9 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { authenticateWithAccess } from "./auth/access.ts";
 import { createAdminApp } from "./routes/admin/index.ts";
+import { createDb } from "./db/client.ts";
 import { createPublicApp } from "./routes/public/index.ts";
+import { type AiJobMessage, processJob, sweepJobs } from "./services/ai-jobs.ts";
 
 const publicApp = createPublicApp();
 const adminApp = createAdminApp(authenticateWithAccess);
@@ -15,4 +17,12 @@ export class Admin extends WorkerEntrypoint<Env> {
 
 export default {
   fetch: (request, env, ctx) => publicApp.fetch(request, env, ctx),
-} satisfies ExportedHandler<Env>;
+  async queue(batch, env) {
+    const db = createDb(env.DB);
+    for (const message of batch.messages) {
+      await processJob(env, db, message.body.jobId);
+      message.ack();
+    }
+  },
+  scheduled: (_controller, env) => sweepJobs(env, createDb(env.DB)),
+} satisfies ExportedHandler<Env, AiJobMessage>;

@@ -10,6 +10,8 @@ flowchart LR
   CMS -->|service binding tới Admin| API[API Worker]
   API --> D1[(D1)]
   API --> R2[(R2)]
+  API <-->|job AI| Queue[[Queue]]
+  API -.->|chưa nối, đang giả lập| AI[Nhà cung cấp AI]
   API --> Email[Email Sending]
 ```
 
@@ -31,6 +33,7 @@ src/
   routes/public   đường dẫn công khai
   routes/admin    đường dẫn cho CMS
   services        nghiệp vụ và truy vấn; route không viết SQL
+  ai              bảng giá và các nhà cung cấp AI
   auth            access.ts: nhân sự CMS; user.ts: người dùng app
   db/schema       bảng Drizzle, nguồn của migration
   lib             lỗi và router dùng chung
@@ -61,6 +64,24 @@ App desktop đăng nhập theo device flow (RFC 8628):
 - `/v1/apps/{app}/download/{platform}` luôn chuyển hướng tới bản mới nhất, nên link trên landing không bao giờ cũ.
 - "Mới nhất" tính theo ngày công bố, không theo số phiên bản.
 
+## Credit và job AI
+
+App không giữ API key của nhà cung cấp. App gửi yêu cầu tới API, API trừ credit và gọi nhà cung cấp.
+
+1. App gọi `POST /v1/me/apps/{app}/ai/jobs` với `requestKey` tự tạo. API giữ credit rồi đưa job vào Queue. Mất phản hồi thì gửi lại cùng `requestKey`, không bị trừ thêm.
+2. Queue gọi lại Worker API. Job chuyển từ `queued` sang `running` rồi mới gọi nhà cung cấp.
+3. Xong việc, API thu theo lượng dùng thật, trả lại phần dư. Không bao giờ thu quá số đã giữ.
+4. App hỏi `GET .../ai/jobs/{id}` cho tới khi xong rồi tải `resultUrl`, có kèm token.
+
+Những điều phải giữ khi sửa phần này:
+
+- **Số dư và sổ đổi cùng nhau trong một `db.batch`.** D1 chạy cả batch như một transaction. `CHECK (balance >= 0)` chặn việc nhiều yêu cầu cùng lúc tiêu quá số dư.
+- **Không tự gọi lại nhà cung cấp.** Queue có thể giao một job nhiều lần, nhưng `queued → running` chỉ thành công một lần. Timeout hay lỗi lạ thì job vào `needs_review`, credit vẫn giữ, vì nhà cung cấp có thể đã tính tiền. Nhân sự đối chiếu rồi thu hoặc hoàn.
+- **Chỉ ném `ProviderRejected` khi chắc chắn chưa bị tính tiền.** Lỗi này hoàn credit ngay.
+- Cứ 10 phút một lần, Worker gửi lại job kẹt ở `queued` và chuyển job bị bỏ dở sang `needs_review`.
+
+Để nối một nhà cung cấp thật: viết một `AiProvider` trong `src/ai`, thêm vào `registry.ts`, rồi trỏ `PRICES` trong `pricing.ts` tới đó. Production không có nhà cung cấp giả lập, nên cho tới lúc đó mọi yêu cầu AI trên production bị từ chối.
+
 ## Tải file lên
 
 CMS chia file thành các phần 16 MB và gửi qua Worker vào R2 multipart, vì Workers giới hạn dung lượng mỗi yêu cầu. Cách này không cần khóa S3 hay CORS cho bucket, và chạy được ở máy local. SHA-256 do trình duyệt tính, server chỉ so dung lượng, nên hash bảo vệ khỏi file hỏng chứ không khỏi nhân sự cố ý gửi sai.
@@ -74,6 +95,10 @@ CMS chia file thành các phần 16 MB và gửi qua Worker vào R2 multipart, v
 ## Chưa làm
 
 - Tự build lại landing khi công bố nội dung trong CMS.
-- Thanh toán. License hiện do nhân sự cấp tay trong CMS.
+- Thanh toán. License và credit hiện do nhân sự cấp tay; credit mới có API, chưa có trang trong CMS.
+- Nhà cung cấp AI thật. Bảng giá trong `src/ai/pricing.ts` là giá tạm.
+- Trần chi tiêu AI mỗi ngày và nút tắt AI khẩn cấp. Cần có trước khi dùng key thật.
+- Tự xóa kết quả AI cũ trong R2 (tiền tố `ai-results/`).
+- Tác vụ AI cần tải âm thanh lên: chép lời và căn lời.
 - Phía app desktop: tự kiểm tra bản mới, tải catalog mẫu, đăng nhập. API cho ba việc này đã có.
 - Dọn các lần tải file lên bị bỏ dở.

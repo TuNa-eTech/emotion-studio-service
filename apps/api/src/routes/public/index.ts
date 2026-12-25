@@ -3,6 +3,7 @@ import { createAuth } from "../../auth/user.ts";
 import { createRootRouter } from "../../lib/http.ts";
 import { serveFile } from "../../services/files.ts";
 import { accountRoutes } from "./account.ts";
+import { aiRoutes } from "./ai.ts";
 import { contentRoutes } from "./content.ts";
 
 /** API công khai: api.<tên miền>. */
@@ -18,6 +19,7 @@ export function createPublicApp() {
   app.get("/files/:id/:filename", (c) => serveFile(c.env, c.var.db, c.req.param("id"), c.req.raw));
 
   app.route("/v1", accountRoutes);
+  app.route("/v1", aiRoutes);
   app.route("/v1", contentRoutes);
 
   app.openAPIRegistry.registerComponent("securitySchemes", "bearer", { type: "http", scheme: "bearer" });

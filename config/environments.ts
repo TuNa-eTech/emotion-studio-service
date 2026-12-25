@@ -66,6 +66,9 @@ export const apiWorkerName = (environment: Environment) => `app-hub-api${environ
 /** Tên database D1. Lần deploy và lệnh migrate đều tìm database theo tên này. */
 export const databaseName = (environment: Environment) => `app-hub${environment.suffix}`;
 
+/** Hàng đợi của các job AI. Worker API vừa gửi vừa nhận. */
+export const aiJobsQueueName = (environment: Environment) => `app-hub-ai-jobs${environment.suffix}`;
+
 /** ID giả cho D1 ở máy local, để `cf d1 ... --local` mở đúng database mà dev server đang dùng. */
 export const LOCAL_DATABASE_ID = "00000000-0000-4000-8000-000000000001";
 

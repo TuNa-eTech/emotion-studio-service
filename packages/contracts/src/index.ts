@@ -5,3 +5,5 @@ export * from "./releases.ts";
 export * from "./templates.ts";
 export * from "./posts.ts";
 export * from "./accounts.ts";
+export * from "./credits.ts";
+export * from "./ai.ts";

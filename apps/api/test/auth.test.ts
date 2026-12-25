@@ -1,9 +1,9 @@
 import { env, exports } from "cloudflare:workers";
 import type { Entitlement, License } from "@app-hub/contracts";
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { verifyAccessToken } from "../src/auth/access.ts";
-import { admin, createTestApp, publicFetch } from "./helpers.ts";
+import { admin, createTestApp, postAuth, publicFetch, signIn } from "./helpers.ts";
 
 describe("đăng nhập CMS", () => {
   it("API quản trị từ chối khi chưa cấu hình Access", async () => {
@@ -35,43 +35,22 @@ describe("đăng nhập CMS", () => {
 });
 
 describe("tài khoản người dùng app", () => {
-  const post = (path: string, body: unknown, headers: HeadersInit = {}) =>
-    publicFetch(`/auth${path}`, {
-      method: "POST",
-      body: JSON.stringify(body),
-      headers: { "Content-Type": "application/json", Origin: env.SITE_ORIGIN, ...headers },
-    });
-
-  async function signIn(email: string): Promise<string> {
-    const send = vi.spyOn(env.EMAIL, "send").mockResolvedValue({ messageId: "test" });
-    try {
-      expect((await post("/email-otp/send-verification-otp", { email, type: "sign-in" })).status).toBe(200);
-      const message = send.mock.calls[0]?.[0] as unknown as { subject: string };
-      const otp = message.subject.slice(0, 6);
-      const response = await post("/sign-in/email-otp", { email, otp });
-      expect(response.status).toBe(200);
-      return response.headers.get("set-auth-token") ?? "";
-    } finally {
-      send.mockRestore();
-    }
-  }
-
   it("app desktop đăng nhập bằng device flow rồi đọc được quyền dùng", async () => {
     const app = await createTestApp();
     const email = "nguoi-dung@example.com";
     const browser = { Authorization: `Bearer ${await signIn(email)}` };
 
-    const code = (await (await post("/device/code", { client_id: "emotion-studio" })).json()) as {
+    const code = (await (await postAuth("/device/code", { client_id: "emotion-studio" })).json()) as {
       device_code: string;
       user_code: string;
       verification_uri: string;
     };
     expect(code.verification_uri).toBe(`${env.SITE_ORIGIN}/device`);
     expect((await publicFetch(`/auth/device?user_code=${code.user_code}`, { headers: browser })).status).toBe(200);
-    expect((await post("/device/approve", { userCode: code.user_code }, browser)).status).toBe(200);
+    expect((await postAuth("/device/approve", { userCode: code.user_code }, browser)).status).toBe(200);
 
     const token = (await (
-      await post("/device/token", {
+      await postAuth("/device/token", {
         grant_type: "urn:ietf:params:oauth:grant-type:device_code",
         device_code: code.device_code,
         client_id: "emotion-studio",
@@ -93,7 +72,7 @@ describe("tài khoản người dùng app", () => {
   });
 
   it("từ chối app lạ và yêu cầu chưa đăng nhập", async () => {
-    expect((await post("/device/code", { client_id: "app-la" })).status).toBe(400);
+    expect((await postAuth("/device/code", { client_id: "app-la" })).status).toBe(400);
     expect((await publicFetch("/v1/me")).status).toBe(401);
   });
 });

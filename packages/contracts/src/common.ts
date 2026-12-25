@@ -19,6 +19,7 @@ export const ErrorCode = z.enum([
   "not_found",
   "conflict",
   "invalid_state",
+  "insufficient_credit",
   "internal",
 ]);
 export type ErrorCode = z.infer<typeof ErrorCode>;

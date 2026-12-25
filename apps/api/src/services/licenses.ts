@@ -50,9 +50,14 @@ async function getLicense(db: Db, appId: string, id: string): Promise<License> {
   return toLicense(row);
 }
 
+export async function requireUserByEmail(db: Db, email: string): Promise<typeof user.$inferSelect> {
+  const row = await db.select().from(user).where(eq(user.email, email.toLowerCase())).get();
+  if (!row) throw new AppError("not_found", "Email này chưa có tài khoản. Người dùng cần đăng nhập một lần trước.");
+  return row;
+}
+
 export async function createLicense(db: Db, appId: string, input: CreateLicense): Promise<License> {
-  const owner = await db.select().from(user).where(eq(user.email, input.email.toLowerCase())).get();
-  if (!owner) throw new AppError("not_found", "Email này chưa có tài khoản. Người dùng cần đăng nhập một lần trước.");
+  const owner = await requireUserByEmail(db, input.email);
   const row = await orConflict(
     db
       .insert(licenses)

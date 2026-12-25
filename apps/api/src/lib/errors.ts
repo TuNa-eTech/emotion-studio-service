@@ -9,6 +9,7 @@ const STATUS = {
   not_found: 404,
   conflict: 409,
   invalid_state: 422,
+  insufficient_credit: 402,
   internal: 500,
 } as const satisfies Record<ErrorCode, number>;
 
@@ -41,13 +42,16 @@ export function handleNotFound(c: Context): Response {
   return c.json(body("not_found", "Không có đường dẫn này"), 404);
 }
 
-/** D1 báo vi phạm unique bằng chuỗi; Drizzle bọc lỗi gốc trong `cause`. */
-export function isUniqueViolation(error: unknown): boolean {
+/** D1 báo vi phạm ràng buộc bằng chuỗi; Drizzle bọc lỗi gốc trong `cause`. */
+function violates(error: unknown, constraint: string): boolean {
   for (let current = error; current instanceof Error; current = current.cause) {
-    if (current.message.includes("UNIQUE constraint failed")) return true;
+    if (current.message.includes(`${constraint} constraint failed`)) return true;
   }
   return false;
 }
+
+export const isUniqueViolation = (error: unknown) => violates(error, "UNIQUE");
+export const isCheckViolation = (error: unknown) => violates(error, "CHECK");
 
 /** Đổi lỗi trùng khóa thành 409 với thông báo dễ hiểu. */
 export async function orConflict<T>(query: Promise<T>, message: string): Promise<T> {
