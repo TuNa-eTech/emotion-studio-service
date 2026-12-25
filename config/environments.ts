@@ -25,31 +25,34 @@ const local = {
   siteOrigin: "http://localhost:4321",
   apiOrigin: "http://localhost:8787",
   cmsOrigin: "http://localhost:5173",
-  emailFrom: "login@example.com",
+  emailFrom: "login@emotionstudio.dev",
   access: { teamDomain: "", aud: "" },
 } as const;
 
-// TODO: thay example.com bằng tên miền thật và điền `access` trước lần deploy đầu tiên.
+// TODO: điền `access` của từng môi trường trước khi mở CMS. Còn trống thì CMS bị từ chối.
 const environments: Record<EnvironmentName, Environment> = {
   development: { name: "development", ...local },
   test: { name: "test", ...local },
   staging: {
     name: "staging",
     suffix: "-staging",
-    siteOrigin: "https://staging.example.com",
-    apiOrigin: "https://api-staging.example.com",
-    cmsOrigin: "https://cms-staging.example.com",
-    emailFrom: "login@example.com",
+    siteOrigin: "https://staging.emotionstudio.dev",
+    apiOrigin: "https://api-staging.emotionstudio.dev",
+    cmsOrigin: "https://cms-staging.emotionstudio.dev",
+    emailFrom: "login@emotionstudio.dev",
     access: { teamDomain: "", aud: "" },
   },
   production: {
     name: "production",
     suffix: "",
-    siteOrigin: "https://example.com",
-    apiOrigin: "https://api.example.com",
-    cmsOrigin: "https://cms.example.com",
-    emailFrom: "login@example.com",
-    access: { teamDomain: "", aud: "" },
+    siteOrigin: "https://emotionstudio.dev",
+    apiOrigin: "https://api.emotionstudio.dev",
+    cmsOrigin: "https://cms.emotionstudio.dev",
+    emailFrom: "login@emotionstudio.dev",
+    access: {
+      teamDomain: "https://rapid-heart-b2c8.cloudflareaccess.com",
+      aud: "bcf02f47ac1b913063affcb5fa5b17908908a70af2917caa60304f824d73b6a3",
+    },
   },
 };
 

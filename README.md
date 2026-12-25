@@ -53,8 +53,8 @@ Test API chạy trong workerd với D1 và R2 giả lập, cùng cấu hình v�
 
 Làm từng môi trường một. Ví dụ dưới đây là `staging`; với production thì đổi mode và bỏ đuôi `-staging`.
 
-1. Thay `example.com` trong `config/environments.ts`. Tên miền phải nằm trong tài khoản Cloudflare của bạn.
-2. Bật Email Sending cho tên miền của `emailFrom`.
+1. Kiểm tra tên miền trong `config/environments.ts`. Tên miền phải nằm trong tài khoản Cloudflare của bạn. Với tài khoản mới, bật R2 và Zero Trust, rồi mở trang Workers trong bảng điều khiển một lần để có subdomain `workers.dev`. Thiếu subdomain này thì lịch chạy và hàng đợi không gắn được.
+2. Bật Email Sending cho tên miền của `emailFrom`. Gói Workers Free chỉ gửi được tới địa chỉ đã xác minh trong tài khoản; gửi cho mọi người dùng cần gói Workers Paid.
 3. Tạo ứng dụng Cloudflare Access (self-hosted) cho tên miền CMS và chọn ai được vào. Điền `teamDomain` và `aud` vào `config/environments.ts`. Bỏ trống thì API quản trị từ chối mọi yêu cầu.
 4. Đăng nhập, tạo database và hàng đợi cho job AI. R2 bucket được tạo tự động khi deploy.
 
