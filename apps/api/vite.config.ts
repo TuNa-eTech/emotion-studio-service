@@ -1,9 +1,21 @@
 import { cloudflare } from "@cloudflare/vite-plugin";
 import { defineConfig } from "vite";
+import { devPorts, devStateDir, isolateLocalRegistry } from "../../config/dev.ts";
 
-export default defineConfig({
-  plugins: [cloudflare()],
-  // Cổng cố định vì landing, CMS và app desktop trỏ tới địa chỉ này khi chạy local.
-  // Tắt CORS của Vite: nó trả lời preflight thay Worker và thiếu Allow-Credentials.
-  server: { port: 8787, strictPort: true, cors: false },
+isolateLocalRegistry();
+
+export default defineConfig(({ command, mode }) => {
+  // Bản development có mã đăng nhập cố định và trùng tên Worker với production, nên không được deploy.
+  if (command === "build" && mode === "development") throw new Error("Không build API ở mode development");
+  return {
+    plugins: [
+      cloudflare({
+        persistState: devStateDir ? { path: devStateDir } : true,
+        inspectorPort: devPorts.apiInspector,
+      }),
+    ],
+    // Cổng cố định vì landing, CMS và app desktop trỏ tới địa chỉ này khi chạy local.
+    // Tắt CORS của Vite: nó trả lời preflight thay Worker và thiếu Allow-Credentials.
+    server: { port: devPorts.api, strictPort: true, cors: false },
+  };
 });

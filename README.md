@@ -14,18 +14,18 @@ Cách các phần nối với nhau và lý do chọn: [docs/architecture.md](doc
 
 ## Chạy trên máy
 
-Cần Node 22.23.4 trở lên và pnpm 9.
+Cần pnpm 9. pnpm tự tải đúng bản Node ghi trong `.npmrc`.
 
 ```bash
-nvm install
-pnpm install
-cp apps/api/.dev.vars.example apps/api/.dev.vars
-pnpm db:migrate
+pnpm bootstrap
 pnpm dev
 ```
 
+`pnpm bootstrap` cài thư viện, tạo `.dev.vars`, tạo database local và nạp dữ liệu mẫu. Không cần Docker: D1, R2 và hàng đợi được giả lập ngay trong dev server của API.
+
 - CMS ở máy local không cần đăng nhập.
-- Mã đăng nhập của người dùng app được in ra terminal của API, không gửi email.
+- Người dùng mẫu là `tester@localhost.test`. Ở máy local, mã đăng nhập luôn là `000000` và không gửi email.
+- Chạy hai bản checkout cùng lúc: đặt `DEV_PORT_OFFSET=100` cho bản thứ hai.
 - Tài liệu API: http://localhost:8787/openapi.json
 - `pnpm --filter @app-hub/landing build` lấy nội dung từ môi trường production. Thêm `--mode development` để lấy từ API local, hoặc đặt `LANDING_OFFLINE=1` để build với nội dung rỗng.
 
@@ -43,9 +43,11 @@ Các bảng trong `schema/auth.ts` phải khớp với những gì Better Auth c
 ## Kiểm tra
 
 ```bash
-pnpm typecheck
-pnpm test
+pnpm check
+pnpm smoke
 ```
+
+`pnpm check` chạy lint, kiểm tra kiểu, test và so migration với schema, chỉ cho phần đã đổi so với `origin/main`. Thêm `--all` để kiểm tra tất cả. `pnpm smoke` bật API và CMS thật trên cổng và dữ liệu riêng, rồi đi hết luồng: tạo nội dung, tải file, build landing, đăng nhập từ app desktop.
 
 Test API chạy trong workerd với D1 và R2 giả lập, cùng cấu hình với bản deploy.
 

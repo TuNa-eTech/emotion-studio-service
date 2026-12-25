@@ -38,7 +38,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - if: inputs.target == 'all'
-        run: pnpm typecheck && pnpm test
+        run: pnpm check --all && pnpm smoke
       - if: inputs.target == 'all'
         run: pnpm "deploy:$MODE"
         env:

@@ -4,6 +4,21 @@ import type { Loader } from "astro/loaders";
 import { z } from "zod";
 import { APP_SLUG, apiOrigin } from "./lib/hub.ts";
 
+/** `pnpm dev` bật ba app cùng lúc nên API có thể lên sau. Lúc build thì không chờ. */
+const API_START_TIMEOUT = import.meta.env.DEV ? 30_000 : 0;
+
+async function fetchFromApi(url: string): Promise<Response> {
+  const deadline = Date.now() + API_START_TIMEOUT;
+  while (true) {
+    try {
+      return await fetch(url);
+    } catch (cause) {
+      if (Date.now() >= deadline) throw new Error(`Không gọi được ${url}. API đã chạy chưa?`, { cause });
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    }
+  }
+}
+
 /**
  * Lấy nội dung đã công bố từ API lúc build. API lỗi thì build dừng, để không đưa lên một trang trống.
  * CI chỉ cần kiểm tra mã nguồn nên đặt LANDING_OFFLINE=1 và build với nội dung rỗng.
@@ -22,9 +37,7 @@ function hubLoader<T extends { id: string }>(
         return;
       }
       const url = `${apiOrigin}/v1/apps/${APP_SLUG}${path}`;
-      const response = await fetch(url).catch((cause: unknown) => {
-        throw new Error(`Không gọi được ${url}. API đã chạy chưa?`, { cause });
-      });
+      const response = await fetchFromApi(url);
       if (!response.ok) throw new Error(`${url} trả về ${response.status}: ${await response.text()}`);
 
       for (const [order, item] of z.array(schema).parse(await response.json()).entries()) {

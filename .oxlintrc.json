@@ -1,0 +1,45 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "unicorn", "oxc", "import", "react"],
+  "categories": { "correctness": "error" },
+  "rules": {
+    "typescript/no-explicit-any": "error",
+    "react/rules-of-hooks": "error",
+    "import/no-cycle": "error"
+  },
+  "ignorePatterns": ["**/routeTree.gen.ts", "graft/**"],
+  "overrides": [
+    {
+      "files": ["apps/api/src/routes/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["drizzle-orm", "drizzle-orm/*", "**/db/**"],
+                "message": "Route chỉ kiểm tra đầu vào và gọi service. Đưa truy vấn vào apps/api/src/services/."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["apps/cms/**", "apps/landing/**", "packages/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["@app-hub/api", "@app-hub/api/*", "**/apps/api/**", "**/api/src/**", "drizzle-orm", "drizzle-orm/*"],
+                "message": "Không import code của API. Kiểu dữ liệu dùng chung nằm ở packages/contracts."
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "ask": [
+      "Bash(cf *)",
+      "Bash(* cf *)",
+      "Bash(*/cf *)",
+      "Bash(*deploy:production*)",
+      "Bash(*deploy:staging*)",
+      "Bash(*--mode production*)",
+      "Bash(*--mode=production*)",
+      "Bash(*--mode staging*)",
+      "Bash(*--mode=staging*)"
+    ]
+  }
+}

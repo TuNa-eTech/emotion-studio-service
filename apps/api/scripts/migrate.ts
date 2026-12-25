@@ -9,6 +9,7 @@
 import { spawnSync } from "node:child_process";
 import { dirname } from "node:path";
 import { parseArgs } from "node:util";
+import { devStateDir } from "../../../config/dev.ts";
 import { databaseName, environmentFor, LOCAL_DATABASE_ID } from "../../../config/environments.ts";
 
 const { values } = parseArgs({ options: { mode: { type: "string" } } });
@@ -40,7 +41,7 @@ function remoteDatabaseId(name: string): string {
 }
 
 if (local) {
-  cf(["d1", "migrations", "apply", LOCAL_DATABASE_ID, "--local"]);
+  cf(["d1", "migrations", "apply", LOCAL_DATABASE_ID, "--local", ...(devStateDir ? ["--persist-to", devStateDir] : [])]);
 } else {
   cf(["d1", "migrations", "apply", remoteDatabaseId(databaseName(environment))]);
 }

@@ -1,3 +1,5 @@
+import { devPorts } from "./dev.ts";
+
 /**
  * Nơi duy nhất khai báo tên miền và tài nguyên của từng môi trường.
  * Ba app đều đọc từ đây. Chọn môi trường bằng `--mode` (staging, production).
@@ -21,13 +23,13 @@ export interface Environment {
 }
 
 const local = {
-  suffix: "",
-  siteOrigin: "http://localhost:4321",
-  apiOrigin: "http://localhost:8787",
-  cmsOrigin: "http://localhost:5173",
+  suffix: "" as const,
+  siteOrigin: `http://localhost:${devPorts.landing}`,
+  apiOrigin: `http://localhost:${devPorts.api}`,
+  cmsOrigin: `http://localhost:${devPorts.cms}`,
   emailFrom: "login@emotionstudio.dev",
   access: { teamDomain: "", aud: "" },
-} as const;
+} satisfies Partial<Environment>;
 
 // TODO: điền `access` của từng môi trường trước khi mở CMS. Còn trống thì CMS bị từ chối.
 const environments: Record<EnvironmentName, Environment> = {

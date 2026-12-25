@@ -11,6 +11,9 @@ const DEVICE_CLIENTS = new Set(["emotion-studio"]);
 
 const OTP_MINUTES = 10;
 
+/** Ở máy local mã luôn là số này, để người và agent đăng nhập được mà không phải đọc log. */
+const DEVELOPMENT_OTP = "000000";
+
 async function sendOtp(env: Env, email: string, otp: string): Promise<void> {
   if (env.ENVIRONMENT === "development") {
     console.log(`Mã đăng nhập của ${email}: ${otp}`);
@@ -43,6 +46,7 @@ export function createAuth(env: Env) {
       emailOTP({
         expiresIn: OTP_MINUTES * 60,
         storeOTP: "hashed",
+        ...(env.ENVIRONMENT === "development" && { generateOTP: () => DEVELOPMENT_OTP }),
         sendVerificationOTP: ({ email, otp }) => sendOtp(env, email, otp),
       }),
       deviceAuthorization({

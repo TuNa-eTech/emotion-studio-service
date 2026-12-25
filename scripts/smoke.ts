@@ -1,0 +1,101 @@
+/**
+ * `pnpm smoke`: chạy luồng chính qua cả ba app thật, trên cổng và dữ liệu riêng.
+ * Bắt những lỗi mà test từng phần không thấy: migrate, service binding, CORS, landing đọc API.
+ */
+import { createHash, randomBytes } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import assert from "node:assert/strict";
+import type { CreditBalance, Entitlement, User } from "../packages/contracts/src/index.ts";
+
+const temp = mkdtempSync(join(tmpdir(), "app-hub-smoke-"));
+const env = { DEV_PORT_OFFSET: "1000", DEV_STATE_DIR: temp, CLOUDFLARE_DEV_REGISTRY_PATH: join(temp, "registry"), LANDING_OFFLINE: "0" };
+// Phải đặt trước khi nạp config, vì các địa chỉ local được tính lúc nạp.
+Object.assign(process.env, env);
+
+const { environmentFor } = await import("../config/environments.ts");
+const { APP, createHub, seed, TESTER } = await import("./lib/hub.ts");
+const { ensureDevVars, pnpm, withServers } = await import("./lib/servers.ts");
+
+const environment = environmentFor("development");
+const { apiOrigin, cmsOrigin, siteOrigin } = environment;
+const hub = createHub(environment);
+
+async function check(name: string, run: () => Promise<void> | void): Promise<void> {
+  const start = performance.now();
+  try {
+    await run();
+  } catch (error) {
+    console.error(`✗ ${name}`);
+    throw error;
+  }
+  console.log(`✓ ${name} (${((performance.now() - start) / 1000).toFixed(1)}s)`);
+}
+
+ensureDevVars();
+try {
+  await check("tạo database từ migration", () => pnpm(["db:migrate"]));
+
+  await withServers({ api: apiOrigin, cms: cmsOrigin }, env, async () => {
+    // Lớn hơn một phần 16 MB, để đi qua đường tải lên nhiều phần.
+    const installer = new Uint8Array(randomBytes(17 * 1024 * 1024));
+    let token = "";
+
+    await check("CMS tạo nội dung, tải file lên và công bố", async () => {
+      token = await seed(hub, installer);
+    });
+
+    await check("link tải công khai trả về đúng file", async () => {
+      const response = await fetch(`${apiOrigin}/v1/apps/${APP}/download/macos-arm64`);
+      assert.equal(response.status, 200);
+      const sha256 = (data: Uint8Array) => createHash("sha256").update(data).digest("hex");
+      assert.equal(sha256(new Uint8Array(await response.arrayBuffer())), sha256(installer));
+    });
+
+    await check("landing build được với nội dung từ API", () => {
+      const out = join(temp, "landing");
+      pnpm(["--filter", "@app-hub/landing", "exec", "astro", "build", "--mode", "development", "--outDir", out]);
+      const page = (path: string) => readFileSync(join(out, path, "index.html"), "utf8");
+      assert.match(page(""), /download\/macos-arm64/);
+      assert.match(page(""), /Câu hỏi mẫu\?/);
+      assert.match(page("changelog"), /Bản mẫu đầu tiên/);
+      assert.match(page("blog/bai-mau"), /Bài viết mẫu/);
+      assert.ok(page("device").includes(`data-api="${apiOrigin}"`));
+    });
+
+    await check("trình duyệt ở landing được phép gọi API đăng nhập", async () => {
+      const response = await fetch(`${apiOrigin}/auth/device/approve`, {
+        method: "OPTIONS",
+        headers: {
+          Origin: siteOrigin,
+          "Access-Control-Request-Method": "POST",
+          "Access-Control-Request-Headers": "content-type",
+        },
+      });
+      assert.equal(response.headers.get("access-control-allow-origin"), siteOrigin);
+      assert.equal(response.headers.get("access-control-allow-credentials"), "true");
+    });
+
+    await check("app desktop đăng nhập và nhận license, credit", async () => {
+      const client_id = "emotion-studio";
+      const code = await hub.auth<{ device_code: string; user_code: string }>("/device/code", { client_id });
+      await hub.api(`/auth/device?user_code=${code.user_code}`, token);
+      await hub.auth("/device/approve", { userCode: code.user_code }, token);
+      const { access_token } = await hub.auth<{ access_token: string }>("/device/token", {
+        grant_type: "urn:ietf:params:oauth:grant-type:device_code",
+        device_code: code.device_code,
+        client_id,
+      });
+      const me = "/v1/me";
+      assert.equal((await hub.api<User>(me, access_token)).email, TESTER);
+      assert.equal((await hub.api<Entitlement>(`${me}/apps/${APP}/entitlement`, access_token)).plan, "pro");
+      assert.equal((await hub.api<CreditBalance>(`${me}/apps/${APP}/credits`, access_token)).balance, 10_000);
+    });
+  });
+} catch (error) {
+  console.error(error instanceof Error ? error.message : error);
+  process.exitCode = 1;
+} finally {
+  rmSync(temp, { recursive: true, force: true });
+}

@@ -1,0 +1,89 @@
+import { type ChildProcess, execFileSync, spawn } from "node:child_process";
+import { copyFileSync, existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+export const root = fileURLToPath(new URL("../..", import.meta.url));
+
+type Env = Record<string, string>;
+
+/** Chạy một lệnh pnpm và chỉ in output khi lệnh hỏng. */
+export function pnpm(args: string[], env: Env = {}): void {
+  try {
+    execFileSync("pnpm", args, { cwd: root, env: { ...process.env, ...env }, encoding: "utf8", stdio: "pipe" });
+  } catch (error) {
+    const { stdout, stderr } = error as { stdout?: string; stderr?: string };
+    throw new Error(`Lệnh hỏng: pnpm ${args.join(" ")}\n${stdout ?? ""}${stderr ?? ""}`);
+  }
+}
+
+/** API cần file này để chạy ở máy local. File đã có thì giữ nguyên. */
+export function ensureDevVars(): void {
+  const file = `${root}/apps/api/.dev.vars`;
+  if (!existsSync(file)) copyFileSync(`${file}.example`, file);
+}
+
+export async function isUp(url: string): Promise<boolean> {
+  return fetch(url, { signal: AbortSignal.timeout(2000) }).then(
+    (response) => response.ok,
+    () => false,
+  );
+}
+
+/** Bật dev server của API và CMS, chạy `task`, rồi luôn tắt cả hai. */
+export async function withServers<T>(
+  urls: { api: string; cms: string },
+  env: Env,
+  task: () => Promise<T>,
+): Promise<T> {
+  const servers = [start("api", env), start("cms", env)];
+  try {
+    // /api/me đi qua CMS rồi mới tới API, nên nó trả lời nghĩa là hai bên đã nối được với nhau.
+    await waitFor(servers, [`${urls.api}/health`, `${urls.cms}/api/me`]);
+    return await task();
+  } catch (error) {
+    for (const { name, log } of servers) console.error(`\n--- ${name}, 40 dòng cuối ---\n${log().split("\n").slice(-40).join("\n")}`);
+    throw error;
+  } finally {
+    await Promise.all(servers.map(({ child }) => stop(child)));
+  }
+}
+
+interface Server {
+  name: string;
+  child: ChildProcess;
+  log: () => string;
+}
+
+function start(name: string, env: Env): Server {
+  // `detached` tạo nhóm tiến trình riêng, để tắt được cả vite và workerd bên dưới pnpm.
+  const child = spawn("pnpm", ["--filter", `@app-hub/${name}`, "dev"], {
+    cwd: root,
+    env: { ...process.env, ...env },
+    detached: true,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let output = "";
+  const append = (chunk: Buffer) => (output += chunk.toString());
+  child.stdout.on("data", append);
+  child.stderr.on("data", append);
+  return { name, child, log: () => output };
+}
+
+async function waitFor(servers: Server[], urls: string[]): Promise<void> {
+  const deadline = Date.now() + 15_000;
+  for (const url of urls) {
+    while (!(await isUp(url))) {
+      const dead = servers.find(({ child }) => child.exitCode !== null);
+      if (dead) throw new Error(`Dev server ${dead.name} đã dừng. Cổng có đang bị chiếm không?`);
+      if (Date.now() > deadline) throw new Error(`Chờ quá 60 giây mà ${url} chưa trả lời`);
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+  }
+}
+
+async function stop(child: ChildProcess): Promise<void> {
+  if (child.exitCode !== null || child.pid === undefined) return;
+  const exited = new Promise((resolve) => child.once("exit", resolve));
+  process.kill(-child.pid, "SIGTERM");
+  await exited;
+}
