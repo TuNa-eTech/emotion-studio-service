@@ -1,0 +1,37 @@
+{
+  "name": "@app-hub/api",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "cf dev",
+    "build": "cf build",
+    "deploy:staging": "cf deploy --mode staging",
+    "deploy:production": "cf deploy --mode production",
+    "types": "cf workers types",
+    "typecheck": "cf workers types && tsc -p .",
+    "test": "vitest run",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "node scripts/migrate.ts"
+  },
+  "dependencies": {
+    "@app-hub/contracts": "workspace:*",
+    "@better-auth/drizzle-adapter": "^1.7.32",
+    "@hono/zod-openapi": "^1.7.0",
+    "better-auth": "^1.7.32",
+    "drizzle-orm": "^0.45.4",
+    "hono": "^5.0.5",
+    "jose": "^6.0.0",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "catalog:",
+    "@cloudflare/vitest-plugin": "^1.13.2",
+    "@types/node": "catalog:",
+    "cf": "catalog:",
+    "drizzle-kit": "^0.31.11",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  }
+}

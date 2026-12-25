@@ -1,0 +1,22 @@
+{
+  "name": "emotion-studio-service",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@9.12.3",
+  "engines": {
+    "node": ">=22.23.4"
+  },
+  "scripts": {
+    "dev": "pnpm --parallel --filter \"./apps/*\" dev",
+    "dev:api": "pnpm --filter @app-hub/api dev",
+    "dev:cms": "pnpm --filter @app-hub/cms dev",
+    "dev:landing": "pnpm --filter @app-hub/landing dev",
+    "db:generate": "pnpm --filter @app-hub/api db:generate",
+    "db:migrate": "pnpm --filter @app-hub/api db:migrate",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "build": "pnpm -r build",
+    "deploy:staging": "pnpm db:migrate --mode staging && pnpm --filter @app-hub/api deploy:staging && pnpm --filter @app-hub/cms deploy:staging && pnpm --filter @app-hub/landing deploy:staging",
+    "deploy:production": "pnpm db:migrate --mode production && pnpm --filter @app-hub/api deploy:production && pnpm --filter @app-hub/cms deploy:production && pnpm --filter @app-hub/landing deploy:production"
+  }
+}

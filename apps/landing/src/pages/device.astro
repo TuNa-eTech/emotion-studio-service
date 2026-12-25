@@ -1,0 +1,205 @@
+---
+import Base from "../layouts/Base.astro";
+import { apiOrigin } from "../lib/hub.ts";
+---
+
+<Base title="Đăng nhập app | Emotion Studio" description="Xác nhận đăng nhập Emotion Studio trên máy tính." noindex>
+  <div class="panel" id="device" data-api={apiOrigin}>
+    <h1>Đăng nhập app</h1>
+
+    <form data-step="code">
+      <label for="code">Mã đang hiện trong app</label>
+      <input id="code" name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" required />
+      <button class="button">Tiếp tục</button>
+    </form>
+
+    <form data-step="email" hidden>
+      <label for="email">Email của bạn</label>
+      <input id="email" name="email" type="email" autocomplete="email" required />
+      <p class="muted">Chúng tôi gửi mã 6 số tới email này. Chưa có tài khoản thì sẽ được tạo mới.</p>
+      <button class="button">Gửi mã</button>
+    </form>
+
+    <form data-step="otp" hidden>
+      <label for="otp">Mã 6 số trong email</label>
+      <input id="otp" name="otp" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" required />
+      <button class="button">Đăng nhập</button>
+    </form>
+
+    <form data-step="confirm" hidden>
+      <p>
+        <strong data-client></strong> xin đăng nhập bằng tài khoản <strong data-account></strong>.
+      </p>
+      <p>Mã trong app phải đúng là <code data-code></code>.</p>
+      <p class="muted">
+        Chỉ đồng ý nếu chính bạn vừa mở app trên máy của mình. Nếu ai đó gửi cho bạn link hoặc mã này, hãy từ chối.
+      </p>
+      <div class="actions">
+        <button class="button" value="approve">Đồng ý</button>
+        <button class="button secondary" value="deny">Từ chối</button>
+      </div>
+    </form>
+
+    <p data-step="approved" hidden>Đã đăng nhập. Bạn có thể đóng trang này và quay lại app.</p>
+    <p data-step="denied" hidden>Đã từ chối. App sẽ không đăng nhập được bằng mã này.</p>
+
+    <p data-error role="alert"></p>
+  </div>
+</Base>
+
+<style>
+  .panel,
+  form {
+    display: grid;
+    justify-items: start;
+    gap: 1rem;
+    width: 100%;
+    max-width: 30rem;
+  }
+
+  .panel {
+    gap: 1.5rem;
+  }
+
+  [hidden] {
+    display: none;
+  }
+
+  h1 {
+    font-size: 1.75rem;
+  }
+
+  label {
+    font-weight: 600;
+  }
+
+  input {
+    width: 100%;
+    min-height: 2.75rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--line);
+    border-radius: 0.625rem;
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+  }
+
+  code {
+    font-size: 1.125rem;
+    letter-spacing: 0.08em;
+  }
+
+  .actions {
+    display: flex;
+    gap: 0.75rem;
+  }
+
+  [data-error] {
+    color: #ffa198;
+  }
+</style>
+
+<script>
+  /** Trang duyệt của device flow (RFC 8628): nhập mã, đăng nhập bằng email, rồi đồng ý hoặc từ chối. */
+  type Step = "code" | "email" | "otp" | "confirm" | "approved" | "denied";
+
+  // Chỉ hiện tên của app đã biết, không hiện chuỗi do thiết bị tự khai.
+  const CLIENT_NAMES: Record<string, string> = { "emotion-studio": "Emotion Studio" };
+
+  const MESSAGES: Record<string, string> = {
+    INVALID_OTP: "Mã không đúng. Kiểm tra lại email mới nhất.",
+    OTP_EXPIRED: "Mã đã hết hạn. Tải lại trang để nhận mã mới.",
+    TOO_MANY_ATTEMPTS: "Nhập sai quá nhiều lần. Tải lại trang để nhận mã mới.",
+    invalid_request: "Mã không đúng. Kiểm tra lại mã trong app.",
+    expired_token: "Mã đã hết hạn. Lấy mã mới trong app.",
+    device_code_already_processed: "Mã này đã được dùng. Lấy mã mới trong app.",
+  };
+
+  const root = document.querySelector<HTMLElement>("#device")!;
+  const errorText = root.querySelector<HTMLElement>("[data-error]")!;
+  const steps = [...root.querySelectorAll<HTMLElement>("[data-step]")];
+
+  let userCode = "";
+  let email = "";
+
+  function show(step: Step) {
+    for (const element of steps) element.hidden = element.dataset["step"] !== step;
+    root.querySelector<HTMLInputElement>(`[data-step="${step}"] input`)?.focus();
+  }
+
+  function setText(selector: string, text: string) {
+    root.querySelector<HTMLElement>(selector)!.textContent = text;
+  }
+
+  async function call<T>(path: string, body?: unknown): Promise<T> {
+    const response = await fetch(`${root.dataset["api"]}/auth${path}`, {
+      credentials: "include",
+      ...(body !== undefined && {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+    }).catch(() => {
+      throw new Error("Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.");
+    });
+    const data = await response.json().catch(() => null);
+    if (response.ok) return data as T;
+    if (response.status === 429) throw new Error("Thử quá nhiều lần. Đợi một phút rồi thử lại.");
+    throw new Error(MESSAGES[data?.code ?? data?.error] ?? "Không thực hiện được. Hãy thử lại.");
+  }
+
+  /** Đã đăng nhập và mã hợp lệ thì tới bước xác nhận; chưa đăng nhập thì hỏi email. */
+  async function proceed() {
+    const session = await call<{ user: { email: string } } | null>("/get-session");
+    if (!session) return show("email");
+    const device = await call<{ client_id?: string; status: string }>(
+      `/device?user_code=${encodeURIComponent(userCode)}`,
+    );
+    if (device.status !== "pending") throw new Error(MESSAGES["device_code_already_processed"]);
+    const client = CLIENT_NAMES[device.client_id ?? ""];
+    if (!client) throw new Error("App này không nằm trong danh sách được phép.");
+    setText("[data-client]", client);
+    setText("[data-account]", session.user.email);
+    setText("[data-code]", userCode);
+    show("confirm");
+  }
+
+  const handlers: Record<string, (data: FormData, submitter: HTMLElement | null) => Promise<void>> = {
+    code: async (data) => {
+      userCode = String(data.get("code")).replace(/[\s-]/g, "").toUpperCase();
+      await proceed();
+    },
+    email: async (data) => {
+      email = String(data.get("email")).trim();
+      await call("/email-otp/send-verification-otp", { email, type: "sign-in" });
+      show("otp");
+    },
+    otp: async (data) => {
+      await call("/sign-in/email-otp", { email, otp: String(data.get("otp")).trim() });
+      await proceed();
+    },
+    confirm: async (_data, submitter) => {
+      const action = submitter?.getAttribute("value") === "approve" ? "approve" : "deny";
+      await call(`/device/${action}`, { userCode });
+      show(action === "approve" ? "approved" : "denied");
+    },
+  };
+
+  root.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const form = event.target as HTMLFormElement;
+    const buttons = form.querySelectorAll("button");
+    errorText.textContent = "";
+    for (const button of buttons) button.disabled = true;
+    try {
+      await handlers[form.dataset["step"] ?? ""]?.(new FormData(form), event.submitter);
+    } catch (error) {
+      errorText.textContent = error instanceof Error ? error.message : "Không thực hiện được. Hãy thử lại.";
+    } finally {
+      for (const button of buttons) button.disabled = false;
+    }
+  });
+
+  const codeInput = root.querySelector<HTMLInputElement>("#code")!;
+  codeInput.value = new URLSearchParams(location.search).get("user_code") ?? "";
+</script>

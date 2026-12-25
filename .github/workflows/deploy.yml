@@ -1,0 +1,51 @@
+name: Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Môi trường
+        type: choice
+        options: [staging, production]
+        required: true
+      target:
+        description: Phần cần deploy. Chọn landing sau khi công bố nội dung mới trong CMS.
+        type: choice
+        options: [all, landing]
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ inputs.environment }}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: ${{ inputs.environment }}
+    env:
+      CF_SEND_TELEMETRY: "false"
+      ASTRO_TELEMETRY_DISABLED: "1"
+      MODE: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - if: inputs.target == 'all'
+        run: pnpm typecheck && pnpm test
+      - if: inputs.target == 'all'
+        run: pnpm "deploy:$MODE"
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - if: inputs.target == 'landing'
+        run: pnpm --filter @app-hub/landing "deploy:$MODE"
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

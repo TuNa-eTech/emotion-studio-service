@@ -1,0 +1,13 @@
+packages:
+  - apps/*
+  - packages/*
+
+# Phiên bản dùng chung. Trong package.json ghi "catalog:".
+catalog:
+  "@cloudflare/vite-plugin": ^2.2.3
+  "@types/node": ^22.0.0
+  cf: ^1.4.0
+  typescript: ^7.1.2
+  vite: ^8.4.6
+  vitest: ^5.1.2
+  zod: ^4.6.7

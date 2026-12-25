@@ -1,0 +1,55 @@
+---
+import { getCollection } from "astro:content";
+import Base from "../../layouts/Base.astro";
+import { formatDate } from "../../lib/hub.ts";
+
+const posts = (await getCollection("blog")).sort((a, b) => a.data.order - b.data.order);
+---
+
+<Base title="Blog | Emotion Studio" description="Hướng dẫn và câu chuyện làm Emotion Studio.">
+  <h1>Blog</h1>
+  {posts.length === 0 && <p class="empty muted">Chưa có bài viết nào.</p>}
+  <ul>
+    {
+      posts.map(({ id, data }) => (
+        <li>
+          <h2>
+            <a href={`/blog/${id}`}>{data.title}</a>
+          </h2>
+          <p class="muted">{data.excerpt}</p>
+          {data.publishedAt && (
+            <time class="muted" datetime={data.publishedAt}>
+              {formatDate(data.publishedAt)}
+            </time>
+          )}
+        </li>
+      ))
+    }
+  </ul>
+</Base>
+
+<style>
+  .empty {
+    margin-top: 1.5rem;
+  }
+
+  ul {
+    display: grid;
+    gap: 2rem;
+    margin: 2.5rem 0 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  li {
+    max-width: 42rem;
+  }
+
+  h2 a {
+    text-decoration: none;
+  }
+
+  time {
+    font-size: 0.875rem;
+  }
+</style>

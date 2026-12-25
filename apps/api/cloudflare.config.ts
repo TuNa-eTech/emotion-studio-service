@@ -1,0 +1,45 @@
+import { bindings, defineConfig, exports } from "cf/config";
+import {
+  apiWorkerName,
+  customDomains,
+  databaseName,
+  environmentFor,
+  LOCAL_DATABASE_ID,
+} from "../../config/environments.ts";
+import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
+
+export default defineConfig(({ mode }) => {
+  const environment = environmentFor(mode);
+  const deployed = environment.name === "staging" || environment.name === "production";
+  return {
+    worker: {
+      name: apiWorkerName(environment),
+      entrypoint,
+      compatibilityDate: "2026-12-17",
+      compatibilityFlags: ["nodejs_compat"],
+      domains: customDomains(environment.apiOrigin),
+      // Chỉ chạy trên tên miền chính thức, không mở thêm cửa ở workers.dev.
+      workersDev: false,
+      observability: { enabled: true, traces: { enabled: true } },
+      exports: {
+        // API quản trị. Không có địa chỉ công khai: chỉ CMS gọi được, qua service binding.
+        Admin: exports.worker(),
+      },
+      env: {
+        DB: bindings.d1({
+          name: databaseName(environment),
+          ...(deployed ? {} : { id: LOCAL_DATABASE_ID }),
+        }),
+        FILES: bindings.r2({ name: `app-hub-files${environment.suffix}` }),
+        EMAIL: bindings.sendEmail({ allowedSenderAddresses: [environment.emailFrom] }),
+        EMAIL_FROM: bindings.text<string>(environment.emailFrom),
+        ENVIRONMENT: bindings.text<typeof environment.name>(environment.name),
+        API_ORIGIN: bindings.text<string>(environment.apiOrigin),
+        SITE_ORIGIN: bindings.text<string>(environment.siteOrigin),
+        ACCESS_TEAM_DOMAIN: bindings.text<string>(environment.access.teamDomain),
+        ACCESS_AUD: bindings.text<string>(environment.access.aud),
+        BETTER_AUTH_SECRET: bindings.secret(),
+      },
+    },
+  };
+});

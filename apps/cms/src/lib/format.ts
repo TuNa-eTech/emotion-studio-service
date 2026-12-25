@@ -1,0 +1,9 @@
+const date = new Intl.DateTimeFormat("vi-VN", { dateStyle: "medium", timeStyle: "short" });
+const number = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 1 });
+
+export const formatDate = (value: string | null) => (value ? date.format(new Date(value)) : "Chưa có");
+
+export function formatSize(bytes: number): string {
+  if (bytes < 1024 * 1024) return `${number.format(bytes / 1024)} KB`;
+  return `${number.format(bytes / 1024 / 1024)} MB`;
+}

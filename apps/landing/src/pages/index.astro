@@ -1,0 +1,160 @@
+---
+import { Image } from "astro:assets";
+import { getCollection, render } from "astro:content";
+import studio from "../assets/studio.png";
+import Base from "../layouts/Base.astro";
+import { downloadUrl, PLATFORM_NAMES } from "../lib/hub.ts";
+
+const [latest] = (await getCollection("releases")).sort((a, b) => a.data.order - b.data.order);
+const faq = await Promise.all(
+  (await getCollection("faq"))
+    .sort((a, b) => a.data.order - b.data.order)
+    .map(async (entry) => ({ title: entry.data.title, ...(await render(entry)) })),
+);
+
+const features = [
+  {
+    title: "Nói điều bạn muốn sửa",
+    body: "Chat với agent ngay cạnh khung xem trước. Ghim clip bằng @, chọn khả năng bằng #, và duyệt thay đổi trước khi áp dụng.",
+  },
+  {
+    title: "Tự tay chỉnh từng khung hình",
+    body: "Timeline nhiều track, cắt, dồn clip và bắt dính. Kéo chữ và hình ngay trên khung xem trước.",
+  },
+  {
+    title: "Giữ đúng nhận diện",
+    body: "Lưu màu, chữ và logo thành Brand kit, rồi dùng lại và kiểm tra giữa các dự án.",
+  },
+  {
+    title: "Xuất trên máy của bạn",
+    body: "MP4 từ 480p đến 4K, tỉ lệ 16:9, 9:16, 1:1 và 4:5. Vẫn dựng tiếp được trong khi xuất.",
+  },
+];
+---
+
+<Base
+  title="Emotion Studio: dựng video bằng chat và timeline"
+  description="App desktop dựng video ngay trên máy: chat với agent, chỉnh trên timeline, xuất MP4 đến 4K."
+>
+  <section class="hero">
+    <h1>Dựng video bằng chat, tinh chỉnh trên timeline</h1>
+    <p class="lead muted">
+      Emotion Studio là app desktop. Dự án và file gốc nằm trên máy bạn, kể cả khi ngắt mạng.
+    </p>
+    {
+      latest ? (
+        <>
+          <div class="downloads">
+            {latest.data.assets.map(({ platform }) => (
+              <a class="button" href={downloadUrl(platform)}>
+                Tải cho {PLATFORM_NAMES[platform]}
+              </a>
+            ))}
+          </div>
+          <p class="muted">
+            Phiên bản {latest.data.version}. <a href="/changelog">Có gì mới</a>
+          </p>
+        </>
+      ) : (
+        <p class="muted">Bản cài đặt đầu tiên đang được chuẩn bị.</p>
+      )
+    }
+  </section>
+
+  <Image
+    class="shot"
+    src={studio}
+    alt="Cửa sổ Emotion Studio với Chat bên trái, khung xem trước ở giữa và timeline bên dưới"
+    widths={[640, 1280]}
+    sizes="(max-width: 70rem) 100vw, 68rem"
+    loading="eager"
+    fetchpriority="high"
+  />
+
+  <section class="features" aria-label="Tính năng">
+    {
+      features.map(({ title, body }) => (
+        <div>
+          <h2>{title}</h2>
+          <p class="muted">{body}</p>
+        </div>
+      ))
+    }
+  </section>
+
+  {
+    faq.length > 0 && (
+      <section class="faq">
+        <h2>Câu hỏi thường gặp</h2>
+        {faq.map(({ title, Content }) => (
+          <details>
+            <summary>{title}</summary>
+            <div class="prose muted">
+              <Content />
+            </div>
+          </details>
+        ))}
+      </section>
+    )
+  }
+</Base>
+
+<style>
+  .hero {
+    display: grid;
+    justify-items: start;
+    gap: 1.25rem;
+    max-width: 46rem;
+  }
+
+  .lead {
+    font-size: 1.125rem;
+  }
+
+  .downloads {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+  }
+
+  .shot {
+    display: block;
+    margin-top: clamp(2rem, 5vw, 3.5rem);
+    border: 1px solid var(--line);
+    border-radius: 0.875rem;
+  }
+
+  .features {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
+    gap: 2.5rem 4rem;
+    margin-top: clamp(3rem, 8vw, 6rem);
+  }
+
+  .features p {
+    margin-top: 0.75rem;
+    max-width: 38ch;
+  }
+
+  .faq {
+    margin-top: clamp(3rem, 8vw, 6rem);
+  }
+
+  .faq h2 {
+    margin-bottom: 1rem;
+  }
+
+  details {
+    border-top: 1px solid var(--line);
+  }
+
+  summary {
+    padding-block: 1rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  details .prose {
+    padding-bottom: 1.25rem;
+  }
+</style>

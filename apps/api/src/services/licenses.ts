@@ -1,0 +1,89 @@
+import type { CreateLicense, Entitlement, License, UpdateLicense, User } from "@app-hub/contracts";
+import { and, desc, eq } from "drizzle-orm";
+import type { Db } from "../db/client.ts";
+import { licenses, user } from "../db/schema/index.ts";
+import { AppError, notFound, orConflict } from "../lib/errors.ts";
+
+export const toUser = (row: typeof user.$inferSelect): User => ({
+  id: row.id,
+  email: row.email,
+  name: row.name,
+  createdAt: row.createdAt.toISOString(),
+});
+
+type Joined = { license: typeof licenses.$inferSelect; user: typeof user.$inferSelect };
+
+const toLicense = ({ license, user }: Joined): License => ({
+  id: license.id,
+  plan: license.plan,
+  status: license.status,
+  expiresAt: license.expiresAt?.toISOString() ?? null,
+  createdAt: license.createdAt.toISOString(),
+  user: toUser(user),
+});
+
+const toDate = (value: string | null) => (value === null ? null : new Date(value));
+
+export async function listUsers(db: Db): Promise<User[]> {
+  return (await db.select().from(user).orderBy(desc(user.createdAt)).limit(200)).map(toUser);
+}
+
+export async function listLicenses(db: Db, appId: string): Promise<License[]> {
+  const rows = await db
+    .select({ license: licenses, user })
+    .from(licenses)
+    .innerJoin(user, eq(user.id, licenses.userId))
+    .where(eq(licenses.appId, appId))
+    .orderBy(desc(licenses.createdAt))
+    .limit(200);
+  return rows.map(toLicense);
+}
+
+async function getLicense(db: Db, appId: string, id: string): Promise<License> {
+  const row = await db
+    .select({ license: licenses, user })
+    .from(licenses)
+    .innerJoin(user, eq(user.id, licenses.userId))
+    .where(and(eq(licenses.id, id), eq(licenses.appId, appId)))
+    .get();
+  if (!row) throw notFound("license");
+  return toLicense(row);
+}
+
+export async function createLicense(db: Db, appId: string, input: CreateLicense): Promise<License> {
+  const owner = await db.select().from(user).where(eq(user.email, input.email.toLowerCase())).get();
+  if (!owner) throw new AppError("not_found", "Email này chưa có tài khoản. Người dùng cần đăng nhập một lần trước.");
+  const row = await orConflict(
+    db
+      .insert(licenses)
+      .values({ appId, userId: owner.id, plan: input.plan, expiresAt: toDate(input.expiresAt) })
+      .returning()
+      .get(),
+    "Người này đã có license cho app này",
+  );
+  return getLicense(db, appId, row.id);
+}
+
+export async function updateLicense(db: Db, appId: string, id: string, input: UpdateLicense): Promise<License> {
+  await getLicense(db, appId, id);
+  const { expiresAt, ...rest } = input;
+  await db
+    .update(licenses)
+    .set({ ...rest, ...(expiresAt !== undefined && { expiresAt: toDate(expiresAt) }), updatedAt: new Date() })
+    .where(eq(licenses.id, id));
+  return getLicense(db, appId, id);
+}
+
+export async function getEntitlement(db: Db, appId: string, userId: string, now = new Date()): Promise<Entitlement> {
+  const row = await db
+    .select()
+    .from(licenses)
+    .where(and(eq(licenses.appId, appId), eq(licenses.userId, userId)))
+    .get();
+  if (!row) return { active: false, plan: null, expiresAt: null };
+  return {
+    active: row.status === "active" && (row.expiresAt === null || row.expiresAt > now),
+    plan: row.plan,
+    expiresAt: row.expiresAt?.toISOString() ?? null,
+  };
+}

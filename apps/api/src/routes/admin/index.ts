@@ -1,0 +1,22 @@
+import type { AuthenticateAdmin } from "../../auth/access.ts";
+import { createRootRouter } from "../../lib/http.ts";
+import { accountRoutes } from "./accounts.ts";
+import { appRoutes } from "./apps.ts";
+import { fileRoutes } from "./files.ts";
+import { postRoutes } from "./posts.ts";
+import { releaseRoutes } from "./releases.ts";
+import { templateRoutes } from "./templates.ts";
+
+/** API quản trị. Mọi route đều qua `authenticate`; đường dẫn khớp với phía CMS nên giữ tiền tố /api. */
+export function createAdminApp(authenticate: AuthenticateAdmin) {
+  const app = createRootRouter();
+  app.use(async (c, next) => {
+    c.set("admin", await authenticate(c.req.raw, c.env));
+    await next();
+    c.res.headers.set("Cache-Control", "no-store");
+  });
+  for (const routes of [accountRoutes, appRoutes, fileRoutes, releaseRoutes, templateRoutes, postRoutes]) {
+    app.route("/api", routes);
+  }
+  return app;
+}
