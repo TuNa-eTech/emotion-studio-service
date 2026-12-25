@@ -6,9 +6,9 @@ import { formatDate } from "../../lib/hub.ts";
 const posts = (await getCollection("blog")).sort((a, b) => a.data.order - b.data.order);
 ---
 
-<Base title="Blog | Emotion Studio" description="Hướng dẫn và câu chuyện làm Emotion Studio.">
+<Base title="Blog | Emotion Studio" description="Video editing tutorials and stories from the Emotion Studio team.">
   <h1>Blog</h1>
-  {posts.length === 0 && <p class="empty muted">Chưa có bài viết nào.</p>}
+  {posts.length === 0 && <p class="empty muted">No posts yet.</p>}
   <ul>
     {
       posts.map(({ id, data }) => (

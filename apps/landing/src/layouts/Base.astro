@@ -1,78 +1,347 @@
 ---
+import Icon from "../components/Icon.astro";
+import Downloads from "../components/Downloads.astro";
 import "../styles/global.css";
 
 interface Props {
   title: string;
   description: string;
   noindex?: boolean;
+  home?: boolean;
 }
 
-const { title, description, noindex = false } = Astro.props;
+const { title, description, noindex = false, home = false } = Astro.props;
 const canonical = new URL(Astro.url.pathname, Astro.site);
+const links = [
+  { href: "/#studio", text: "Studio" },
+  { href: "/#showcase", text: "Showcase" },
+  { href: "/#faq", text: "FAQ" },
+  { href: "/blog", text: "Blog" },
+  { href: "/changelog", text: "Changelog" },
+];
 ---
 
 <!doctype html>
-<html lang="vi">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#06080b" />
     <title>{title}</title>
     <meta name="description" content={description} />
     <link rel="canonical" href={canonical} />
     <link rel="icon" href="/logo.svg" type="image/svg+xml" />
+    {home && <link rel="preload" href="/reel/sun.webp" as="image" fetchpriority="high" />}
+    <meta property="og:site_name" content="Emotion Studio" />
+    <meta property="og:locale" content="en_US" />
+    <meta name="twitter:card" content="summary_large_image" />
     <meta property="og:type" content="website" />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
     <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={new URL("/reel/sun.webp", Astro.site)} />
     {noindex && <meta name="robots" content="noindex" />}
   </head>
-  <body>
-    <header class="wrap">
-      <a class="brand" href="/"><img src="/logo.svg" alt="" width="36" height="36" />Emotion Studio</a>
-      <nav aria-label="Chính">
-        <a href="/changelog">Thay đổi</a>
-        <a href="/blog">Blog</a>
+  <body id="top">
+    <header class:list={["container", { home }]}>
+      <a class="brand" href="/"><img src="/logo.svg" alt="" width="52" height="52" />Emotion Studio</a>
+      <button class="menu" aria-expanded="false" aria-controls="navigation" aria-label="Navigation menu">
+        <Icon name="menu" size={24} />
+        <Icon name="close" size={24} />
+      </button>
+      <nav id="navigation" aria-label="Main">
+        {links.map(({ href, text }) => <a href={href}>{text}</a>)}
       </nav>
+      <button class="download" data-download aria-haspopup="dialog">
+        <Icon name="download" />Download
+      </button>
     </header>
-    <main class="wrap"><slot /></main>
-    <footer class="wrap muted">Emotion Studio, app dựng video trên máy tính.</footer>
+
+    <main class:list={{ wrap: !home }}><slot /></main>
+
+    <footer class="container">
+      <a class="brand" href="/"><img src="/logo.svg" alt="" width="52" height="52" />Emotion Studio</a>
+      <nav aria-label="Footer">
+        {links.slice(-2).map(({ href, text }) => <a href={href}>{text}</a>)}
+        <button class="download" data-download aria-haspopup="dialog">
+          <Icon name="download" />Download
+        </button>
+      </nav>
+      <a class="top" aria-label="Back to top" href="#top"><Icon name="up" /></a>
+    </footer>
+    <Downloads />
   </body>
 </html>
 
 <style>
-  header {
+  header, footer, nav, .brand, .download, .top, .menu {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
+  }
+
+  header, footer {
     justify-content: space-between;
-    gap: 0.5rem 1.5rem;
-    padding-block: 1rem;
+    gap: 1rem;
+    font-size: clamp(0.875rem, 1.14vw, 1.125rem);
+    letter-spacing: -0.018em;
+  }
+
+  header {
+    position: relative;
+    z-index: 2;
+    padding-block: clamp(1rem, 1.5vw, 1.65rem);
+    font-weight: 535;
+  }
+
+  header.home {
+    position: absolute;
+    inset: 0 0 auto;
   }
 
   .brand {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    font-weight: 600;
+    gap: 0.4rem;
+    font-size: clamp(1.12rem, 1.63vw, 1.6rem);
+    font-weight: 710;
+    letter-spacing: -0.046em;
+    white-space: nowrap;
+  }
+
+  .brand img {
+    width: clamp(2.8rem, 3.9vw, 4rem);
+    margin: -0.24em 0 -0.24em -0.28em;
+  }
+
+  .brand, nav a {
     text-decoration: none;
   }
 
   nav {
-    display: flex;
-    gap: 1.25rem;
+    gap: clamp(1.25rem, 2.75vw, 3rem);
+  }
+
+  header nav {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    white-space: nowrap;
+    text-shadow: 0 1px 10px #0006;
   }
 
   nav a {
-    padding-block: 0.5rem;
-    text-decoration: none;
+    position: relative;
+    padding-block: 0.6rem;
+    transition: opacity 160ms ease;
   }
 
-  main {
-    padding-block: clamp(2rem, 6vw, 4.5rem);
+  @media (prefers-reduced-motion: no-preference) {
+    header.home {
+      animation: enter-nav .7s var(--ease-out) both;
+    }
+
+    nav a::after {
+      content: "";
+      position: absolute;
+      inset: auto 0 .16em;
+      height: 2px;
+      background: var(--accent);
+      transform: scaleX(0);
+      transform-origin: left;
+      transition: transform .35s var(--ease-out);
+    }
+
+    nav a:hover::after, nav a:focus-visible::after {
+      transform: scaleX(1);
+    }
+
+    .brand img {
+      transition: transform .55s var(--ease-out);
+    }
+
+    .brand:hover img {
+      transform: translateY(-3px) rotate(-10deg) scale(1.06);
+    }
+
+    .download:hover :global(svg) {
+      animation: nudge .55s ease;
+    }
+  }
+
+  @keyframes enter-nav {
+    from { opacity: 0; transform: translateY(-12px); }
+  }
+
+  @keyframes nudge {
+    45% { transform: translateY(3px); }
+  }
+
+  nav a:hover, .brand:hover {
+    color: white;
+    opacity: 0.8;
+  }
+
+  .download {
+    gap: 0.55em;
+    line-height: 1.2;
+    font-weight: 550;
+    letter-spacing: -0.02em;
+  }
+
+  header .download, .top {
+    justify-content: center;
+    min-height: 2.75rem;
+    border: 1px solid #ffffffcf;
+    border-radius: 999px;
+    padding: 0.74em 1.28em;
+    background: #0b101933;
+    backdrop-filter: blur(12px);
+    transition: background 180ms ease, color 180ms ease;
+  }
+
+  header .download:hover, .top:hover {
+    background: white;
+    color: var(--bg);
+  }
+
+  .menu {
+    display: none;
+  }
+
+  main.wrap {
+    padding-block: clamp(3rem, 6vw, 6rem);
+    min-height: 70svh;
   }
 
   footer {
-    padding-block: 2rem;
-    font-size: 0.875rem;
+    border-top: 1px solid var(--line);
+    padding-block: clamp(1.8rem, 3.2vw, 3.5rem);
+    gap: clamp(1.2rem, 4vw, 4rem);
+  }
+
+  footer nav {
+    margin-left: auto;
+    color: var(--muted);
+  }
+
+  footer .download {
+    color: white;
+  }
+
+  footer .download:hover {
+    color: var(--accent);
+  }
+
+  .top {
+    width: 2.75rem;
+    padding: 0;
+  }
+
+  @media (max-width: 55rem) {
+    header {
+      gap: 0.65rem;
+    }
+
+    header .download {
+      margin-left: auto;
+      padding: 0.7rem 1rem;
+    }
+
+    .menu {
+      display: flex;
+      order: 1;
+      width: 2.75rem;
+      height: 2.75rem;
+      justify-content: center;
+      margin-right: -0.5rem;
+    }
+
+    .menu[aria-expanded="false"] + nav,
+    .menu[aria-expanded="false"] :global(svg:last-child),
+    .menu[aria-expanded="true"] :global(svg:first-child) {
+      display: none;
+    }
+
+    header nav {
+      top: 100%;
+      left: auto;
+      right: 0;
+      transform: none;
+      display: grid;
+      min-width: 13rem;
+      gap: 0;
+      padding: 0.65rem 1.25rem;
+      border-radius: 1rem;
+      border: 1px solid #ffffff30;
+      background: #0d1017f5;
+      box-shadow: 0 16px 48px #0006;
+    }
+  }
+
+  @media (max-width: 44rem) {
+    .brand {
+      gap: 0.18rem;
+      font-size: clamp(0.96rem, 4.3vw, 1.12rem);
+    }
+
+    .brand img {
+      width: 2.35rem;
+    }
+
+    header {
+      gap: 0.4rem;
+      padding-block: 0.8rem;
+    }
+
+    header .download {
+      min-height: 2.3rem;
+      font-size: 0.78rem;
+      padding: 0.5rem 0.78rem;
+      gap: 0.32rem;
+    }
+
+    header .download :global(svg) {
+      width: 1rem;
+    }
+
+    footer {
+      flex-wrap: wrap;
+    }
+
+    footer nav {
+      order: 1;
+      width: 100%;
+      justify-content: space-between;
+    }
+  }
+
+  @media (max-width: 22rem) {
+    header {
+      gap: 0.18rem;
+    }
+
+    header .download {
+      padding-inline: 0.53rem;
+    }
+
+    header .download :global(svg) {
+      display: none;
+    }
   }
 </style>
+
+<script>
+  const menu = document.querySelector<HTMLButtonElement>(".menu")!;
+  menu.addEventListener("click", () => {
+    menu.ariaExpanded = String(menu.ariaExpanded !== "true");
+  });
+
+  document.addEventListener("click", (event) => {
+    if (!menu.contains(event.target as Node)) menu.ariaExpanded = "false";
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && menu.ariaExpanded === "true") {
+      menu.ariaExpanded = "false";
+      menu.focus();
+    }
+  });
+</script>

@@ -57,7 +57,7 @@ try {
       const out = join(temp, "landing");
       pnpm(["--filter", "@app-hub/landing", "exec", "astro", "build", "--mode", "development", "--outDir", out]);
       const page = (path: string) => readFileSync(join(out, path, "index.html"), "utf8");
-      assert.match(page(""), /download\/macos-arm64/);
+      assert.ok(page("").includes(`${apiOrigin}/v1/apps/${APP}/download/macos-arm64`));
       assert.match(page(""), /Câu hỏi mẫu\?/);
       assert.match(page("changelog"), /Bản mẫu đầu tiên/);
       assert.match(page("blog/bai-mau"), /Bài viết mẫu/);

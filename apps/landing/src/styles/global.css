@@ -1,15 +1,39 @@
 @import "@fontsource-variable/inter";
 
-/* Lấy theo giao diện của app Emotion Studio. */
 :root {
   color-scheme: dark;
-  --bg: #141311;
-  --surface: #1e1d1b;
-  --line: #34322f;
-  --text: #f4f1ea;
-  --muted: #aaa59b;
-  --accent: #4fcbb8;
+  --bg: #06080b;
+  --surface: #11151a;
+  --line: #30343b;
+  --text: #fafafa;
+  --muted: #b3b7bf;
+  --accent: #ff591d;
+  --ease-out: cubic-bezier(0.2, 0.76, 0.22, 1);
   --gutter: clamp(1rem, 5vw, 3rem);
+  -webkit-font-smoothing: antialiased;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  [data-reveal].is-visible {
+    animation: rise-in .78s var(--ease-out) backwards;
+  }
+}
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(2rem);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition-duration: 0s !important;
+  }
 }
 
 *,
@@ -23,6 +47,35 @@ body {
   background: var(--bg);
   color: var(--text);
   font: 1rem/1.65 "Inter Variable", system-ui, sans-serif;
+}
+
+button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+button, a, summary {
+  -webkit-tap-highlight-color: transparent;
+}
+
+.container {
+  width: min(91%, 92.5rem);
+  margin-inline: auto;
+}
+
+.section-heading {
+  font-size: clamp(2.4rem, 5vw, 5rem);
+  font-weight: 680;
+  line-height: 1.06;
+  letter-spacing: -0.06em;
+}
+
+.dot {
+  color: var(--accent);
 }
 
 h1,

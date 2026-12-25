@@ -3,45 +3,45 @@ import Base from "../layouts/Base.astro";
 import { apiOrigin } from "../lib/hub.ts";
 ---
 
-<Base title="Đăng nhập app | Emotion Studio" description="Xác nhận đăng nhập Emotion Studio trên máy tính." noindex>
+<Base title="Desktop sign-in | Emotion Studio" description="Confirm your sign-in to the Emotion Studio desktop app." noindex>
   <div class="panel" id="device" data-api={apiOrigin}>
-    <h1>Đăng nhập app</h1>
+    <h1>Sign in to the desktop app</h1>
 
     <form data-step="code">
-      <label for="code">Mã đang hiện trong app</label>
+      <label for="code">Code shown in the app</label>
       <input id="code" name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" required />
-      <button class="button">Tiếp tục</button>
+      <button class="button">Continue</button>
     </form>
 
     <form data-step="email" hidden>
-      <label for="email">Email của bạn</label>
+      <label for="email">Email address</label>
       <input id="email" name="email" type="email" autocomplete="email" required />
-      <p class="muted">Chúng tôi gửi mã 6 số tới email này. Chưa có tài khoản thì sẽ được tạo mới.</p>
-      <button class="button">Gửi mã</button>
+      <p class="muted">We’ll email you a six-digit code. If you’re new to Emotion Studio, we’ll create an account for you.</p>
+      <button class="button">Send code</button>
     </form>
 
     <form data-step="otp" hidden>
-      <label for="otp">Mã 6 số trong email</label>
+      <label for="otp">Six-digit code from your email</label>
       <input id="otp" name="otp" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" required />
-      <button class="button">Đăng nhập</button>
+      <button class="button">Sign in</button>
     </form>
 
     <form data-step="confirm" hidden>
       <p>
-        <strong data-client></strong> xin đăng nhập bằng tài khoản <strong data-account></strong>.
+        <strong data-client></strong> is requesting permission to sign in as <strong data-account></strong>.
       </p>
-      <p>Mã trong app phải đúng là <code data-code></code>.</p>
+      <p>Make sure the code in the app matches <code data-code></code>.</p>
       <p class="muted">
-        Chỉ đồng ý nếu chính bạn vừa mở app trên máy của mình. Nếu ai đó gửi cho bạn link hoặc mã này, hãy từ chối.
+        Only approve if you started this sign-in on your own computer. If someone sent you this link or code, deny the request.
       </p>
       <div class="actions">
-        <button class="button" value="approve">Đồng ý</button>
-        <button class="button secondary" value="deny">Từ chối</button>
+        <button class="button" value="approve">Approve</button>
+        <button class="button secondary" value="deny">Deny</button>
       </div>
     </form>
 
-    <p data-step="approved" hidden>Đã đăng nhập. Bạn có thể đóng trang này và quay lại app.</p>
-    <p data-step="denied" hidden>Đã từ chối. App sẽ không đăng nhập được bằng mã này.</p>
+    <p data-step="approved" hidden>You’re signed in. You can close this page and return to the app.</p>
+    <p data-step="denied" hidden>Sign-in denied. The app can no longer use this code to sign in.</p>
 
     <p data-error role="alert"></p>
   </div>
@@ -107,12 +107,12 @@ import { apiOrigin } from "../lib/hub.ts";
   const CLIENT_NAMES: Record<string, string> = { "emotion-studio": "Emotion Studio" };
 
   const MESSAGES: Record<string, string> = {
-    INVALID_OTP: "Mã không đúng. Kiểm tra lại email mới nhất.",
-    OTP_EXPIRED: "Mã đã hết hạn. Tải lại trang để nhận mã mới.",
-    TOO_MANY_ATTEMPTS: "Nhập sai quá nhiều lần. Tải lại trang để nhận mã mới.",
-    invalid_request: "Mã không đúng. Kiểm tra lại mã trong app.",
-    expired_token: "Mã đã hết hạn. Lấy mã mới trong app.",
-    device_code_already_processed: "Mã này đã được dùng. Lấy mã mới trong app.",
+    INVALID_OTP: "That code is incorrect. Check the latest email we sent you.",
+    OTP_EXPIRED: "That code has expired. Refresh this page to request a new one.",
+    TOO_MANY_ATTEMPTS: "Too many incorrect attempts. Refresh this page to request a new code.",
+    invalid_request: "That code is incorrect. Check the code shown in the app.",
+    expired_token: "That code has expired. Get a new one in the app.",
+    device_code_already_processed: "That code has already been used. Get a new one in the app.",
   };
 
   const root = document.querySelector<HTMLElement>("#device")!;
@@ -140,12 +140,12 @@ import { apiOrigin } from "../lib/hub.ts";
         body: JSON.stringify(body),
       }),
     }).catch(() => {
-      throw new Error("Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.");
+      throw new Error("Couldn’t reach the server. Check your connection and try again.");
     });
     const data = await response.json().catch(() => null);
     if (response.ok) return data as T;
-    if (response.status === 429) throw new Error("Thử quá nhiều lần. Đợi một phút rồi thử lại.");
-    throw new Error(MESSAGES[data?.code ?? data?.error] ?? "Không thực hiện được. Hãy thử lại.");
+    if (response.status === 429) throw new Error("Too many attempts. Wait a minute and try again.");
+    throw new Error(MESSAGES[data?.code ?? data?.error] ?? "We couldn’t complete your request. Please try again.");
   }
 
   /** Đã đăng nhập và mã hợp lệ thì tới bước xác nhận; chưa đăng nhập thì hỏi email. */
@@ -157,7 +157,7 @@ import { apiOrigin } from "../lib/hub.ts";
     );
     if (device.status !== "pending") throw new Error(MESSAGES["device_code_already_processed"]);
     const client = CLIENT_NAMES[device.client_id ?? ""];
-    if (!client) throw new Error("App này không nằm trong danh sách được phép.");
+    if (!client) throw new Error("This app isn’t authorized to sign in.");
     setText("[data-client]", client);
     setText("[data-account]", session.user.email);
     setText("[data-code]", userCode);
@@ -194,7 +194,7 @@ import { apiOrigin } from "../lib/hub.ts";
     try {
       await handlers[form.dataset["step"] ?? ""]?.(new FormData(form), event.submitter);
     } catch (error) {
-      errorText.textContent = error instanceof Error ? error.message : "Không thực hiện được. Hãy thử lại.";
+      errorText.textContent = error instanceof Error ? error.message : "We couldn’t complete your request. Please try again.";
     } finally {
       for (const button of buttons) button.disabled = false;
     }

@@ -1,0 +1,244 @@
+---
+import Icon from "./Icon.astro";
+
+const formats = [
+  { name: "Surf film", title: "RIPTIDE", image: "surf", ratio: "16:9", alt: "A surfer inside a turquoise wave" },
+  { name: "Fragrance spot", title: "Sola", image: "sola", ratio: "9:16", alt: "Sunlight shining through amber perfume" },
+  { name: "Fashion campaign", title: "ORBIT", image: "orbit", ratio: "1:1", alt: "A model in chrome sunglasses against electric blue" },
+];
+---
+
+<section class="container" id="showcase" aria-labelledby="showcase-title">
+  <div class="heading" data-reveal>
+    <h2 id="showcase-title" class="section-heading">Built for every screen<span class="dot">.</span></h2>
+    <button type="button" aria-controls="examples" hidden>
+      <span class="symbol"><Icon name="play" /><Icon name="pause" /></span>
+      <span class="label">Play</span>
+    </button>
+  </div>
+  <div id="examples">
+    {formats.map(({ name, title, image, ratio, alt }) => (
+      <figure class={image}>
+        <div class="art">
+          <img loading="lazy" src={`/showcase/${image}.webp`} alt={alt} />
+          <div class="title" aria-hidden="true">
+            {[...title].map((letter) => <span>{letter}</span>)}
+          </div>
+        </div>
+        <figcaption>{name}<span>{ratio}</span></figcaption>
+      </figure>
+    ))}
+  </div>
+</section>
+
+<script>
+  const examples = document.querySelector<HTMLElement>("#examples")!;
+  const button = document.querySelector<HTMLButtonElement>("#showcase button")!;
+  const label = button.querySelector<HTMLElement>(".label")!;
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  const animations: Animation[] = [];
+  const shots = [
+    { from: "scale(1.19) translateX(4%)", delay: 0 },
+    { from: "scale(1.15) translateY(4%)", delay: 300 },
+    { from: "scale(1.27) translate(-3%, 3%)", delay: 600 },
+  ];
+
+  function setAction(action: "Play" | "Pause" | "Resume" | "Replay") {
+    button.classList.toggle("playing", action === "Pause");
+    label.textContent = action;
+    button.ariaLabel = action + " motion examples";
+  }
+
+  function reset() {
+    for (const animation of animations) animation.cancel();
+    animations.length = 0;
+    setAction("Replay");
+  }
+
+  function playExamples() {
+    setAction("Pause");
+    examples.querySelectorAll("figure").forEach((figure, index) => {
+      const { from, delay } = shots[index]!;
+      animations.push(figure.querySelector("img")!.animate(
+        [{ transform: from }, { transform: "none" }],
+        { duration: 4200, delay, easing: "cubic-bezier(.18,.62,.23,1)", fill: "backwards" }
+      ));
+
+      const start = ["translateX(-150%)", "translateY(55%)", "translateY(-65%)"][index]!;
+      figure.querySelectorAll(".title span").forEach((letter, i) => {
+        animations.push(letter.animate(
+          [{ transform: start, opacity: 0 }, { transform: "none", opacity: 1 }],
+          { duration: 850, delay: delay + 160 + i * 60, easing: "cubic-bezier(.16,.8,.23,1)", fill: "backwards" }
+        ));
+      });
+    });
+    const current = animations[0];
+    Promise.allSettled(animations.map((animation) => animation.finished)).then(() => {
+      if (animations[0] === current) reset();
+    });
+  }
+
+  // Phát một lần khi cuộn tới, sau đó để người xem chủ động phát lại.
+  const observer = new IntersectionObserver((entries) => {
+    if (!entries.some((entry) => entry.isIntersecting)) return;
+    observer.disconnect();
+    if (!reduced.matches) playExamples();
+  }, { threshold: .25 });
+
+  if (typeof examples.animate === "function") {
+    setAction("Play");
+    button.hidden = false;
+    observer.observe(examples);
+    reduced.addEventListener("change", () => { if (reduced.matches) reset(); });
+    button.addEventListener("click", () => {
+      observer.disconnect();
+      if (!animations.length) return playExamples();
+      const pause = button.classList.contains("playing");
+      for (const animation of animations) {
+        if (animation.playState === "finished") continue;
+        if (pause) animation.pause();
+        else animation.play();
+      }
+      setAction(pause ? "Resume" : "Pause");
+    });
+  }
+</script>
+
+<style>
+  section {
+    padding-top: clamp(5rem, 10vw, 11rem);
+  }
+
+  .heading, button:not([hidden]), figcaption {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .65em;
+  }
+
+  .heading {
+    margin-bottom: clamp(1.75rem, 3.5vw, 3.75rem);
+  }
+
+  button {
+    font-size: clamp(.9rem, 1.45vw, 1.4rem);
+    letter-spacing: -.025em;
+  }
+
+  .symbol {
+    width: 2.25em;
+    aspect-ratio: 1;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    border: 1px solid;
+    transition: color .2s, background .2s;
+  }
+
+  button:hover .symbol {
+    color: var(--bg);
+    background: var(--text);
+  }
+
+  .playing :global(svg:first-child),
+  button:not(.playing) :global(svg:last-child) {
+    display: none;
+  }
+
+  #examples {
+    display: grid;
+    grid-template-columns: 1.77778fr .5625fr 1fr;
+    gap: clamp(.7rem, 1vw, 1.2rem);
+  }
+
+  figure {
+    margin: 0;
+    min-width: 0;
+  }
+
+  .art {
+    position: relative;
+    overflow: hidden;
+    isolation: isolate;
+    container-type: inline-size;
+    aspect-ratio: 1;
+    border-radius: clamp(.7rem, 1.1vw, 1.15rem);
+    background: var(--surface);
+  }
+
+  .art img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .title {
+    position: absolute;
+    white-space: nowrap;
+    color: #fff;
+    line-height: 1;
+  }
+
+  .title span { display: inline-block; }
+
+  .surf .art { aspect-ratio: 16 / 9; }
+  .surf .title {
+    top: 50%;
+    left: 6%;
+    font-size: 19cqw;
+    font-weight: 930;
+    letter-spacing: -.065em;
+    transform-origin: left center;
+    transform: translateY(-50%) skewX(-16deg) scaleX(.77);
+  }
+
+  .sola .art { aspect-ratio: 9 / 16; }
+  .sola .title {
+    top: 2%;
+    left: 47%;
+    transform: translateX(-50%);
+    font: italic 41cqw/1 "Times New Roman", Times, serif;
+    letter-spacing: -.085em;
+  }
+
+  .orbit .title {
+    bottom: 9%;
+    left: 8%;
+    right: 8%;
+    display: flex;
+    justify-content: space-between;
+    font-size: 12cqw;
+    font-weight: 580;
+    transform: scaleY(.81);
+  }
+  .orbit .title span { scale: 1.45 1; }
+
+  figcaption {
+    margin: .9em .15em 0;
+    font-size: clamp(.85rem, 1.36vw, 1.35rem);
+    font-weight: 585;
+    line-height: 1.25;
+    letter-spacing: -.03em;
+  }
+
+  figcaption span {
+    color: var(--muted);
+    font-weight: 460;
+  }
+
+  @media (max-width: 60rem) {
+    #examples { grid-template-columns: .5625fr 1fr; row-gap: 1.6rem; }
+    .surf { grid-column: 1 / -1; }
+  }
+
+  @media (max-width: 36rem) {
+    .heading { align-items: end; }
+    .section-heading { font-size: clamp(2rem, 8.6vw, 3.1rem); }
+    button { flex-direction: column; gap: 0; min-width: 3.6rem; font-size: .78rem; }
+    .symbol { width: 2.6rem; }
+    figcaption { font-size: .82rem; }
+    .sola figcaption, .orbit figcaption { display: grid; gap: .3rem; }
+  }
+</style>

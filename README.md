@@ -21,13 +21,27 @@ pnpm bootstrap
 pnpm dev
 ```
 
-`pnpm bootstrap` cài thư viện, tạo `.dev.vars`, tạo database local và nạp dữ liệu mẫu. Không cần Docker: D1, R2 và hàng đợi được giả lập ngay trong dev server của API.
+`pnpm bootstrap` cài thư viện, tạo các file môi trường còn thiếu từ mẫu, tạo database local và nạp dữ liệu mẫu. File hiện có được giữ nguyên. Không cần Docker vì D1, R2 và hàng đợi được giả lập ngay trong dev server của API.
 
 - CMS ở máy local không cần đăng nhập.
 - Người dùng mẫu là `tester@localhost.test`. Ở máy local, mã đăng nhập luôn là `000000` và không gửi email.
 - Chạy hai bản checkout cùng lúc: đặt `DEV_PORT_OFFSET=100` cho bản thứ hai.
 - Tài liệu API: http://localhost:8787/openapi.json
 - `pnpm --filter @app-hub/landing build` lấy nội dung từ môi trường production. Thêm `--mode development` để lấy từ API local, hoặc đặt `LANDING_OFFLINE=1` để build với nội dung rỗng.
+
+### Cấu hình local
+
+| File | Biến và mục đích |
+|---|---|
+| `.env` | `DEV_PORT_OFFSET` cộng thêm vào tất cả cổng local |
+| `apps/api/.env` | `API_PORT`, `API_INSPECTOR_PORT` |
+| `apps/cms/.env` | `CMS_PORT`, `CMS_INSPECTOR_PORT` |
+| `apps/landing/.env` | `LANDING_PORT`, `LANDING_OFFLINE` |
+| `apps/api/.dev.vars` | Secret của Worker local, xem `.dev.vars.example` |
+
+Với các biến trong `.env`, giá trị trên dòng lệnh được ưu tiên, tiếp theo là `.env.local`, `.env` cùng thư mục rồi đến mặc định trong code. Khởi động lại app sau khi sửa. Chỉ commit các file mẫu `.example`.
+
+Để xem giao diện riêng, đặt `LANDING_OFFLINE=1` trong `apps/landing/.env` rồi chạy `pnpm dev:landing`. Đặt lại `0` để đọc nội dung từ API. Bản build chỉ bỏ qua API khi truyền `LANDING_OFFLINE=1` qua môi trường của tiến trình, chẳng hạn trong CI.
 
 ## Đổi database
 

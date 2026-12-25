@@ -10,9 +10,9 @@ const releases = await Promise.all(
 );
 ---
 
-<Base title="Thay đổi | Emotion Studio" description="Những gì mới trong từng phiên bản Emotion Studio.">
-  <h1>Thay đổi</h1>
-  {releases.length === 0 && <p class="empty muted">Chưa có phiên bản nào được công bố.</p>}
+<Base title="Changelog | Emotion Studio" description="See what’s new in each release of Emotion Studio.">
+  <h1>Changelog</h1>
+  {releases.length === 0 && <p class="empty muted">No releases yet.</p>}
   {
     releases.map(({ version, publishedAt, Content }) => (
       <article>

@@ -2,10 +2,15 @@ import { Post, Release } from "@app-hub/contracts";
 import { defineCollection } from "astro:content";
 import type { Loader } from "astro/loaders";
 import { z } from "zod";
+import { landingDevOffline } from "../../../config/dev.ts";
 import { APP_SLUG, apiOrigin } from "./lib/hub.ts";
 
 /** `pnpm dev` bật ba app cùng lúc nên API có thể lên sau. Lúc build thì không chờ. */
 const API_START_TIMEOUT = import.meta.env.DEV ? 30_000 : 0;
+// Không để lựa chọn xem thử offline trên máy cá nhân làm trống nội dung khi deploy.
+const offline = process.env.LANDING_OFFLINE === undefined
+  ? import.meta.env.DEV && landingDevOffline
+  : process.env.LANDING_OFFLINE === "1";
 
 async function fetchFromApi(url: string): Promise<Response> {
   const deadline = Date.now() + API_START_TIMEOUT;
@@ -32,7 +37,7 @@ function hubLoader<T extends { id: string }>(
     name: "app-hub",
     async load({ store, logger, parseData, renderMarkdown }) {
       store.clear();
-      if (process.env.LANDING_OFFLINE === "1") {
+      if (offline) {
         logger.warn("LANDING_OFFLINE=1: bỏ qua nội dung từ API");
         return;
       }

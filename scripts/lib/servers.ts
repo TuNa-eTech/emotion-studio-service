@@ -1,5 +1,5 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
-import { copyFileSync, existsSync } from "node:fs";
+import { constants, copyFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 export const root = fileURLToPath(new URL("../..", import.meta.url));
@@ -16,10 +16,20 @@ export function pnpm(args: string[], env: Env = {}): void {
   }
 }
 
-/** API cần file này để chạy ở máy local. File đã có thì giữ nguyên. */
+function copyExample(path: string): void {
+  const file = `${root}/${path}`;
+  if (!existsSync(file)) copyFileSync(`${file}.example`, file, constants.COPYFILE_EXCL);
+}
+
+/** Tạo cấu hình còn thiếu mà không ghi đè giá trị riêng của người phát triển. */
+export function ensureLocalEnv(): void {
+  for (const path of [".env", "apps/api/.env", "apps/cms/.env", "apps/landing/.env"]) copyExample(path);
+  ensureDevVars();
+}
+
+/** Smoke test chỉ cần secret của API local. */
 export function ensureDevVars(): void {
-  const file = `${root}/apps/api/.dev.vars`;
-  if (!existsSync(file)) copyFileSync(`${file}.example`, file);
+  copyExample("apps/api/.dev.vars");
 }
 
 export async function isUp(url: string): Promise<boolean> {

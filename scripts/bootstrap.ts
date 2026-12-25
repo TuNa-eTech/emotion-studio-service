@@ -1,6 +1,6 @@
 /** `pnpm bootstrap`: đưa một bản checkout mới tới chỗ chạy được `pnpm dev`. Chạy lại nhiều lần không sao. */
 import { execFileSync } from "node:child_process";
-import { ensureDevVars, root } from "./lib/servers.ts";
+import { ensureLocalEnv, root } from "./lib/servers.ts";
 
 const step = (label: string, args: string[]) => {
   console.log(`\n> ${label}`);
@@ -9,7 +9,7 @@ const step = (label: string, args: string[]) => {
 
 step("Cài thư viện", ["install", "--frozen-lockfile"]);
 
-ensureDevVars();
+ensureLocalEnv();
 
 step("Tạo bảng trong database local", ["--silent", "db:migrate"]);
 step("Nạp dữ liệu mẫu", ["--silent", "db:seed"]);
