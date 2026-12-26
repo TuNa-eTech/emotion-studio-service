@@ -1,4 +1,5 @@
 import type { PaidLot } from "@app-hub/contracts";
+import type { SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import type { Db } from "../../db/client.ts";
 
@@ -35,6 +36,8 @@ export interface BillingLedger {
   endPeriod(db: Db, input: { accountId: string; orderKey: string; endsAt: Date }): readonly Statement[];
   /** Khóa hoặc mở phần chưa dùng của lô trong lúc tranh chấp. Chưa có thì chỉ báo cho nhân sự. */
   freeze?(db: Db, input: { accountId: string; orderKey: string; frozen: boolean }): readonly Statement[];
+  /** Khóa các lô có mã trong câu truy vấn này. Không được làm hỏng batch khi không có lô nào khớp. */
+  hold?(db: Db, orderKeys: SQL): readonly Statement[];
   /** `remaining` là phần còn thu hồi được, không gồm phần đang giữ. */
   lot(db: Db, accountId: string, orderKey: string): Promise<PaidLot | null>;
 }
@@ -46,6 +49,8 @@ export function bindLedger(ledger: BillingLedger | null): void {
   bound = ledger;
 }
 export const ledgerReady = () => bound !== null;
+/** Ví đang nối, hoặc null. Dùng ở nơi chưa có ví thì cũng chưa có lô nào để khóa. */
+export const currentLedger = () => bound;
 
 export class LedgerUnavailable extends Error {
   constructor() {

@@ -5,8 +5,9 @@ import type { Db } from "../../db/client.ts";
 import { billingEvents, billingOrders } from "../../db/schema/index.ts";
 import { AppError, notFound } from "../../lib/errors.ts";
 import { applyCheckout, applyDispute, applyOrder, applyRefund, applySubscription, findCheckout, NotReady, openIssue } from "./apply.ts";
-import { LedgerUnavailable } from "./ledger.ts";
+import { currentLedger, LedgerUnavailable, runBatch } from "./ledger.ts";
 import { PolarCheckout, PolarDispute, PolarEvent, PolarOrder, PolarRefund, PolarSubscription } from "./payloads.ts";
+import { holdOnReceipt } from "./pending.ts";
 import { describePolarError, polarClient, polarConfig, type PolarConfig, type Scope } from "./polar.ts";
 
 /*
@@ -116,17 +117,22 @@ export async function storeEvent(
   const byKey = and(eq(billingEvents.environment, environment), eq(billingEvents.key, event.key));
   try {
     const appId = await eventOwner(db, { environment, organizationId }, event.type, data);
-    await db
-      .insert(billingEvents)
-      .values({
-        environment,
-        organizationId,
-        appId,
-        ...values,
-        polarId: WithId.safeParse(data).data?.id ?? null,
-        nextAttemptAt: new Date(),
-      })
-      .onConflictDoNothing();
+    // Lưu và tạm khóa đúng lô liên quan cùng lúc: Worker chết trước khi áp thì credit sắp thu hồi vẫn không dùng được.
+    await runBatch(
+      db,
+      db
+        .insert(billingEvents)
+        .values({
+          environment,
+          organizationId,
+          appId,
+          ...values,
+          polarId: WithId.safeParse(data).data?.id ?? null,
+          nextAttemptAt: new Date(),
+        })
+        .onConflictDoNothing(),
+      ...holdOnReceipt(db, { environment, organizationId }, currentLedger(), event),
+    );
     const row = await db.select({ id: billingEvents.id }).from(billingEvents).where(byKey).get();
     if (!row) throw new Error("event missing after insert");
     return row.id;

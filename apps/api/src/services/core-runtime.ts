@@ -7,6 +7,7 @@ import type { MediaRuntime } from "./media-runtime.ts";
 import {
   freezePaidLotStatements,
   getPaidLot,
+  holdPaidLotsStatements,
   paidGrantStatements,
   paidReversalStatements,
   revokePaidPeriodStatements,
@@ -37,5 +38,6 @@ export const billingLedger = {
   reverse: paidReversalStatements,
   endPeriod: revokePaidPeriodStatements,
   freeze: freezePaidLotStatements,
+  hold: holdPaidLotsStatements,
   lot: getPaidLot,
 };

@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, lte, ne, notInArray, or, sql } from "drizzle-orm";
 import type { Db } from "../../db/client.ts";
 import {
   billingAdjustments,
@@ -14,6 +14,7 @@ import { guard, writeConsistently } from "../ledger.ts";
 import { requireLedger, runBatch, type Statement } from "./ledger.ts";
 import type { EmbeddedSubscription, PolarCheckout, PolarDispute, PolarOrder, PolarRefund, PolarSubscription } from "./payloads.ts";
 import { owedNotice } from "./owed.ts";
+import { DISPUTE_LOST, DISPUTE_OPEN, waitingHolds } from "./pending.ts";
 import { orderKey, type Scope, stamp, subscriptionKey } from "./polar.ts";
 
 /*
@@ -171,46 +172,51 @@ export async function applySubscription(
     endedAt: toDate(subscription.ended_at),
     updatedAt: new Date(),
   };
-  const saved = await db
-    .insert(billingSubscriptions)
-    .values({
-      environment: scope.environment,
-      organizationId: scope.organizationId,
-      polarSubscriptionId: subscription.id,
-      polarCustomerId: subscription.customer_id,
-      appId: checkout.appId,
-      userId: checkout.userId,
-      checkoutId: checkout.id,
-      offerId: checkout.offerId,
-      ...state,
-    })
-    .onConflictDoUpdate({
-      target: [billingSubscriptions.environment, billingSubscriptions.polarSubscriptionId],
-      set: state,
-      // Sự kiện cũ đến muộn không được kéo trạng thái lùi lại.
-      setWhere: and(
-        eq(billingSubscriptions.checkoutId, checkout.id),
-        eq(billingSubscriptions.polarCustomerId, subscription.customer_id),
-        lte(billingSubscriptions.polarModifiedAt, modified),
-      ),
-    })
-    .returning({ id: billingSubscriptions.id })
-    .get();
-  if (!saved) {
+  return writeConsistently(async () => {
     const current = await findSubscription(db, scope, subscription.id);
-    if (current?.checkoutId !== checkout.id || current.polarCustomerId !== subscription.customer_id) {
+    if (current && (current.checkoutId !== checkout.id || current.polarCustomerId !== subscription.customer_id)) {
       await openIssue(db, scope, {
         key: `subscription:${subscription.id}:identity:${modified}`,
         kind: "subscription_mismatch",
         message: "Polar gửi thuê bao này với khách hàng hoặc phiên mua khác bản đã lưu. Bản mới không được áp dụng.",
-        appId: current?.appId ?? checkout.appId,
+        appId: current.appId,
         polarId: subscription.id,
       });
       return false;
     }
-  }
-  await endPeriods(db, scope, subscription.id);
-  return true;
+    // Sự kiện cũ đến muộn không được kéo trạng thái lùi lại.
+    if (current && current.polarModifiedAt > modified) return true;
+    const { checks, effects } = await planEnd(db, scope, subscription.id, state.endedAt);
+    await runBatch(
+      db,
+      guard(
+        db,
+        current
+          ? sql`EXISTS (SELECT 1 FROM billing_subscriptions WHERE id=${current.id} AND polarModifiedAt=${current.polarModifiedAt})`
+          : sql`NOT EXISTS (SELECT 1 FROM billing_subscriptions WHERE environment=${scope.environment} AND polarSubscriptionId=${subscription.id})`,
+      ),
+      ...checks,
+      db
+        .insert(billingSubscriptions)
+        .values({
+          environment: scope.environment,
+          organizationId: scope.organizationId,
+          polarSubscriptionId: subscription.id,
+          polarCustomerId: subscription.customer_id,
+          appId: checkout.appId,
+          userId: checkout.userId,
+          checkoutId: checkout.id,
+          offerId: checkout.offerId,
+          ...state,
+        })
+        .onConflictDoUpdate({
+          target: [billingSubscriptions.environment, billingSubscriptions.polarSubscriptionId],
+          set: state,
+        }),
+      ...effects,
+    );
+    return true;
+  });
 }
 
 const findSubscription = (db: Db, scope: Scope, polarSubscriptionId: string) =>
@@ -226,39 +232,62 @@ const findSubscription = (db: Db, scope: Scope, polarSubscriptionId: string) =>
     )
     .get();
 
-/** Thuê bao đã ngừng trước khi hết kỳ thì quyền Pro của kỳ đó dừng đúng lúc Polar ghi nhận. */
-async function endPeriods(db: Db, scope: Scope, polarSubscriptionId: string): Promise<void> {
+/**
+ * Thuê bao đã ngừng trước khi hết kỳ thì quyền Pro của kỳ đó dừng đúng lúc Polar ghi nhận; kỳ chưa bắt đầu thì
+ * không bao giờ mở. Ghép cùng batch với trạng thái thuê bao, nên không có lúc nào đã biết là ngừng mà lô còn dùng được.
+ */
+async function planEnd(
+  db: Db,
+  scope: Scope,
+  polarSubscriptionId: string,
+  endedAt: Date | null,
+): Promise<{ checks: Statement[]; effects: Statement[] }> {
+  const ofSubscription = and(
+    eq(billingPeriods.environment, scope.environment),
+    eq(billingPeriods.polarSubscriptionId, polarSubscriptionId),
+  );
+  const cutShort = endedAt ? and(isNull(billingPeriods.endedAt), gt(billingPeriods.endsAt, endedAt)) : sql`0`;
   const rows = await db
-    .select({ period: billingPeriods, order: billingOrders, endedAt: billingSubscriptions.endedAt })
+    .select({
+      period: billingPeriods,
+      order: billingOrders,
+      cut: sql<number>`coalesce(${cutShort}, 0)`,
+    })
     .from(billingPeriods)
     .innerJoin(billingOrders, eq(billingOrders.id, billingPeriods.orderId))
-    .innerJoin(
-      billingSubscriptions,
-      and(
-        eq(billingSubscriptions.environment, billingPeriods.environment),
-        eq(billingSubscriptions.polarSubscriptionId, billingPeriods.polarSubscriptionId),
-        eq(billingSubscriptions.checkoutId, billingOrders.checkoutId),
-      ),
-    )
-    .where(
-      and(
-        eq(billingPeriods.environment, scope.environment),
-        eq(billingPeriods.polarSubscriptionId, polarSubscriptionId),
-        isNull(billingPeriods.endedAt),
-        sql`${billingSubscriptions.endedAt} < ${billingPeriods.endsAt}`,
-      ),
-    );
-  for (const { period, order, endedAt } of rows) {
-    if (!endedAt || !order.appId || !order.userId) continue;
-    const ledger = requireLedger();
-    const endsAt = endedAt > period.startsAt ? endedAt : period.startsAt;
-    const accountId = await ledger.account(db, order.appId, order.userId);
-    await runBatch(
-      db,
-      db.update(billingPeriods).set({ endedAt: endsAt }).where(eq(billingPeriods.id, period.id)),
-      ...ledger.endPeriod(db, { accountId, orderKey: orderKey(scope, order.polarOrderId), endsAt }),
-    );
+    // Lô đang khóa cũng phải tính lại: bản này có thể chính là điều nó đang chờ.
+    .where(and(ofSubscription, or(cutShort, eq(billingOrders.lotFrozen, true))));
+  const cutIds = rows.filter(({ cut }) => cut).map(({ period }) => period.id);
+  // Một kỳ vừa được cấp sau lúc đọc thì tính lại, không bỏ sót.
+  const missed = db
+    .select({ one: sql`1` })
+    .from(billingPeriods)
+    .where(and(ofSubscription, cutShort, notInArray(billingPeriods.id, cutIds)));
+  const checks: Statement[] = [guard(db, sql`NOT EXISTS ${missed}`)];
+  const effects: Statement[] = [];
+  const locks = new Map<string, readonly Statement[]>();
+  for (const { period, order, cut } of rows) {
+    if (!order.appId || !order.userId) continue;
+    if (cut && endedAt) {
+      const ledger = requireLedger();
+      const endsAt = endedAt > period.startsAt ? endedAt : period.startsAt;
+      const accountId = await ledger.account(db, order.appId, order.userId);
+      effects.push(
+        db.update(billingPeriods).set({ endedAt: endsAt }).where(eq(billingPeriods.id, period.id)),
+        ...ledger.endPeriod(db, {
+          accountId,
+          orderKey: orderKey(scope, order.polarOrderId),
+          endsAt,
+        }),
+      );
+    }
+    const plan = await planReversal(db, scope, order);
+    checks.push(...plan.checks);
+    effects.push(...plan.effects);
+    // Các kỳ của một thuê bao dùng chung ví: chỉ khóa một lần, theo phiên bản đọc sớm nhất.
+    if (plan.lock && !locks.has(plan.lock.accountId)) locks.set(plan.lock.accountId, plan.lock.statements);
   }
+  return { checks: [...checks, ...[...locks.values()].flat()], effects };
 }
 
 // ─── Đơn ─────────────────────────────────────────────────────────────────────
@@ -364,8 +393,12 @@ async function recordOrder(db: Db, scope: Scope, order: PolarOrder, seenAt: Date
   );
   const byPolarId = and(eq(billingOrders.environment, scope.environment), eq(billingOrders.polarOrderId, order.id));
   const id = await writeConsistently(async () => {
-    const row = await db.select().from(billingOrders).where(byPolarId).get();
-    if (row && !(await db.select({ id: billingOrders.id }).from(billingOrders).where(and(byPolarId, acceptable)).get())) {
+    const known = await db
+      .select({ accepted: sql<number>`coalesce(${acceptable}, 0)` })
+      .from(billingOrders)
+      .where(byPolarId)
+      .get();
+    if (known && !known.accepted) {
       await rejectOrder(db, scope, order, checkout, foreign);
       return null;
     }
@@ -373,14 +406,31 @@ async function recordOrder(db: Db, scope: Scope, order: PolarOrder, seenAt: Date
     if (order.subscription && checkout?.kind === "pro" && !foreign && ownSubscription(order)) {
       await applySubscription(db, scope, order.subscription, checkout);
     }
+    // Đọc sau khi áp thuê bao, vì việc đó có thể vừa đổi khóa của chính lô này.
+    const row = await db.select().from(billingOrders).where(byPolarId).get();
     // Số tiền đã hoàn và việc thu hồi được ghi cùng nhau, nên không có lúc nào đơn đã hoàn mà credit còn dùng được.
     const reversal: Reversal = row
-      ? await planReversal(db, scope, row, { refundedCents: order.refunded_amount, netCents: order.net_amount })
-      : { checks: [guard(db, sql`NOT EXISTS ${db.select({ one: sql`1` }).from(billingOrders).where(byPolarId)}`)], effects: [] };
+      ? await planReversal(db, scope, row, {
+          refundedCents: order.refunded_amount,
+          netCents: order.net_amount,
+        })
+      : {
+          checks: [
+            guard(
+              db,
+              sql`NOT EXISTS ${db
+                .select({ one: sql`1` })
+                .from(billingOrders)
+                .where(byPolarId)}`,
+            ),
+          ],
+          effects: [],
+        };
     const orderId = row?.id ?? crypto.randomUUID();
     await runBatch(
       db,
       ...reversal.checks,
+      ...(reversal.lock?.statements ?? []),
       db
         .insert(billingOrders)
         .values({
@@ -574,6 +624,7 @@ async function decide(db: Db, scope: Scope, order: PolarOrder, checkout: Checkou
   const credits = checkout.kind === "pro" ? checkout.unitCredits : (order.units ?? 0) * checkout.unitCredits;
   // Phần đã hoàn và tranh chấp biết trước phải có hiệu lực ngay khi lô xuất hiện.
   const reversed = creditsToReverse(credits, returned, order.net_amount);
+  const waiting = await waitingHolds(db, scope, ledger, row);
   const frozen = !!ledger.freeze && isDisputed(adjustments);
   const statements: Statement[] = [];
   if (period && order.subscription_id) {
@@ -600,6 +651,7 @@ async function decide(db: Db, scope: Scope, order: PolarOrder, checkout: Checkou
   try {
     await db.batch([
       ...unchanged,
+      waiting.unchanged,
       db
         .update(billingOrders)
         .set({
@@ -622,9 +674,16 @@ async function decide(db: Db, scope: Scope, order: PolarOrder, checkout: Checkou
         valueCents: order.net_amount,
         offerVersion: checkout.offerId,
         kind: checkout.kind,
-        ...(period && order.subscription_id && { period: { subscriptionKey: subscriptionKey(scope, order.subscription_id), ...period } }),
+        ...(period &&
+          order.subscription_id && {
+            period: {
+              subscriptionKey: subscriptionKey(scope, order.subscription_id),
+              ...period,
+            },
+          }),
       }),
       ...statements,
+      ...waiting.hold,
     ]);
   } catch (error) {
     if (!isUniqueViolation(error) || !period) throw error;
@@ -687,13 +746,22 @@ function saveAdjustment(
       .get();
     // Bản cũ đến muộn không được đổi gì, kể cả việc cần xem của tranh chấp.
     if (saved && (saved.orderId !== order.id || saved.polarModifiedAt > modified)) return;
-    const { checks, effects } = await planReversal(db, scope, order, { adjustment: { kind, polarId: value.id, ...state } });
+    const { checks, lock, effects } = await planReversal(db, scope, order, {
+      adjustment: { kind, polarId: value.id, ...state },
+    });
     await runBatch(
       db,
       ...checks,
+      ...(lock?.statements ?? []),
       db
         .insert(billingAdjustments)
-        .values({ environment: scope.environment, kind, polarId: value.id, orderId: order.id, ...state })
+        .values({
+          environment: scope.environment,
+          kind,
+          polarId: value.id,
+          orderId: order.id,
+          ...state,
+        })
         .onConflictDoUpdate({
           target: [billingAdjustments.environment, billingAdjustments.kind, billingAdjustments.polarId],
           set: state,
@@ -728,10 +796,6 @@ export async function applyDispute(db: Db, scope: Scope, dispute: PolarDispute):
   await saveAdjustment(db, scope, dispute.order_id, "dispute", dispute, dispute.id);
 }
 
-const DISPUTE_OPEN = new Set(["needs_response", "under_review"]);
-/** Tranh chấp thua thì đơn bên Polar vẫn ghi "paid" và hoàn 0 đồng, nên phải tính từ chính tranh chấp. */
-const DISPUTE_LOST = new Set(["lost", "prevented"]);
-
 const isDisputed = (adjustments: Adjustment[]) => adjustments.some((row) => row.kind === "dispute" && DISPUTE_OPEN.has(row.status));
 
 type Adjustment = Pick<typeof billingAdjustments.$inferSelect, "kind" | "polarId" | "polarDisputeId" | "status" | "amountCents">;
@@ -765,13 +829,15 @@ export function syncReversal(db: Db, scope: Scope, orderId: string): Promise<voi
   return writeConsistently(async () => {
     const order = await db.select().from(billingOrders).where(eq(billingOrders.id, orderId)).get();
     if (!order) return;
-    const { checks, effects } = await planReversal(db, scope, order);
-    if (effects.length) await runBatch(db, ...checks, ...effects);
+    const { checks, lock, effects } = await planReversal(db, scope, order);
+    if (effects.length) await runBatch(db, ...checks, ...(lock?.statements ?? []), ...effects);
   });
 }
 
 interface Reversal {
   checks: [Statement, ...Statement[]];
+  /** Đặt sau mọi `checks`: nó đổi phiên bản ví, nên mỗi ví chỉ được khóa một lần trong một batch. */
+  lock?: { accountId: string; statements: readonly Statement[] };
   effects: Statement[];
 }
 
@@ -812,13 +878,17 @@ async function planReversal(
     : rows;
   const target = creditsToReverse(order.credits, returnedCents(order, adjustments), order.netCents);
   const disputed = isDisputed(adjustments);
-  if (target === order.reversalTarget && target <= order.reversedCredits && disputed === order.lotFrozen) return { checks, effects: [] };
-
   const ledger = requireLedger();
+  // Mở khóa theo tranh chấp trước, rồi khóa lại nếu còn sự kiện khác đang chờ lấy lại lô này.
+  const waiting = await waitingHolds(db, scope, ledger, order);
+  checks.push(waiting.unchanged);
+  if (target === order.reversalTarget && target <= order.reversedCredits && disputed === order.lotFrozen && !waiting.hold.length)
+    return { checks, effects: [] };
+
   const accountId = await ledger.account(db, order.appId, order.userId);
   const key = orderKey(scope, order.polarOrderId);
   // Khóa ví trước khi đọc lô: một job trả credit về giữa chừng thì phải tính lại, không bỏ sót phần đó.
-  checks.push(...(await ledger.lock(db, accountId)));
+  const lock = { accountId, statements: await ledger.lock(db, accountId) };
   const lot = await ledger.lot(db, accountId, key);
   if (!lot) throw new Error("paid lot missing for a granted order");
 
@@ -870,5 +940,6 @@ async function planReversal(
       );
     }
   }
-  return { checks, effects };
+  effects.push(...waiting.hold);
+  return { checks, lock, effects };
 }
