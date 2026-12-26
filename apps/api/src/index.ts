@@ -1,3 +1,4 @@
+import { refreshAlerts } from "./services/reports/reconcile.ts";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { authenticateWithAccess } from "./auth/access.ts";
 import { createAdminApp } from "./routes/admin/index.ts";
@@ -27,6 +28,6 @@ export default {
   },
   async scheduled(_controller, env) {
     const db = createDb(env.DB);
-    await Promise.all([sweepJobs(env, db), sweepWallets(db)]);
+    await Promise.all([sweepJobs(env, db), sweepWallets(db), refreshAlerts(env.DB)]);
   },
 } satisfies ExportedHandler<Env, AiJobMessage>;

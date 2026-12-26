@@ -1,0 +1,69 @@
+/* Hallmark v2.0.0 | scope: app | theme: App Hub | signature: đối chiếu theo lô và tác vụ */
+/* Giữ tên model và chi phí trên cùng hàng khi đủ chỗ, xuống dòng khi màn hình hẹp. */
+html:has(.reports),
+body:has(.reports) {
+  overflow-x: clip;
+}
+.reports {
+  --input: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.reports :is(h1, h2, label, select, input, textarea, button) {
+  min-width: 0;
+  max-width: 100%;
+}
+.reports :is(input, select, button, textarea, summary, a):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.reports label {
+  display: grid;
+  gap: 0.375rem;
+  font-size: 0.875rem;
+}
+.reports summary {
+  cursor: pointer;
+  padding-block: 1rem;
+  scroll-margin-top: 6rem;
+}
+.reports summary:hover,
+.reports summary:active {
+  background: var(--muted);
+}
+.reports details[open] > summary {
+  font-weight: 600;
+}
+.reports dt {
+  color: var(--muted-foreground);
+}
+.reports dd {
+  font-weight: 600;
+}
+.reports select {
+  height: 2.5rem;
+  border: 1px solid var(--input);
+  border-radius: var(--radius);
+  background: var(--card);
+  padding-inline: 0.5rem;
+}
+.reports nav a {
+  padding: 0.75rem;
+  border-bottom: 2px solid var(--background);
+}
+.reports nav a[aria-current] {
+  border-color: var(--primary);
+  font-weight: 600;
+}
+.reports nav a:hover {
+  background: var(--muted);
+}
+.reports .money {
+  font-size: 1.375rem;
+  font-weight: 600;
+}
+@media (min-width: 64rem) {
+  header.sticky:has(+ main .reports) {
+    position: relative;
+  }
+}

@@ -1,3 +1,4 @@
+import { reportRoutes } from "./reports.ts";
 import type { AuthenticateAdmin } from "../../auth/access.ts";
 import { createRootRouter } from "../../lib/http.ts";
 import { accountRoutes } from "./accounts.ts";
@@ -26,6 +27,7 @@ export function createAdminApp(authenticate: AuthenticateAdmin) {
     postRoutes,
     aiRoutes,
     studioRoutes,
+    reportRoutes,
   ]) {
     app.route("/api", routes);
   }

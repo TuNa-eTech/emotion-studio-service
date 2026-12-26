@@ -16,6 +16,7 @@ import { Route as AppsAppRouteRouteImport } from './routes/apps.$app/route'
 import { Route as AppsAppIndexRouteImport } from './routes/apps.$app/index'
 import { Route as AppsAppAiRouteImport } from './routes/apps.$app/ai'
 import { Route as AppsAppLicensesRouteImport } from './routes/apps.$app/licenses'
+import { Route as AppsAppReportsRouteImport } from './routes/apps.$app/reports'
 import { Route as AppsAppPostsIndexRouteImport } from './routes/apps.$app/posts.index'
 import { Route as AppsAppPostsIdRouteImport } from './routes/apps.$app/posts.$id'
 import { Route as AppsAppReleasesIndexRouteImport } from './routes/apps.$app/releases.index'
@@ -58,6 +59,11 @@ const AppsAppLicensesRoute = AppsAppLicensesRouteImport.update({
   path: '/licenses',
   getParentRoute: () => AppsAppRouteRoute,
 } as any)
+const AppsAppReportsRoute = AppsAppReportsRouteImport.update({
+  id: '/reports',
+  path: '/reports',
+  getParentRoute: () => AppsAppRouteRoute,
+} as any)
 const AppsAppPostsIndexRoute = AppsAppPostsIndexRouteImport.update({
   id: '/posts/',
   path: '/posts/',
@@ -96,6 +102,7 @@ export interface FileRoutesByFullPath {
   '/apps/': typeof AppsIndexRoute
   '/apps/$app/ai': typeof AppsAppAiRoute
   '/apps/$app/licenses': typeof AppsAppLicensesRoute
+  '/apps/$app/reports': typeof AppsAppReportsRoute
   '/apps/$app/': typeof AppsAppIndexRoute
   '/apps/$app/posts/$id': typeof AppsAppPostsIdRoute
   '/apps/$app/releases/$id': typeof AppsAppReleasesIdRoute
@@ -110,6 +117,7 @@ export interface FileRoutesByTo {
   '/apps': typeof AppsIndexRoute
   '/apps/$app/ai': typeof AppsAppAiRoute
   '/apps/$app/licenses': typeof AppsAppLicensesRoute
+  '/apps/$app/reports': typeof AppsAppReportsRoute
   '/apps/$app': typeof AppsAppIndexRoute
   '/apps/$app/posts/$id': typeof AppsAppPostsIdRoute
   '/apps/$app/releases/$id': typeof AppsAppReleasesIdRoute
@@ -126,6 +134,7 @@ export interface FileRoutesById {
   '/apps/': typeof AppsIndexRoute
   '/apps/$app/ai': typeof AppsAppAiRoute
   '/apps/$app/licenses': typeof AppsAppLicensesRoute
+  '/apps/$app/reports': typeof AppsAppReportsRoute
   '/apps/$app/': typeof AppsAppIndexRoute
   '/apps/$app/posts/$id': typeof AppsAppPostsIdRoute
   '/apps/$app/releases/$id': typeof AppsAppReleasesIdRoute
@@ -143,6 +152,7 @@ export interface FileRouteTypes {
     | '/apps/'
     | '/apps/$app/ai'
     | '/apps/$app/licenses'
+    | '/apps/$app/reports'
     | '/apps/$app/'
     | '/apps/$app/posts/$id'
     | '/apps/$app/releases/$id'
@@ -157,6 +167,7 @@ export interface FileRouteTypes {
     | '/apps'
     | '/apps/$app/ai'
     | '/apps/$app/licenses'
+    | '/apps/$app/reports'
     | '/apps/$app'
     | '/apps/$app/posts/$id'
     | '/apps/$app/releases/$id'
@@ -172,6 +183,7 @@ export interface FileRouteTypes {
     | '/apps/'
     | '/apps/$app/ai'
     | '/apps/$app/licenses'
+    | '/apps/$app/reports'
     | '/apps/$app/'
     | '/apps/$app/posts/$id'
     | '/apps/$app/releases/$id'
@@ -239,6 +251,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppsAppLicensesRouteImport
       parentRoute: typeof AppsAppRouteRoute
     }
+    '/apps/$app/reports': {
+      id: '/apps/$app/reports'
+      path: '/reports'
+      fullPath: '/apps/$app/reports'
+      preLoaderRoute: typeof AppsAppReportsRouteImport
+      parentRoute: typeof AppsAppRouteRoute
+    }
     '/apps/$app/posts/': {
       id: '/apps/$app/posts/'
       path: '/posts'
@@ -287,6 +306,7 @@ declare module '@tanstack/react-router' {
 interface AppsAppRouteRouteChildren {
   AppsAppAiRoute: typeof AppsAppAiRoute
   AppsAppLicensesRoute: typeof AppsAppLicensesRoute
+  AppsAppReportsRoute: typeof AppsAppReportsRoute
   AppsAppIndexRoute: typeof AppsAppIndexRoute
   AppsAppPostsIdRoute: typeof AppsAppPostsIdRoute
   AppsAppReleasesIdRoute: typeof AppsAppReleasesIdRoute
@@ -299,6 +319,7 @@ interface AppsAppRouteRouteChildren {
 const AppsAppRouteRouteChildren: AppsAppRouteRouteChildren = {
   AppsAppAiRoute: AppsAppAiRoute,
   AppsAppLicensesRoute: AppsAppLicensesRoute,
+  AppsAppReportsRoute: AppsAppReportsRoute,
   AppsAppIndexRoute: AppsAppIndexRoute,
   AppsAppPostsIdRoute: AppsAppPostsIdRoute,
   AppsAppReleasesIdRoute: AppsAppReleasesIdRoute,
