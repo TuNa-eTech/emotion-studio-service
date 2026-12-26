@@ -13,14 +13,14 @@ import {
   creditEntries,
   creditLots,
 } from "../src/db/schema/index.ts";
-import { applyOrder, applyRefund, applySubscription, syncReversal } from "../src/services/billing/apply.ts";
+import { applyDispute, applyOrder, applyRefund, applySubscription, syncReversal } from "../src/services/billing/apply.ts";
 import { processDue } from "../src/services/billing/inbox.ts";
-import { PolarOrder, PolarRefund, PolarSubscription } from "../src/services/billing/payloads.ts";
+import { PolarDispute, PolarOrder, PolarRefund, PolarSubscription } from "../src/services/billing/payloads.ts";
 import { orderKey } from "../src/services/billing/polar.ts";
 import { sweepBilling } from "../src/services/billing/reconcile.ts";
 import { adjustJob, settle } from "../src/services/settlement.ts";
 import { readWallet, reserve } from "../src/services/studio-access.ts";
-import { api, buy, db, deliver, givePro, mockPolar, newBuyer, openWorkerShop, replay, type Shop } from "./billing-helpers.ts";
+import { api, buy, db, deliver, givePro, mockPolar, newBuyer, openWorkerShop, orderDetail, replay, type Shop } from "./billing-helpers.ts";
 import {
   dispute,
   disputedOrder,
@@ -105,11 +105,11 @@ async function expectBalanced(shop: Shop) {
 }
 
 /** Giữ credit bằng đúng câu lệnh của luồng tạo job. */
-async function hold(shop: Shop, amount: number) {
-  const wallet = await walletOf(shop);
+async function hold(shop: Shop, amount: number, on = db) {
+  const wallet = await readWallet(on, shop.appId, shop.user.id);
   const id = crypto.randomUUID();
-  await db.batch([
-    db.insert(aiJobs).values({
+  await on.batch([
+    on.insert(aiJobs).values({
       id,
       accountId: wallet.account.id,
       requestKey: crypto.randomUUID(),
@@ -118,7 +118,7 @@ async function hold(shop: Shop, amount: number) {
       creditsPer1000: 0,
       heldCredits: amount,
     }),
-    ...reserve(db, wallet, id, amount, "audio"),
+    ...reserve(on, wallet, id, amount, "audio"),
   ]);
   const job = await db.select().from(aiJobs).where(eq(aiJobs.id, id)).get();
   if (!job) throw new Error("job missing");
@@ -131,25 +131,38 @@ interface Sent {
   sql: string;
   params: unknown[];
 }
-/** D1 dừng ngay trước lần ghi đầu tiên khớp điều kiện, cho tới khi được mở. */
-function paused(matches: (sent: Sent) => boolean) {
+/**
+ * D1 bị can thiệp ở lần ghi khớp điều kiện. `pause`: dừng ngay trước lần đầu, cho tới khi được mở.
+ * `die`: ghi xong rồi Worker chết, mọi lệnh sau đều hỏng.
+ */
+function intercept(matches: (sent: Sent) => boolean, { pause = false, die = false }) {
   let arrive = () => {};
   let open = () => {};
   const reached = new Promise<void>((resolve) => (arrive = resolve));
   const released = new Promise<void>((resolve) => (open = resolve));
-  let armed = true;
-  const pass = async (sent: Sent[]) => {
-    if (!armed || !sent.some(matches)) return;
-    armed = false;
-    arrive();
-    await released;
+  let armed = pause;
+  let dead = false;
+  const alive = () => {
+    if (dead) throw new Error("Worker đã dừng");
+  };
+  const send = async <T>(sent: Sent[], write: () => Promise<T>): Promise<T> => {
+    alive();
+    const hit = sent.some(matches);
+    if (armed && hit) {
+      armed = false;
+      arrive();
+      await released;
+    }
+    const result = await write();
+    if (die && hit) dead = true;
+    return result;
   };
   const real = new WeakMap<object, { statement: D1PreparedStatement; sent: Sent }>();
   const wrap = (statement: D1PreparedStatement, sent: Sent): D1PreparedStatement => {
-    const run = (method: "run" | "all" | "raw" | "first") => async (...args: []) => {
-      await pass([sent]);
-      return (statement[method] as (...args: []) => unknown)(...args);
-    };
+    const run =
+      (method: "run" | "all" | "raw" | "first") =>
+      (...args: []) =>
+        send([sent], () => (statement[method] as (...args: []) => Promise<unknown>)(...args));
     const wrapped = {
       bind: (...params: unknown[]) => wrap(statement.bind(...params), { ...sent, params }),
       run: run("run"),
@@ -162,41 +175,19 @@ function paused(matches: (sent: Sent) => boolean) {
   };
   const d1 = {
     prepare: (sql: string) => wrap(env.DB.prepare(sql), { sql, params: [] }),
-    batch: async (statements: D1PreparedStatement[]) => {
+    batch: (statements: D1PreparedStatement[]) => {
       const parts = statements.map((statement) => real.get(statement)!);
-      await pass(parts.map(({ sent }) => sent));
-      return env.DB.batch(parts.map(({ statement }) => statement));
+      return send(
+        parts.map(({ sent }) => sent),
+        () => env.DB.batch(parts.map(({ statement }) => statement)),
+      );
     },
   } as unknown as D1Database;
-  return { db: createDb(d1), reached, open };
+  return { db: createDb(d1), reached, open, isDead: () => dead };
 }
-/** Worker chết ngay sau giao dịch khớp điều kiện: giao dịch đó đã ghi, mọi lệnh sau đều hỏng. */
-function diesAfter(matches: (sent: Sent) => boolean) {
-  let dead = false;
-  const sentBy = new WeakMap<object, Sent>();
-  const alive = () => {
-    if (dead) throw new Error("Worker đã dừng");
-  };
-  const track = (statement: D1PreparedStatement, sent: Sent): D1PreparedStatement => {
-    const bind = statement.bind.bind(statement);
-    statement.bind = (...params: unknown[]) => track(bind(...params), { ...sent, params });
-    sentBy.set(statement, sent);
-    return statement;
-  };
-  const d1 = {
-    prepare: (sql: string) => {
-      alive();
-      return track(env.DB.prepare(sql), { sql, params: [] });
-    },
-    batch: async (statements: D1PreparedStatement[]) => {
-      alive();
-      const result = await env.DB.batch(statements);
-      dead = statements.some((statement) => matches(sentBy.get(statement)!));
-      return result;
-    },
-  } as unknown as D1Database;
-  return createDb(d1);
-}
+const paused = (matches: (sent: Sent) => boolean) => intercept(matches, { pause: true });
+const diesAfter = (matches: (sent: Sent) => boolean) => intercept(matches, { die: true });
+const inserts = (table: string) => (sent: Sent) => sent.sql.toLowerCase().startsWith(`insert into "${table}"`);
 const writesFulfillment = (value: string) => (sent: Sent) => /^update "billing_orders"/i.test(sent.sql) && sent.params.includes(value);
 
 describe("1 · stale and mismatched identity", () => {
@@ -340,7 +331,8 @@ describe("2 · payment racing a refund", () => {
     await deliver(event(topUpOrder[1], { paid: false, status: "pending" }));
     await deliver(event(firstRefund[0]));
     const dying = diesAfter(writesFulfillment("granted"));
-    await expect(applyOrder(dying, scope, PolarOrder.parse(paid.data))).rejects.toThrow();
+    await applyOrder(dying.db, scope, PolarOrder.parse(paid.data)).catch(() => undefined);
+    expect(dying.isDead()).toBe(true);
     expect(await orderOf(paid)).toMatchObject({ fulfillment: "granted", reversalTarget: 400_000, reversedCredits: 400_000 });
     expect((await accessOf(shop)).availableCredits).toBe(600_000);
     await deliver(paid);
@@ -354,7 +346,8 @@ describe("2 · payment racing a refund", () => {
     await deliver(event(disputedOrder[0], { paid: false, status: "pending" }));
     await deliver(event(dispute[0]));
     const dying = diesAfter(writesFulfillment("granted"));
-    await expect(applyOrder(dying, scope, PolarOrder.parse(paid.data))).rejects.toThrow();
+    await applyOrder(dying.db, scope, PolarOrder.parse(paid.data)).catch(() => undefined);
+    expect(dying.isDead()).toBe(true);
     expect(await lotOf(paid)).toMatchObject({ frozen: true, remaining: 1_400_000 });
     expect((await accessOf(shop)).availableCredits).toBe(0);
   });
@@ -764,4 +757,356 @@ it("repeating the reversal of a settled order changes nothing", async () => {
   await syncReversal(db, scope, (await orderOf(paid))!.id);
   await syncReversal(db, scope, (await orderOf(paid))!.id);
   expect((await walletOf(shop)).account.revision).toBe(before);
+});
+
+describe("Worker dies right after recording a refund or dispute", () => {
+  /** Hai lô nạp của một người: `paid` sắp bị hoàn hoặc tranh chấp, `other` phải luôn dùng được. */
+  async function twoLots(units = 5, [, step = topUpOrder[1]] = topUpOrder) {
+    const { shop, event } = await topUp(units);
+    const other = replay(shop, await buy(shop, "topup", 5))(topUpOrder[1]);
+    const paid = event(step);
+    await deliver(paid);
+    await deliver(other);
+    return { shop, event, paid, other };
+  }
+  const OTHER = 1_000_000;
+  /** Áp một mục rồi chết ngay sau lần ghi đầu tiên vào bảng đó. */
+  async function dieAfterRecording(table: string, work: (on: typeof db) => Promise<void>, pause = false) {
+    const worker = intercept(inserts(table), { die: true, pause });
+    const done = work(worker.db).catch(() => undefined);
+    return { ...worker, done };
+  }
+  const refundOf = (event: Recorded) => (on: typeof db) => applyRefund(on, scope, PolarRefund.parse(event.data));
+  const disputeOf = (event: Recorded) => (on: typeof db) => applyDispute(on, scope, PolarDispute.parse(event.data));
+  const orderAs = (event: Recorded) => (on: typeof db) => applyOrder(on, scope, PolarOrder.parse(event.data));
+
+  /** Chỉ đúng `amount` được nhận ở cửa giữ credit: thừa một là bị từ chối, vừa đủ thì được. */
+  async function expectAdmits(shop: Shop, amount: number) {
+    expect((await accessOf(shop)).availableCredits).toBe(amount);
+    await expect(hold(shop, amount + 1)).rejects.toMatchObject({ code: "insufficient_credit" });
+    const job = await hold(shop, amount);
+    expect(await finish(job, 0)).toBe(true);
+    expect((await accessOf(shop)).availableCredits).toBe(amount);
+    await expectBalanced(shop);
+  }
+
+  it("refuses refunded credits before any replay, then reverses only once", async () => {
+    const { shop, event, paid, other } = await twoLots();
+    const refund = event(firstRefund[0]);
+    const worker = await dieAfterRecording("billing_adjustments", refundOf(refund));
+    await worker.done;
+    expect(worker.isDead()).toBe(true);
+    await expectAdmits(shop, OTHER + 600_000);
+    for (let run = 0; run < 2; run += 1) await deliver(refund);
+    await syncReversal(db, scope, (await orderOf(paid))!.id);
+    expect(await reversalsOf(paid)).toHaveLength(1);
+    expect(await lotOf(paid)).toMatchObject({ remaining: 600_000, reversed: 400_000 });
+    expect(await lotOf(other)).toMatchObject({ remaining: OTHER, reversed: 0 });
+    await expectAdmits(shop, OTHER + 600_000);
+  });
+
+  it("refuses credits refunded by an order.refunded snapshot alone", async () => {
+    const { shop, event, paid } = await twoLots();
+    const refunded = event(topUpOrder[4]);
+    const worker = await dieAfterRecording("billing_orders", orderAs(refunded));
+    await worker.done;
+    expect(worker.isDead()).toBe(true);
+    expect(await orderOf(paid)).toMatchObject({ refundedCents: refunded.data["refunded_amount"], reversedCredits: 1_000_000 });
+    await expectAdmits(shop, OTHER);
+    await deliver(refunded);
+    await deliver(event(firstRefund[0]));
+    await deliver(event(secondRefund[0]));
+    expect(await reversalsOf(paid)).toHaveLength(1);
+    await expectAdmits(shop, OTHER);
+  });
+
+  it("freezes a disputed lot at once, and gives it back after a win", async () => {
+    const { shop, event, paid } = await twoLots(7, disputedOrder);
+    const opened = event(dispute[0]);
+    const worker = await dieAfterRecording("billing_adjustments", disputeOf(opened));
+    await worker.done;
+    expect(worker.isDead()).toBe(true);
+    expect(await lotOf(paid)).toMatchObject({ frozen: true, remaining: 1_400_000 });
+    await expectAdmits(shop, OTHER);
+    const issues = () => db.select().from(billingIssues).where(eq(billingIssues.polarId, opened.data.id));
+    // Lời nhắc cho nhân sự cũng không được mất theo Worker.
+    expect(await issues()).toMatchObject([{ kind: "dispute_open", status: "open" }]);
+    await deliver(opened);
+    await expectAdmits(shop, OTHER);
+    await deliver(event(dispute[0], { status: "won", modified_at: later(dispute[1]!.data.modified_at!) }));
+    await expectAdmits(shop, OTHER + 1_400_000);
+    expect(await issues()).toMatchObject([{ status: "resolved" }]);
+  });
+
+  it("still takes back a hold released after the Worker died", async () => {
+    const { shop, event, paid } = await topUp().then(async (made) => {
+      const first = made.event(topUpOrder[1]);
+      await deliver(first);
+      return { ...made, paid: first };
+    });
+    const job = await hold(shop, 1_000_000);
+    const worker = await dieAfterRecording("billing_orders", orderAs(event(topUpOrder[4])));
+    await worker.done;
+    await finish(job, 0);
+    expect((await accessOf(shop)).availableCredits).toBe(0);
+    await expect(hold(shop, 1)).rejects.toMatchObject({ code: "insufficient_credit" });
+    await deliver(event(topUpOrder[4]));
+    expect(await lotOf(paid)).toMatchObject({ remaining: 0, held: 0, reversed: 1_000_000 });
+    await expectBalanced(shop);
+  });
+
+  it("covers an order granted while its refund was being recorded", async () => {
+    for (const source of ["refund", "order"] as const) {
+      const { shop, event } = await topUp();
+      const paid = event(topUpOrder[1]);
+      await deliver(event(topUpOrder[1], { paid: false, status: "pending" }));
+      const refund = event(firstRefund[0]);
+      const partly = event(topUpOrder[3]);
+      const worker =
+        source === "refund"
+          ? await dieAfterRecording("billing_adjustments", refundOf(refund), true)
+          : await dieAfterRecording("billing_orders", orderAs(partly), true);
+      await worker.reached;
+      await deliver(paid);
+      expect((await orderOf(paid))?.fulfillment).toBe("granted");
+      worker.open();
+      await worker.done;
+      await expectAdmits(shop, 600_000);
+      await deliver(refund);
+      await deliver(partly);
+      expect(await reversalsOf(paid)).toHaveLength(1);
+      await expectAdmits(shop, 600_000);
+    }
+  });
+
+  it("does not let a slow win of one dispute unfreeze a newer dispute", async () => {
+    const { shop, event, paid } = await twoLots(7, disputedOrder);
+    await deliver(event(dispute[0]));
+    const won = event(dispute[0], { status: "won", modified_at: later(dispute[1]!.data.modified_at!) });
+    const slow = paused((sent) => /^update "credit_lots"/i.test(sent.sql) && /frozen/i.test(sent.sql));
+    const winning = disputeOf(won)(slow.db);
+    await slow.reached;
+    const second = event(dispute[0], { id: crypto.randomUUID() });
+    await deliver(second);
+    slow.open();
+    await winning;
+    expect(await lotOf(paid)).toMatchObject({ frozen: true });
+    expect(await orderOf(paid)).toMatchObject({ lotFrozen: true });
+    await expectAdmits(shop, OTHER);
+    const open = await db
+      .select()
+      .from(billingIssues)
+      .where(and(eq(billingIssues.orderId, (await orderOf(paid))!.id), eq(billingIssues.status, "open")));
+    expect(open).toMatchObject([{ kind: "dispute_open", polarId: second.data.id }]);
+    await deliver({ ...second, data: { ...second.data, status: "won", modified_at: won.data.modified_at } });
+    await expectAdmits(shop, OTHER + 1_400_000);
+  });
+
+  it("does not let a slow freeze or an older snapshot undo a newer result", async () => {
+    const { shop, event, paid } = await twoLots(7, disputedOrder);
+    const slow = paused((sent) => /^update "credit_lots"/i.test(sent.sql) && /frozen/i.test(sent.sql));
+    const freezing = disputeOf(event(dispute[0]))(slow.db);
+    await slow.reached;
+    await deliver(event(dispute[1]));
+    slow.open();
+    await freezing;
+    await deliver(event(dispute[0]));
+    expect(await lotOf(paid)).toMatchObject({ frozen: false, remaining: 0, reversed: 1_400_000 });
+    expect(await reversalsOf(paid)).toHaveLength(1);
+    await expectAdmits(shop, OTHER);
+    const open = await db
+      .select()
+      .from(billingIssues)
+      .where(and(eq(billingIssues.orderId, (await orderOf(paid))!.id), eq(billingIssues.status, "open")));
+    expect(open.map(({ kind }) => kind)).not.toContain("dispute_open");
+  });
+
+  it("ignores an older win that arrives after the dispute reopened", async () => {
+    const { shop, event, paid } = await twoLots(7, disputedOrder);
+    const at = dispute[1]!.data.modified_at!;
+    const reopened = event(dispute[0], { status: "under_review", modified_at: later(at, 5) });
+    await deliver(reopened);
+    await deliver(event(dispute[0], { status: "won", modified_at: at }));
+    expect(await lotOf(paid)).toMatchObject({ frozen: true });
+    await expectAdmits(shop, OTHER);
+    const [issue] = await db.select().from(billingIssues).where(eq(billingIssues.polarId, reopened.data.id));
+    expect(issue).toMatchObject({ kind: "dispute_open", status: "open" });
+  });
+
+  it("aborts an admission that read the wallet before the refund", async () => {
+    const { shop, event, paid } = await twoLots();
+    const slow = paused(inserts("ai_jobs"));
+    const admitting = hold(shop, OTHER + 1_000_000, slow.db);
+    await slow.reached;
+    const worker = await dieAfterRecording("billing_orders", orderAs(event(topUpOrder[4])));
+    await worker.done;
+    slow.open();
+    await expect(admitting).rejects.toThrow();
+    expect(await lotOf(paid)).toMatchObject({ remaining: 0, held: 0 });
+    await expectAdmits(shop, OTHER);
+  });
+});
+
+describe("staff alert for refunded credits still owed", () => {
+  const alertsOf = async (event: Recorded, status?: "open") =>
+    (
+      await db
+        .select()
+        .from(billingIssues)
+        .where(
+          and(
+            eq(billingIssues.orderId, (await orderOf(event))!.id),
+            eq(billingIssues.kind, "credits_unrecovered"),
+            status && eq(billingIssues.status, status),
+          ),
+        )
+    ).map(({ id, status, resolvedBy, message }) => ({ id, status, resolvedBy, message }));
+  /** Đúng một lời nhắc đang mở, và số trong đó khớp với lô lẫn trang chi tiết đơn. */
+  async function expectAlert(shop: Shop, event: Recorded, spent: number, held: number) {
+    const [alert, ...others] = await alertsOf(event, "open");
+    expect(others).toEqual([]);
+    expect(alert?.message).toContain(`còn ${spent + held} credit`);
+    expect(alert?.message).toContain(`đã dùng (${spent})`);
+    expect(alert?.message).toContain(`đang giữ (${held})`);
+    expect(await lotOf(event)).toMatchObject({ spent, held });
+    expect((await orderDetail(shop, (await orderOf(event))!)).unrecoveredCredits).toBe(spent + held);
+    return alert!;
+  }
+  async function sweep() {
+    const polar = mockPolar();
+    await sweepBilling(env, db);
+    polar.restore();
+  }
+  async function bought() {
+    const { shop, event } = await topUp();
+    const paid = event(topUpOrder[1]);
+    await deliver(paid);
+    return { shop, event, paid };
+  }
+  const adjust = (shop: Shop, jobId: string, amount: number, requestKey: string = crypto.randomUUID()) =>
+    adjustJob(db, shop.appId, jobId, "staff@example.com", { requestKey, amount, reason });
+
+  it("leaves no alert when the job returns everything around the refund, in either order", async () => {
+    for (const refundFirst of [false, true]) {
+      const { shop, event, paid } = await bought();
+      const job = await hold(shop, 1_000_000);
+      const refunded = event(topUpOrder[4]);
+      const gate = refundFirst
+        ? paused((sent) => /^update "ai_jobs"/i.test(sent.sql))
+        : paused((sent) => inserts("billing_issues")(sent) && sent.params.includes("credits_unrecovered"));
+      const slow = refundFirst ? finish(job, 0, gate.db) : applyOrder(gate.db, scope, PolarOrder.parse(refunded.data));
+      await gate.reached;
+      if (refundFirst) await deliver(refunded);
+      else await finish(job, 0);
+      gate.open();
+      await slow;
+      for (const again of [() => deliver(refunded), sweep]) {
+        expect(await alertsOf(paid, "open")).toEqual([]);
+        await again();
+      }
+      expect(await alertsOf(paid, "open")).toEqual([]);
+      expect((await reversalsOf(paid)).map(({ amount }) => amount)).toEqual([-1_000_000]);
+      expect(await lotOf(paid)).toMatchObject({ remaining: 0, held: 0, spent: 0, reversed: 1_000_000 });
+      await expectBalanced(shop);
+    }
+  });
+
+  it("shows what is still owed after each manual return, then clears", async () => {
+    const { shop, event, paid } = await bought();
+    const job = await hold(shop, 1_000_000);
+    await finish(job, 1_000_000);
+    await deliver(event(topUpOrder[4]));
+    const { id } = await expectAlert(shop, paid, 1_000_000, 0);
+    const key = crypto.randomUUID();
+    await adjust(shop, job.id, 300_000, key);
+    await adjust(shop, job.id, 300_000, key);
+    expect(await expectAlert(shop, paid, 700_000, 0)).toMatchObject({ id });
+    // Bản cũ, bản trùng và lượt quét đều không được kéo con số lùi lại hay tạo lời nhắc thứ hai.
+    await deliver(event(topUpOrder[3]));
+    await deliver(event(topUpOrder[4]));
+    await sweep();
+    expect(await expectAlert(shop, paid, 700_000, 0)).toMatchObject({ id });
+    await adjust(shop, job.id, 700_000);
+    expect(await alertsOf(paid)).toMatchObject([{ id, status: "resolved", resolvedBy: "system" }]);
+    await deliver(event(topUpOrder[4]));
+    await sweep();
+    expect(await alertsOf(paid, "open")).toEqual([]);
+    await expectBalanced(shop);
+  });
+
+  it("updates the alert when held credits are charged instead of returned", async () => {
+    const { shop, event, paid } = await bought();
+    const job = await hold(shop, 1_000_000);
+    await deliver(event(topUpOrder[4]));
+    await expectAlert(shop, paid, 0, 1_000_000);
+    await finish(job, 1_000_000);
+    await expectAlert(shop, paid, 1_000_000, 0);
+  });
+
+  it("keeps one open alert when a larger refund replaces a smaller one", async () => {
+    const { shop, event, paid } = await bought();
+    const job = await hold(shop, 1_000_000);
+    await deliver(event(topUpOrder[3]));
+    const [first] = await alertsOf(paid, "open");
+    expect(first?.message).toContain("còn 400000 credit");
+    await deliver(event(topUpOrder[4]));
+    const second = await expectAlert(shop, paid, 0, 1_000_000);
+    expect(second.id).not.toBe(first?.id);
+    expect(await alertsOf(paid)).toHaveLength(2);
+    await finish(job, 0);
+    expect(await alertsOf(paid, "open")).toEqual([]);
+  });
+
+  it("does not reopen a dismissed alert, but reports a larger refund", async () => {
+    const { shop, event, paid } = await bought();
+    const job = await hold(shop, 1_000_000);
+    await finish(job, 1_000_000);
+    await deliver(event(topUpOrder[3]));
+    const [alert] = await alertsOf(paid, "open");
+    await admin("POST", `/apps/${shop.slug}/billing/issues/${alert!.id}/resolve`, { action: "dismiss", reason });
+    const [dismissed] = await alertsOf(paid);
+    expect(dismissed).toMatchObject({ status: "resolved" });
+    expect(dismissed?.resolvedBy).not.toBe("system");
+    await adjust(shop, job.id, 100_000);
+    await deliver(event(topUpOrder[3]));
+    await sweep();
+    expect(await alertsOf(paid)).toEqual([dismissed]);
+    await deliver(event(topUpOrder[4]));
+    await expectAlert(shop, paid, 900_000, 0);
+    expect(await alertsOf(paid)).toContainEqual(dismissed);
+  });
+
+  it("reports the debt again when the refund returns to an earlier amount", async () => {
+    const { shop, event, paid } = await bought();
+    await finish(await hold(shop, 1_000_000), 1_000_000);
+    const at = topUpOrder[4]!.data.modified_at!;
+    await deliver(event(topUpOrder[3]));
+    await deliver(event(topUpOrder[4]));
+    await deliver(event(topUpOrder[3], { modified_at: later(at, 1) }));
+    expect((await alertsOf(paid, "open")).map(({ message }) => message)).toEqual([expect.stringContaining("còn 400000 credit")]);
+    await deliver(event(topUpOrder[3], { modified_at: later(at, 2), refunded_amount: 0 }));
+    expect(await alertsOf(paid, "open")).toEqual([]);
+  });
+
+  it("drops the alert once the rest of the lot has expired", async () => {
+    const { shop, order } = await pro();
+    const paid = order();
+    await deliver(paid);
+    const job = await hold(shop, 2_800_000);
+    await finish(job, 1_000_000);
+    // Phần chưa dùng hết hạn trước khi tiền được hoàn.
+    await db
+      .update(creditLots)
+      .set({ expiresAt: new Date(Date.now() - 1000) })
+      .where(eq(creditLots.sourceKey, orderKey(scope, paid.data.id)));
+    await walletOf(shop);
+    expect(await lotOf(paid)).toMatchObject({ expired: 1_800_000, spent: 1_000_000 });
+    await deliver(order({ status: "refunded", refunded_amount: 999, modified_at: later(paid.data.modified_at!) }));
+    await expectAlert(shop, paid, 1_000_000, 0);
+    await adjust(shop, job.id, 1_000_000);
+    expect(await lotOf(paid)).toMatchObject({ spent: 0, reversed: 1_000_000, expired: 1_800_000 });
+    expect(await alertsOf(paid, "open")).toEqual([]);
+    await sweep();
+    expect(await alertsOf(paid, "open")).toEqual([]);
+  });
 });
