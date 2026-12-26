@@ -330,6 +330,20 @@ async function stillBroken(db: Db, issue: typeof billingIssues.$inferSelect): Pr
   if (!order) return true;
   if (["unknown_checkout", "order_mismatch", "duplicate_period"].includes(issue.kind)) return order.fulfillment === "review";
   if (issue.kind === "credits_unrecovered") return order.reversedCredits < order.reversalTarget;
+  if (issue.kind === "refunded_subscription_active" && order.polarSubscriptionId) {
+    const subscription = await db
+      .select({ endedAt: billingSubscriptions.endedAt })
+      .from(billingSubscriptions)
+      .where(
+        and(
+          eq(billingSubscriptions.environment, order.environment),
+          eq(billingSubscriptions.organizationId, order.organizationId),
+          eq(billingSubscriptions.polarSubscriptionId, order.polarSubscriptionId),
+        ),
+      )
+      .get();
+    return !subscription?.endedAt;
+  }
   return true;
 }
 

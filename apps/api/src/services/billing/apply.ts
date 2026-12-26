@@ -287,6 +287,28 @@ async function planEnd(
     // Các kỳ của một thuê bao dùng chung ví: chỉ khóa một lần, theo phiên bản đọc sớm nhất.
     if (plan.lock && !locks.has(plan.lock.accountId)) locks.set(plan.lock.accountId, plan.lock.statements);
   }
+  // Sau cùng, vì `planReversal` ở trên vẫn đọc thấy thuê bao đang chạy.
+  if (endedAt) {
+    effects.push(
+      db
+        .update(billingIssues)
+        .set({ status: "resolved", resolution: "Thuê bao đã ngừng", resolvedBy: "system", resolvedAt: new Date() })
+        .where(
+          and(
+            eq(billingIssues.environment, scope.environment),
+            eq(billingIssues.kind, "refunded_subscription_active"),
+            eq(billingIssues.status, "open"),
+            inArray(
+              billingIssues.orderId,
+              db
+                .select({ id: billingOrders.id })
+                .from(billingOrders)
+                .where(and(eq(billingOrders.environment, scope.environment), eq(billingOrders.polarSubscriptionId, polarSubscriptionId))),
+            ),
+          ),
+        ),
+    );
+  }
   return { checks: [...checks, ...[...locks.values()].flat()], effects };
 }
 
