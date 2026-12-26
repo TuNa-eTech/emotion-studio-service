@@ -1,6 +1,6 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, sql, type SQL } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
-import { creditLots } from "../db/schema/index.ts";
+import { creditAccounts, creditLots } from "../db/schema/index.ts";
 import { AppError } from "../lib/errors.ts";
 import { bump, guard, move } from "./ledger.ts";
 
@@ -96,6 +96,18 @@ export function revokePaidPeriodStatements(db: Db, input: Order & { endsAt?: Dat
       .set({ revokedAt: sql`min(coalesce(revokedAt,${at}),${at})` })
       .where(where),
     bump(db, input.accountId),
+  ] as const;
+}
+
+/** Khóa mọi lô có mã nằm trong `orderKeys` mà chưa khóa. Không có lô nào thì không đổi gì, kể cả phiên bản ví. */
+export function holdPaidLotsStatements(db: Db, orderKeys: SQL) {
+  const open = sql`source IN ('pro','topup') AND frozen=0 AND sourceKey IN ${orderKeys}`;
+  return [
+    db
+      .update(creditAccounts)
+      .set({ revision: sql`revision+1`, updatedAt: new Date() })
+      .where(sql`id IN (SELECT accountId FROM credit_lots WHERE ${open})`),
+    db.update(creditLots).set({ frozen: true }).where(open),
   ] as const;
 }
 

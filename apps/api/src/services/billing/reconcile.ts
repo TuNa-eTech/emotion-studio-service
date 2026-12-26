@@ -299,7 +299,8 @@ async function retryReversals(db: Db, config: PolarConfig): Promise<void> {
         eq(billingOrders.environment, config.environment),
         eq(billingOrders.organizationId, config.organizationId),
         eq(billingOrders.fulfillment, "granted"),
-        gt(billingOrders.reversalTarget, billingOrders.reversedCredits),
+        // Lô đang khóa cũng được tính lại, để khóa tạm của sự kiện đã bỏ qua không ở lại mãi.
+        or(gt(billingOrders.reversalTarget, billingOrders.reversedCredits), eq(billingOrders.lotFrozen, true)),
       ),
     )
     .orderBy(asc(billingOrders.updatedAt), asc(billingOrders.id))
