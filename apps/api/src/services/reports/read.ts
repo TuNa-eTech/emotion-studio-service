@@ -1,9 +1,5 @@
-import {
-  FinancialReport,
-  type ReportFilter,
-  type ReportJob,
-  type ReportOrder,
-} from "@app-hub/contracts";
+import { DEFAULT_OFFER } from "../billing/offers.ts";
+import { FinancialReport, type ReportFilter, type ReportJob, type ReportOrder } from "@app-hub/contracts";
 import { share, summarize, type Call } from "./finance.ts";
 
 // Truy vấn cùng một ảnh chụp D1, không tạo danh sách tham số theo số tác vụ.
@@ -22,9 +18,9 @@ const calls = `${owners}, managed as (
 const orders = `sales as (
  select o.*, 'polar:'||o.environment||':'||o.organizationId||':order:'||o.polarOrderId sourceKey,
  coalesce(o.feeCents,case when o.totalCents=0 then 0 else
- (o.totalCents*json_extract(f."values",'$.feeEstimateBps')+9999)/10000+json_extract(f."values",'$.feeEstimateFixedCents') end) baseFee
+ (o.totalCents*coalesce(json_extract(f."values",'$.feeEstimateBps'),${DEFAULT_OFFER.feeEstimateBps})+9999)/10000+coalesce(json_extract(f."values",'$.feeEstimateFixedCents'),${DEFAULT_OFFER.feeEstimateFixedCents}) end) baseFee
  from billing_orders o left join billing_offers f on f.id=o.offerId and f.appId=o.appId
- where o.appId=?1 and (?2 is null or o.userId=?2) and o.environment=?6 and o.organizationId=?7 and o.paid=1 and o.kind is not null and lower(o.currency)='usd'
+ where o.appId=?1 and (?2 is null or o.userId=?2) and o.environment=?6 and o.organizationId=?7 and o.userId is not null and o.paid=1 and o.kind is not null and lower(o.currency)='usd'
 ), lost as (select d.* from billing_adjustments d join sales s on s.id=d.orderId where d.kind='dispute' and d.status in ('lost','prevented')),
 refunds as (select r.orderId,d.polarId,sum(r.amountCents) amount from billing_adjustments r join sales s on s.id=r.orderId
  left join lost d on d.orderId=r.orderId and d.polarId=r.polarDisputeId where r.kind='refund' and r.status='succeeded' group by r.orderId,d.polarId),
@@ -43,7 +39,9 @@ select r.*,p.polarOrderId orderId,p.netCents-p.refunded value,p.fee,p.feeCents i
 from ranked r join selected using(jobId) left join priced p on p.sourceKey=r.sourceKey and p.userId=r.userId order by r.jobId,r.ordinal`;
 const cash = `with ${owners},${orders}
 select p.polarOrderId orderId,p.userId,p.kind,p.paidAt,p.netCents*10000 gross,p.refunded*10000 refund,p.fee*10000 fee,p.feeCents is null estimated,
-l.amount,l.spent,l.expired,l.reversed,(select count(*) from billing_fee_revisions where orderId=p.id) feeChanges
+l.amount,coalesce((select sum(coalesce(x.charged,0)-x.adjusted) from job_allocations x join ai_jobs j on j.id=x.jobId and j.accountId=l.accountId where x.lotId=l.id and j.createdAt<?4),0) spent,
+case when l.expiresAt<?4 or l.revokedAt<?4 then l.expired else 0 end expired,l.reversed,
+(select json_group_array(json_object('observedAt',observedAt,'fee',feeCents*10000)) from (select observedAt,feeCents from billing_fee_revisions where orderId=p.id order by observedAt)) revisions
 from priced p left join owners a on a.userId=p.userId left join credit_lots l on l.sourceKey=p.sourceKey and l.accountId=a.id
 where p.paidAt>=?3 and p.paidAt<?4 order by p.paidAt desc,p.id`;
 const adoption = `with ${owners},${orders},firsts as (select userId,min(paidAt) at from sales where kind='pro' group by userId),
@@ -64,33 +62,19 @@ type Allocation = ReportJob["lots"][number] & {
   value: number | null;
   estimated: number;
 };
-type Sale = ReportOrder & {
+type Sale = Omit<ReportOrder, "feeChanges"> & {
+  revisions: string;
   amount: number | null;
   spent: number;
   reversed: number;
   estimated: number;
 };
-export async function readReport(
-  env: Env,
-  app: string,
-  q: ReportFilter,
-  all = false,
-) {
+export async function readReport(env: Env, app: string, q: ReportFilter, all = false) {
   const db = env.DB;
-  const args = [
-    app,
-    q.userId ?? null,
-    Date.parse(q.from),
-    Date.parse(q.to) + 86400000,
-    JSON.stringify(q),
-  ];
+  const args = [app, q.userId ?? null, Date.parse(q.from), Date.parse(q.to) + 86400000, JSON.stringify(q)];
   const full = [...args, env.POLAR_ENVIRONMENT, env.POLAR_ORGANIZATION_ID];
   const result = await db.batch([
-    db
-      .prepare(
-        `with ${calls} select * from selected order by createdAt desc,jobId`,
-      )
-      .bind(...args),
+    db.prepare(`with ${calls} select * from selected order by createdAt desc,jobId`).bind(...args),
     db.prepare(allocations).bind(...full),
     db.prepare(cash).bind(...full),
     db.prepare(adoption).bind(...full),
@@ -99,11 +83,7 @@ export async function readReport(
         `with ${calls} select c.jobId,c.actor,c.createdAt as "at",c.previous,c.actualMicros,c.reason,c.reference from report_changes c join selected using(jobId) where c.appId=?1 order by c.createdAt`,
       )
       .bind(...args),
-    db
-      .prepare(
-        "select scope,target,cycle,limitMicros,enabled from report_rules where appId=?",
-      )
-      .bind(app),
+    db.prepare("select scope,target,cycle,limitMicros,enabled from report_rules where appId=?").bind(app),
     db
       .prepare(
         "select r.scope,r.target,r.cycle,r.enabled,a.limitMicros,a.period,a.reason,a.active,a.confirmed,a.estimated,a.pending,a.missing from report_alerts a join report_rules r on a.ruleId=r.id and a.appId=r.appId where a.appId=? order by a.period desc",
@@ -132,9 +112,7 @@ export async function readReport(
     lots.set(l.jobId, parts);
   }
   const changes = new Map<string, ReportJob["changes"]>();
-  for (const { jobId, ...change } of rows<
-    ReportJob["changes"][number] & { jobId: string }
-  >(4))
+  for (const { jobId, ...change } of rows<ReportJob["changes"][number] & { jobId: string }>(4))
     changes.set(jobId, [...(changes.get(jobId) ?? []), change]);
   const { jobs, totals } = summarize(rows<Call>(0), lots, changes, q.missing);
   const summary = {
@@ -144,22 +122,21 @@ export async function readReport(
     unknownFees: 0,
     estimatedFees: 0,
     refund: 0,
+    unusedFee: 0,
     unused: 0,
     expired: 0,
   };
   const sales = rows<Sale>(2).map((o) => {
     const net = o.gross - o.refund;
-    const expired = o.amount
-      ? share(net / 10000, o.amount, o.spent, o.expired)
-      : 0;
+    const expired = o.amount ? share(net / 10000, o.amount, o.spent, o.expired) : 0;
     const unused = o.amount
-      ? share(
-          net / 10000,
-          o.amount,
-          o.spent + o.expired,
-          o.amount - o.spent - o.expired - o.reversed,
-        )
+      ? share(net / 10000, o.amount, o.spent + o.expired, o.amount - o.spent - o.expired - o.reversed)
       : net;
+    const unusedFee =
+      !o.amount || o.fee === null
+        ? o.fee
+        : share(o.fee / 10000, o.amount, o.spent + o.expired, o.amount - o.spent - o.expired - o.reversed);
+    summary.unusedFee += unusedFee ?? 0;
     summary.count++;
     summary.net += net;
     summary.refund += o.refund;
@@ -170,18 +147,35 @@ export async function readReport(
     summary.expired += expired;
     return {
       ...o,
+      feeChanges: JSON.parse(o.revisions) as unknown,
       unused,
+      unusedFee,
       expired,
       feeEstimated: !!o.estimated && o.fee !== null,
     };
   });
   const start = ((q.page ?? 1) - 1) * 25;
-  const page = <T>(values: T[]) =>
-    all ? values : values.slice(start, start + 25);
+  const page = <T>(values: T[]) => (all ? values : values.slice(start, start + 25));
   return FinancialReport.parse({
     jobs: page(jobs),
     orders: page(sales),
-    cash: summary,
+    cash: {
+      ...summary,
+      afterCost:
+        summary.unknownFees ||
+        totals.missing ||
+        totals.running ||
+        q.kind ||
+        q.quality ||
+        q.provider ||
+        q.providerAccountId ||
+        q.model ||
+        q.jobId ||
+        q.source ||
+        q.missing
+          ? null
+          : summary.net - summary.fee - totals.confirmed - totals.estimated,
+    },
     totals,
     adoption: rows(3)[0],
     rules: rows<{ enabled: number }>(5).map((r) => ({

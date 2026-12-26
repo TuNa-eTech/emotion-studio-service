@@ -105,7 +105,8 @@ const order = z.object({
   fee: money.nullable(),
   unused: money,
   expired: money,
-  feeChanges: n,
+  unusedFee: money.nullable(),
+  feeChanges: z.array(z.object({ observedAt: n, fee: money })),
   feeEstimated: z.boolean(),
 });
 export type ReportOrder = z.infer<typeof order>;
@@ -130,6 +131,8 @@ export const FinancialReport = z.object({
   cash: z.object({
     count: money,
     net: n,
+    afterCost: n.nullable(),
+    unusedFee: money,
     fee: money,
     unknownFees: money,
     estimatedFees: money,

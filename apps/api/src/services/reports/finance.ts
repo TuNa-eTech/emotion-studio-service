@@ -1,28 +1,13 @@
 import type { FinancialReport, ReportJob } from "@app-hub/contracts";
 
 // Hiệu hai mốc tích lũy giữ phần dư ngay cả khi lọc riêng từng tháng.
-export function share(
-  cents: number,
-  amount: number,
-  before: number,
-  credits: number,
-) {
-  const value = (end: number) =>
-    (BigInt(cents) * 10000n * BigInt(end)) / BigInt(amount);
+export function share(cents: number, amount: number, before: number, credits: number) {
+  const value = (end: number) => (BigInt(cents) * 10000n * BigInt(end)) / BigInt(amount);
   return Number(value(before + credits) - value(before));
 }
 export type Call = Omit<
   ReportJob,
-  | "changes"
-  | "lots"
-  | "revenue"
-  | "profit"
-  | "fee"
-  | "credits"
-  | "confirmed"
-  | "estimated"
-  | "pending"
-  | "missing"
+  "changes" | "lots" | "revenue" | "profit" | "fee" | "credits" | "confirmed" | "estimated" | "pending" | "missing"
 >;
 export function summarize(
   calls: Call[],
@@ -49,14 +34,9 @@ export function summarize(
   const jobs: ReportJob[] = [];
   for (const call of calls) {
     const { actualMicros, estimatedMicros, jobId } = call;
-    const running =
-      call.closedAt === null &&
-      call.budgetMicros !== null &&
-      actualMicros === null;
-    const estimated =
-      !running && actualMicros === null && estimatedMicros !== null;
-    const missing =
-      !running && actualMicros === null && estimatedMicros === null ? 1 : 0;
+    const running = call.closedAt === null && call.budgetMicros !== null && actualMicros === null;
+    const estimated = !running && actualMicros === null && estimatedMicros !== null;
+    const missing = !running && actualMicros === null && estimatedMicros === null ? 1 : 0;
     if (missingOnly && !missing) continue;
     const allocations = lots.get(jobId) ?? [];
     let revenue = 0,
@@ -78,10 +58,7 @@ export function summarize(
       confirmed: actualMicros ?? 0,
       estimated: estimated ? estimatedMicros : 0,
       pending: running ? (call.budgetMicros ?? 0) : 0,
-      profit:
-        missing || running || fee === null
-          ? null
-          : revenue - fee - (actualMicros ?? estimatedMicros ?? 0),
+      profit: missing || running || fee === null ? null : revenue - fee - (actualMicros ?? estimatedMicros ?? 0),
     };
     jobs.push(job);
     totals.count++;
@@ -91,19 +68,11 @@ export function summarize(
     totals.running += Number(running);
     totals.unknownFees += Number(fee === null);
     totals.fee += fee ?? 0;
-    for (const k of [
-      "revenue",
-      "credits",
-      "estimated",
-      "confirmed",
-      "pending",
-      "missing",
-    ] as const)
+    for (const k of ["revenue", "credits", "estimated", "confirmed", "pending", "missing"] as const)
       totals[k] += job[k];
   }
   if (!totals.missing && !totals.unknownFees && !totals.running)
-    totals.profit =
-      totals.revenue - totals.fee - totals.confirmed - totals.estimated;
+    totals.profit = totals.revenue - totals.fee - totals.confirmed - totals.estimated;
   return { jobs, totals };
 }
 
@@ -112,9 +81,7 @@ export function csv(report: FinancialReport) {
     const s = String(v ?? "");
     return (
       '"' +
-      (typeof v === "string" && /^[\s\p{Cf}]*[=+@\-\t\r\n＝＋－＠]/u.test(s)
-        ? "'"
-        : "") +
+      (typeof v === "string" && /^[\s\p{Cf}]*[=+@\-\t\r\n＝＋－＠]/u.test(s) ? "'" : "") +
       s.replaceAll('"', '""') +
       '"'
     );
@@ -140,6 +107,8 @@ export function csv(report: FinancialReport) {
       "Đang chạy µUSD",
       "Thiếu",
       "Lãi µUSD",
+      "Nguồn phí",
+      "Nguồn giá vốn",
     ],
     ...report.jobs.map((j) => [
       j.jobId,
@@ -161,6 +130,8 @@ export function csv(report: FinancialReport) {
       j.pending,
       j.missing,
       j.profit,
+      j.fee === null ? "Thiếu" : j.lots.some((a) => a.feeEstimated) ? "Ước tính" : "Đã biết",
+      j.costSource,
     ]),
     [],
     [
@@ -171,6 +142,9 @@ export function csv(report: FinancialReport) {
       "Giá µUSD",
       "Hoàn µUSD",
       "Phí µUSD",
+      "Nguồn phí",
+      "Chưa dùng µUSD",
+      "Hết hạn µUSD",
     ],
     ...report.orders.map((o) => [
       o.orderId,
@@ -180,6 +154,9 @@ export function csv(report: FinancialReport) {
       o.gross,
       o.refund,
       o.fee,
+      o.fee === null ? "Thiếu" : o.feeEstimated ? "Ước tính" : "Đã biết",
+      o.unused,
+      o.expired,
     ]),
   ]
     .map((row) => row.map(escape).join(","))

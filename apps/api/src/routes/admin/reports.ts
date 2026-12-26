@@ -12,28 +12,14 @@ import {
 import { createRoute, z } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import { requireStudioRole } from "../../auth/studio.ts";
-import {
-  type AppEnv,
-  createRouter,
-  errorResponses,
-  jsonBody,
-  jsonResponse,
-} from "../../lib/http.ts";
+import { type AppEnv, createRouter, errorResponses, jsonBody, jsonResponse } from "../../lib/http.ts";
 import { requireApp } from "../../services/apps.ts";
 import { csv } from "../../services/reports/finance.ts";
 import { readReport } from "../../services/reports/read.ts";
-import {
-  preview,
-  applyCosts,
-  saveRule,
-} from "../../services/reports/reconcile.ts";
+import { preview, applyCosts, saveRule } from "../../services/reports/reconcile.ts";
 
 export const reportRoutes = createRouter();
-async function authorize(
-  c: Context<AppEnv>,
-  slug: string,
-  role: "view" | "edit" | "review",
-) {
+async function authorize(c: Context<AppEnv>, slug: string, role: "view" | "edit" | "review") {
   const { id } = await requireApp(c.var.db, slug);
   requireStudioRole(c.env, c.var.admin.email, id, "view");
   if (role !== "view") requireStudioRole(c.env, c.var.admin.email, id, role);
@@ -100,10 +86,7 @@ reportRoutes.openapi(
   async (c) => {
     const id = await authorize(c, c.req.valid("param").app, "review");
     const input = c.req.valid("json");
-    return c.json(
-      await applyCosts(c.env.DB, id, c.var.admin.email, input),
-      200,
-    );
+    return c.json(await applyCosts(c.env.DB, id, c.var.admin.email, input), 200);
   },
 );
 reportRoutes.openapi(

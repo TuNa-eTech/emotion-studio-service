@@ -1,11 +1,5 @@
 import "@/components/reports/reports.css";
-import {
-  ReportFilter,
-  ReportCsv,
-  FinancialReport,
-  StudioPermissions,
-  type ReportJob,
-} from "@app-hub/contracts";
+import { ReportFilter, ReportCsv, FinancialReport, StudioPermissions, type ReportJob } from "@app-hub/contracts";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -38,10 +32,7 @@ function Page() {
   const permissions = useRead(app, "permissions", StudioPermissions);
   return (
     <div className="reports mx-auto max-w-6xl space-y-5 text-sm">
-      <PageHeader
-        title="Chi phí và lợi nhuận"
-        description={app + " / USD / Giờ UTC"}
-      />
+      <PageHeader title="Chi phí và lợi nhuận" description={app + " / USD / Giờ UTC"} />
       <Result query={permissions}>
         {(roles) =>
           roles.includes("view") ? (
@@ -79,8 +70,7 @@ const adoption = {
   denied: "Yêu cầu thiếu credit",
   deniedUsers: "Tài khoản thiếu credit",
 };
-const date = (n: number | null) =>
-  n === null ? "—" : new Date(n).toISOString().slice(0, 19).replace("T", " ");
+const date = (n: number | null) => (n === null ? "—" : new Date(n).toISOString().slice(0, 19).replace("T", " "));
 function Metrics({ values }: { values: Record<string, string | number> }) {
   return (
     <dl className="grid grid-cols-2 gap-x-4 gap-y-5 py-3 md:grid-cols-4">
@@ -95,7 +85,7 @@ function Metrics({ values }: { values: Record<string, string | number> }) {
 }
 function Job({ j }: { j: ReportJob }) {
   return (
-    <details className="border-t">
+    <details open={!!Route.useSearch().filter?.jobId} className="border-t">
       <summary>
         <span className="inline-grid w-[92%] gap-1 align-top sm:grid-cols-[2fr_2fr_1fr_1fr]">
           <span>
@@ -147,16 +137,14 @@ function Job({ j }: { j: ReportJob }) {
           <p key={l.lotId}>
             Lô {l.lotId} / {l.source} / Đơn {l.orderId ?? "—"}
             <br />
-            Giữ {l.held}, thu {l.charged ?? "—"}, hoàn sau thu {l.adjusted} trên{" "}
-            {l.amount} credit. Phân bổ {usd(l.revenue)}, phí{" "}
-            {l.feeEstimated ? "ước tính " : ""}
+            Giữ {l.held}, thu {l.charged ?? "—"}, hoàn sau thu {l.adjusted} trên {l.amount} credit. Phân bổ{" "}
+            {usd(l.revenue)}, phí {l.feeEstimated ? "ước tính " : ""}
             {usd(l.fee)}.
           </p>
         ))}
         {j.changes.map((c) => (
           <p key={c.reference}>
-            {date(c.at)} / {c.actor} / {c.reference} / {c.reason}. Trước{" "}
-            {usd(c.previous)}, sau {usd(c.actualMicros)}.
+            {date(c.at)} / {c.actor} / {c.reference} / {c.reason}. Trước {usd(c.previous)}, sau {usd(c.actualMicros)}.
           </p>
         ))}
       </div>
@@ -165,10 +153,10 @@ function Job({ j }: { j: ReportJob }) {
 }
 function Dashboard({ app, roles }: { app: string; roles: string[] }) {
   const [now] = useState(() => date(Date.now()).slice(0, 10));
-  const { tab = "usage", filter = { from: now.slice(0, 8) + "01", to: now } } =
-    Route.useSearch();
+  const { tab = "usage", filter = { from: now.slice(0, 8) + "01", to: now } } = Route.useSearch();
   const navigate = Route.useNavigate();
   const path = "/apps/" + app + "/reports/";
+  const [reset, setReset] = useState(0);
   const [error, setError] = useState("");
   const review = roles.includes("review");
   const query = useQuery({
@@ -181,16 +169,13 @@ function Dashboard({ app, roles }: { app: string; roles: string[] }) {
   const page = filter.page ?? 1;
   const usage = tab === "usage";
   const period = { from: filter.from, to: filter.to, userId: filter.userId };
-  const change = (value: ReportFilter) =>
-    void navigate({ search: { tab, filter: value } });
+  const change = (value: ReportFilter) => void navigate({ search: { tab, filter: value } });
   async function download() {
     try {
       const result = await request(ReportCsv, "POST", path + "export", filter);
       const a = document.createElement("a");
       a.download = "bao-cao-" + filter.from + "-" + filter.to + ".csv";
-      a.href = URL.createObjectURL(
-        new Blob(["\ufeff" + result.csv], { type: "text/csv;charset=utf-8" }),
-      );
+      a.href = URL.createObjectURL(new Blob(["\ufeff" + result.csv], { type: "text/csv;charset=utf-8" }));
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     } catch {
@@ -217,12 +202,10 @@ function Dashboard({ app, roles }: { app: string; roles: string[] }) {
       {tab !== "alerts" && tab !== "import" && (
         <form
           className="space-y-3"
-          key={JSON.stringify([filter, tab])}
+          key={JSON.stringify([filter, tab, reset])}
           onSubmit={(e) => {
             e.preventDefault();
-            const input = Object.fromEntries(
-              [...new FormData(e.currentTarget)].filter(([, v]) => v),
-            );
+            const input = Object.fromEntries([...new FormData(e.currentTarget)].filter(([, v]) => v));
             const parsed = ReportFilter.safeParse({
               ...input,
               ...(input.missing ? { missing: true } : {}),
@@ -238,12 +221,7 @@ function Dashboard({ app, roles }: { app: string; roles: string[] }) {
           <div className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_2fr_auto_auto]">
             <label>
               Từ ngày
-              <Input
-                name="from"
-                type="date"
-                required
-                defaultValue={filter.from}
-              />
+              <Input name="from" type="date" required defaultValue={filter.from} />
             </label>
             <label>
               Đến ngày
@@ -257,26 +235,23 @@ function Dashboard({ app, roles }: { app: string; roles: string[] }) {
             <Button
               variant="outline"
               type="button"
-              onClick={() => change({ from: now.slice(0, 8) + "01", to: now })}
+              onClick={() => {
+                setReset(reset + 1);
+                setError("");
+                change({ from: now.slice(0, 8) + "01", to: now });
+              }}
             >
               Đặt lại
             </Button>
           </div>
           {usage && (
-            <details
-              open={Object.keys(filter).some(
-                (k) => !["from", "to", "page", "userId"].includes(k),
-              )}
-            >
+            <details open={Object.keys(filter).some((k) => !["from", "to", "page", "userId"].includes(k))}>
               <summary>Lọc tác vụ theo nguồn, model và dịch vụ</summary>
               <div className="grid gap-3 pb-3 sm:grid-cols-2 lg:grid-cols-4">
                 {Object.entries(dimensions).map(([k, v]) => (
                   <label key={k}>
                     {v}
-                    <Input
-                      name={k}
-                      defaultValue={filter[k as keyof typeof dimensions]}
-                    />
+                    <Input name={k} defaultValue={filter[k as keyof typeof dimensions]} />
                   </label>
                 ))}
                 <label>
@@ -292,12 +267,7 @@ function Dashboard({ app, roles }: { app: string; roles: string[] }) {
                 </label>
                 <label className="self-end">
                   <span>
-                    <input
-                      type="checkbox"
-                      name="missing"
-                      defaultChecked={filter.missing}
-                    />{" "}
-                    Chỉ lượt thiếu giá vốn
+                    <input type="checkbox" name="missing" defaultChecked={filter.missing} /> Chỉ lượt thiếu giá vốn
                   </span>
                 </label>
               </div>
@@ -320,12 +290,7 @@ function Dashboard({ app, roles }: { app: string; roles: string[] }) {
                     <div>
                       <h2 className="font-medium">
                         {usage ? "Lãi đóng góp" : "Tiền thu sau hoàn"}{" "}
-                        {usage &&
-                          (t.profit === null
-                            ? "chưa xác định"
-                            : provisional
-                              ? "tạm tính"
-                              : "")}
+                        {usage && (t.profit === null ? "chưa xác định" : provisional ? "tạm tính" : "")}
                       </h2>
                       <p className="money">{usd(usage ? t.profit : c.net)}</p>
                     </div>
@@ -334,10 +299,7 @@ function Dashboard({ app, roles }: { app: string; roles: string[] }) {
                         Tải lại
                       </Button>
                       {review && (
-                        <Button
-                          variant="outline"
-                          onClick={() => void download()}
-                        >
+                        <Button variant="outline" onClick={() => void download()}>
                           Xuất CSV toàn kỳ
                         </Button>
                       )}
@@ -353,24 +315,16 @@ function Dashboard({ app, roles }: { app: string; roles: string[] }) {
                           "Vốn ước tính": usd(t.estimated),
                           "Dự toán đang chạy": usd(t.pending),
                           "Đã xác minh": t.count
-                            ? t.verified +
-                              "/" +
-                              t.count +
-                              " (" +
-                              ((100 * t.verified) / t.count).toFixed(1) +
-                              "%)"
+                            ? t.verified + "/" + t.count + " (" + ((100 * t.verified) / t.count).toFixed(1) + "%)"
                             : "—",
                           "Credit thực thu": t.credits.toLocaleString("vi-VN"),
                           "Tỷ suất":
-                            t.profit === null || !t.revenue
-                              ? "—"
-                              : ((100 * t.profit) / t.revenue).toFixed(2) + "%",
+                            t.profit === null || !t.revenue ? "—" : ((100 * t.profit) / t.revenue).toFixed(2) + "%",
                         }}
                       />
                       <p>
-                        {t.missing} lượt thiếu vốn, {t.running} đang chạy,{" "}
-                        {t.estimatedFees} lượt ước tính phí, {t.unknownFees}{" "}
-                        chưa rõ phí. Lọc nguồn lấy toàn bộ tác vụ có dùng lô đó.
+                        {t.missing} lượt thiếu vốn, {t.running} đang chạy, {t.estimatedFees} lượt ước tính phí,{" "}
+                        {t.unknownFees} chưa rõ phí. Lọc nguồn lấy toàn bộ tác vụ có dùng lô đó.
                       </p>
                     </>
                   ) : (
@@ -381,42 +335,48 @@ function Dashboard({ app, roles }: { app: string; roles: string[] }) {
                           Phí: usd(c.fee),
                           "Chưa phân bổ": usd(c.unused),
                           "Hết hạn": usd(c.expired),
+                          "Phí chưa phân bổ": usd(c.unusedFee),
+                          "Vốn AI trong kỳ": usd(t.confirmed + t.estimated),
+                          [c.estimatedFees || t.provisional ? "Còn lại tạm tính" : "Còn lại sau phí và vốn"]: usd(
+                            c.afterCost,
+                          ),
                         }}
                       />
                       <p>
-                        {c.estimatedFees} đơn ước tính phí, {c.unknownFees} chưa
-                        rõ phí. Số dư của các đơn trong kỳ tính đến hiện tại.
+                        {c.estimatedFees} đơn ước tính phí, {c.unknownFees} chưa rõ phí. Số dư của các đơn tính đến cuối
+                        kỳ, có cập nhật hoàn tiền và điều chỉnh muộn.
                       </p>
                     </>
                   )}
                   <h2 className="text-lg font-semibold">
                     {count} {usage ? "tác vụ" : "đơn thanh toán"}
                   </h2>
-                  {!count && (
-                    <p>Không có dữ liệu phù hợp. Thử mở rộng khoảng ngày.</p>
-                  )}
+                  {!count && <p>Không có dữ liệu phù hợp. Thử mở rộng khoảng ngày.</p>}
                   <div>
                     {usage
                       ? data.jobs.map((j) => <Job key={j.jobId} j={j} />)
                       : data.orders.map((o) => (
                           <details key={o.orderId} className="border-t">
                             <summary>
-                              {date(o.paidAt)} / {o.kind} / {o.orderId} /{" "}
-                              {usd(o.gross - o.refund)}
+                              {date(o.paidAt)} / {o.kind} / {o.orderId} / {usd(o.gross - o.refund)}
                             </summary>
                             <p>{o.userId}</p>
                             <Metrics
                               values={{
                                 "Giá bán": usd(o.gross),
                                 Hoàn: usd(o.refund),
-                                [o.feeEstimated ? "Phí ước tính" : "Phí"]: usd(
-                                  o.fee,
-                                ),
-                                "Số bản ghi phí": o.feeChanges,
+                                [o.feeEstimated ? "Phí ước tính" : "Phí"]: usd(o.fee),
+                                "Số bản ghi phí": o.feeChanges.length,
                                 "Chưa dùng": usd(o.unused),
+                                "Phí chưa phân bổ": usd(o.unusedFee),
                                 "Hết hạn": usd(o.expired),
                               }}
                             />
+                            {o.feeChanges.map((entry, i) => (
+                              <p key={i}>
+                                {date(entry.observedAt)} / Phí Polar {usd(entry.fee)}
+                              </p>
+                            ))}
                           </details>
                         ))}
                   </div>
@@ -443,21 +403,15 @@ function Dashboard({ app, roles }: { app: string; roles: string[] }) {
               )}
               {tab === "adoption" && (
                 <>
-                  <h2 className="text-lg font-semibold">
-                    Tài khoản và giao dịch trong kỳ
-                  </h2>
+                  <h2 className="text-lg font-semibold">Tài khoản và giao dịch trong kỳ</h2>
                   <Metrics
                     values={Object.fromEntries(
-                      Object.entries(data.adoption).map(([k, v]) => [
-                        adoption[k as keyof typeof adoption],
-                        v,
-                      ]),
+                      Object.entries(data.adoption).map(([k, v]) => [adoption[k as keyof typeof adoption], v]),
                     )}
                   />
                   <p>
-                    Mỗi mã yêu cầu thiếu credit chỉ tính một lần trên mỗi tài
-                    khoản. Lần mua và lần tạo thành công đầu tiên xét trên toàn
-                    bộ lịch sử.
+                    Mỗi mã yêu cầu thiếu credit chỉ tính một lần trên mỗi tài khoản. Lần mua và lần tạo thành công đầu
+                    tiên xét trên toàn bộ lịch sử.
                   </p>
                 </>
               )}
@@ -469,35 +423,23 @@ function Dashboard({ app, roles }: { app: string; roles: string[] }) {
                 ))}
               {tab === "alerts" && (
                 <>
-                  {roles.includes("edit") && (
-                    <Rules path={path} refresh={refresh} rules={data.rules} />
-                  )}
-                  <h2 className="text-lg font-semibold">
-                    Cảnh báo theo kỳ UTC
-                  </h2>
+                  {roles.includes("edit") && <Rules path={path} refresh={refresh} rules={data.rules} />}
+                  <h2 className="text-lg font-semibold">Cảnh báo theo kỳ UTC</h2>
                   {!data.alerts.length && <p>Chưa phát sinh cảnh báo.</p>}
                   {data.alerts.map((a) => {
-                    const from =
-                      a.cycle === "month" ? a.period + "-01" : a.period;
+                    const from = a.cycle === "month" ? a.period + "-01" : a.period;
                     const end = new Date(from);
-                    if (a.cycle === "month")
-                      end.setUTCMonth(end.getUTCMonth() + 1, 0);
+                    if (a.cycle === "month") end.setUTCMonth(end.getUTCMonth() + 1, 0);
                     return (
-                      <div
-                        className="space-y-2 border-t py-3"
-                        key={JSON.stringify(a)}
-                      >
+                      <div className="space-y-2 border-t py-3" key={JSON.stringify(a)}>
                         <p>
                           {a.active ? "Đang cảnh báo" : "Đã đóng"} /{" "}
-                          {a.reason === "missing"
-                            ? "Thiếu giá vốn"
-                            : "Đạt ngưỡng"}{" "}
-                          / {scopes[a.scope]} {a.target} / {a.period}
+                          {a.reason === "missing" ? "Thiếu giá vốn" : "Đạt ngưỡng"} / {scopes[a.scope]} {a.target} /{" "}
+                          {a.period}
                         </p>
                         <p>
-                          Thực {usd(a.confirmed)}, ước tính {usd(a.estimated)},
-                          đang chạy {usd(a.pending)}, thiếu {a.missing} lượt.
-                          Ngưỡng {usd(a.limitMicros)}.
+                          Thực {usd(a.confirmed)}, ước tính {usd(a.estimated)}, đang chạy {usd(a.pending)}, thiếu{" "}
+                          {a.missing} lượt. Ngưỡng {usd(a.limitMicros)}.
                         </p>
                         <Link
                           className="inline-block py-2 underline"
@@ -509,9 +451,7 @@ function Dashboard({ app, roles }: { app: string; roles: string[] }) {
                               from,
                               to: date(+end).slice(0, 10),
                               missing: a.reason === "missing",
-                              ...(a.scope === "app"
-                                ? {}
-                                : { [a.scope]: a.target }),
+                              ...(a.scope === "app" ? {} : { [a.scope]: a.target }),
                             },
                           }}
                         >

@@ -67,3 +67,10 @@ body:has(.reports) {
     position: relative;
   }
 }
+.reports :disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+.reports :is(h1, h2) {
+  text-wrap: balance;
+}

@@ -1,8 +1,5 @@
-import {
-  CostPreview,
-  type CostImport,
-  type ReportRule,
-} from "@app-hub/contracts";
+import { validExternalId } from "../../ai/media-provider.ts";
+import { CostPreview, type CostImport, type ReportRule } from "@app-hub/contracts";
 import { AppError } from "../../lib/errors.ts";
 
 // Không suy ra chi phí từ hóa đơn gộp. Chỉ nhận mã tác vụ đã gửi và đã đóng.
@@ -12,11 +9,7 @@ and c.provider=i.value->>'$.provider' and c.providerAccountId=i.value->>'$.provi
 and c.externalId=i.value->>'$.externalId' and c.submittedAt is not null and c.closedAt is not null
 join ai_jobs j on j.id=c.jobId and j.snapshot is not null
 join credit_accounts a on a.id=j.accountId and a.appId=c.appId`;
-export async function preview(
-  db: D1Database,
-  app: string,
-  { lines, reason }: CostImport,
-) {
+export async function preview(db: D1Database, app: string, { lines, reason }: CostImport) {
   const result = await db
     .prepare(
       `select c.jobId,c.actualMicros,c.verifiedAt,r.actualMicros prior ${join}
@@ -33,7 +26,7 @@ left join report_changes r on r.jobId=c.jobId and r.appId=c.appId and r.referenc
   const rows = lines.map((line) => {
     const call = index.get(line.jobId);
     const state =
-      !call || !/^[A-Za-z0-9_-]{1,180}$/.test(line.externalId)
+      !call || !validExternalId(line.externalId)
         ? "unmatched"
         : call.prior !== null
           ? call.prior === line.actualMicros
@@ -47,28 +40,16 @@ left join report_changes r on r.jobId=c.jobId and r.appId=c.appId and r.referenc
       version: call?.verifiedAt ?? null,
     };
   });
-  const hash = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(JSON.stringify([app, reason, rows])),
-  );
+  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify([app, reason, rows])));
   return CostPreview.parse({ rows, revision: new Uint8Array(hash).toHex() });
 }
-export async function applyCosts(
-  db: D1Database,
-  app: string,
-  actor: string,
-  input: CostImport & { revision: string },
-) {
+export async function applyCosts(db: D1Database, app: string, actor: string, input: CostImport & { revision: string }) {
   const { rows, revision } = await preview(db, app, input);
   const changed = rows.filter((r) => r.state === "matched");
   if (rows.some((r) => r.state === "conflict" || r.state === "unmatched"))
-    throw new AppError(
-      "invalid_state",
-      "Tách các dòng sai mã hoặc xung đột trước khi xác nhận",
-    );
+    throw new AppError("invalid_state", "Tách các dòng sai mã hoặc xung đột trước khi xác nhận");
   if (!changed.length) return { count: 0 };
-  if (input.revision !== revision)
-    throw new AppError("conflict", "Chi phí thay đổi, hãy xem trước lại");
+  if (input.revision !== revision) throw new AppError("conflict", "Chi phí thay đổi, hãy xem trước lại");
   const json = JSON.stringify(changed),
     now = Date.now();
   try {
@@ -80,9 +61,7 @@ select lower(hex(randomblob(16))),c.appId,c.jobId,?3,?4,i.value->>'$.reference',
 where c.actualMicros is (i.value->>'$.previous') and c.verifiedAt is (i.value->>'$.version')`,
         )
         .bind(json, app, actor, input.reason, now),
-      db
-        .prepare("insert into batch_guards(stale) select 1 where changes()<>?")
-        .bind(changed.length),
+      db.prepare("insert into batch_guards(stale) select 1 where changes()<>?").bind(changed.length),
       db
         .prepare(
           `update provider_calls as c set actualMicros=i.value->>'$.actualMicros',source='review',verifiedAt=?3 from json_each(?1) i where c.appId=?2 and c.jobId=i.value->>'$.jobId'`,
@@ -98,28 +77,13 @@ where c.actualMicros is (i.value->>'$.previous') and c.verifiedAt is (i.value->>
   return { count: changed.length };
 }
 
-export async function saveRule(
-  db: D1Database,
-  app: string,
-  actor: string,
-  r: ReportRule,
-) {
+export async function saveRule(db: D1Database, app: string, actor: string, r: ReportRule) {
   await db
     .prepare(
       `insert into report_rules (id,appId,scope,target,cycle,limitMicros,enabled,actor,createdAt)
 values (?,?,?,?,?,?,?,?,?) on conflict(appId,cycle,scope,target) do update set limitMicros=excluded.limitMicros,enabled=excluded.enabled,actor=excluded.actor,createdAt=excluded.createdAt`,
     )
-    .bind(
-      crypto.randomUUID(),
-      app,
-      r.scope,
-      r.target,
-      r.cycle,
-      r.limitMicros,
-      Number(r.enabled),
-      actor,
-      Date.now(),
-    )
+    .bind(crypto.randomUUID(), app, r.scope, r.target, r.cycle, r.limitMicros, Number(r.enabled), actor, Date.now())
     .run();
   await refreshAlerts(db, app);
   return { count: 1 };
@@ -128,11 +92,7 @@ values (?,?,?,?,?,?,?,?,?) on conflict(appId,cycle,scope,target) do update set l
 // Quét cả kỳ gốc để phản ánh điều chỉnh muộn. Giữ cảnh báo đã xử lý và khóa duy nhất qua các lần chạy.
 export async function refreshAlerts(db: D1Database, app: string | null = null) {
   await db.batch([
-    db
-      .prepare(
-        "update report_alerts set active=0 where active=1 and (?1 is null or appId=?1)",
-      )
-      .bind(app),
+    db.prepare("update report_alerts set active=0 where active=1 and (?1 is null or appId=?1)").bind(app),
     db
       .prepare(
         `with spend as (

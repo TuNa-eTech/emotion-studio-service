@@ -1,15 +1,9 @@
 import { expect, it } from "vitest";
-import {
-  share,
-  summarize,
-  type Call,
-} from "../src/services/reports/finance.ts";
+import { share, summarize, type Call } from "../src/services/reports/finance.ts";
 import type { ReportJob } from "@app-hub/contracts";
 it("phân bổ hết phần dư trên số lớn, không vượt giá trị lô", () => {
   const amount = Number.MAX_SAFE_INTEGER;
-  expect(
-    share(999, amount, 0, amount - 1) + share(999, amount, amount - 1, 1),
-  ).toBe(9990000);
+  expect(share(999, amount, 0, amount - 1) + share(999, amount, amount - 1, 1)).toBe(9990000);
 });
 it("hai kỳ, lô chéo kỳ, xác nhận muộn và chi phí thiếu", () => {
   const lots = new Map<string, ReportJob["lots"]>();
@@ -40,8 +34,7 @@ it("hai kỳ, lô chéo kỳ, xác nhận muộn và chi phí thiếu", () => {
       budgetMicros: 400000,
     } as Call;
   });
-  const profit = (rows: Call[]) =>
-    summarize(rows, lots, new Map()).totals.profit;
+  const profit = (rows: Call[]) => summarize(rows, lots, new Map()).totals.profit;
   expect(profit(calls.slice(0, 15))).toBe(4574000);
   expect(profit(calls.slice(15))).toBe(6056000);
   expect(profit(calls)).toBe(10630000);

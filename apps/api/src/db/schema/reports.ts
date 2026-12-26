@@ -1,9 +1,4 @@
-import {
-  integer,
-  sqliteTable,
-  text,
-  uniqueIndex,
-} from "drizzle-orm/sqlite-core";
+import { integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 import { id, createdAt } from "./columns.ts";
 import { apps } from "./hub.ts";
 import { aiJobs } from "./ai.ts";
@@ -61,13 +56,5 @@ export const reportAlerts = sqliteTable(
     active: integer().notNull(),
     createdAt: createdAt(),
   },
-  (t) => [
-    uniqueIndex("report_alert_once").on(
-      t.appId,
-      t.ruleId,
-      t.period,
-      t.reason,
-      t.limitMicros,
-    ),
-  ],
+  (t) => [uniqueIndex("report_alert_once").on(t.appId, t.ruleId, t.period, t.reason, t.limitMicros)],
 );
