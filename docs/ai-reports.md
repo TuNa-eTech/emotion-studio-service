@@ -1,0 +1,40 @@
+# Báo cáo AI
+
+Mở **Báo cáo AI** trong ứng dụng cần kiểm tra. Quyền quản trị được kiểm tra theo mã ứng dụng trong `AI_ADMIN_GRANTS`. Mọi thao tác cần `view`. Xuất CSV và nhập chi phí cần thêm `review`, đặt hoặc tắt ngưỡng cần thêm `edit`. Các API chỉ nằm trên service binding Admin, dùng POST dưới `/api/apps/{app}/reports`. Xem kiểu yêu cầu và phản hồi ở `packages/contracts/src/reports.ts`.
+
+## Đọc số
+
+- `query` nhận ngày đầu và ngày cuối theo UTC, gồm cả hai ngày. Trang bắt đầu từ 1, mỗi trang 25 tác vụ và 25 đơn. Tổng và `export` tính toàn kỳ. Bộ lọc mã người dùng áp dụng cả ba báo cáo. Các bộ lọc tác vụ chỉ áp dụng cho lãi theo lượt. Khi chọn nguồn credit, tính trọn tác vụ có lô nguồn đó. Không cộng các nhóm nguồn chồng lấn.
+- Tác vụ thuộc kỳ tạo, lấy model và dịch vụ thực chạy. Chỉ xét tác vụ có bản chụp cấu hình quản lý của Emotion. Mở từng dòng để xem mã ngoài, đơn vị, dự toán, ước tính, số xác nhận, lịch sử đối soát và từng lô. Tham số tìm kiếm `filter` là JSON mã hóa URL. Để mở một tác vụ, truyền `{jobId,from:"1970-01-01",to:"9999-12-31"}`.
+- Tiền bán USD thuộc kỳ ghi nhận thanh toán. Trừ hoàn và tranh chấp theo đơn gốc, tính khoản hoàn liên quan tranh chấp một lần. Phí gốc giữ nguyên khi hoàn. Phí chưa về được ước tính theo phiên bản gói, dùng thông số mặc định của dịch vụ bán nếu không có gói. Thiếu phí tranh chấp sẽ để trống lãi. Phí và giá vốn thực bằng 0 được giữ nguyên.
+- Mỗi lô dùng giá trị sau hoàn và phí mới nhất. Phần tác vụ là hiệu hai mốc giá trị tích lũy trước và sau thu, theo thứ tự thời gian rồi mã tác vụ, chia nguyên bằng BigInt đến một phần triệu USD. Mẫu số là số credit đã cấp. Điều chỉnh sau thu làm giảm credit phân bổ, giá vốn giữ nguyên. Phần chưa dùng và hết hạn của các đơn bán trong kỳ tính đến cuối kỳ theo sổ hiện tại, gồm các điều chỉnh về muộn. Lãi đóng góp chưa trừ chi phí chung.
+- Tài khoản Trial tính từ kỳ cấp lô. Pro cấp tay theo ngày tạo bản ghi license Pro hiện có, không suy ra lịch sử thay đổi license. Đơn đầu và lần thành công đầu xét toàn lịch sử. Nhu cầu thiếu credit dựa vào sổ từ chối đã chống trùng theo tài khoản và mã yêu cầu.
+
+## Đối soát và cảnh báo
+
+Dán bảng không tiêu đề, tối đa 50 dòng, mỗi dòng sáu cột phân cách bằng tab theo thứ tự dịch vụ, mã tài khoản dịch vụ, mã ngoài, mã tác vụ, USD và mã chứng từ. Nhập tối đa sáu chữ số sau dấu thập phân. Chỉ dùng chứng từ đã kiểm tra, không dán khóa hay nội dung yêu cầu. Xem trước để tách dòng không khớp. Cặp mã chứng từ và tác vụ là duy nhất trong ứng dụng. Chứng từ sửa đổi cần mã phiên bản mới. Khi xác nhận, máy chủ kiểm tra lại bằng chứng, ghi điều chỉnh và giá vốn trong một giao dịch. Không sửa ví.
+
+Cron đánh giá lại ngưỡng theo kỳ gốc. Cảnh báo mềm bao gồm dự toán đang chạy, khi đóng thay bằng chi phí xác nhận hoặc ước tính. Thiếu cả hai sinh cảnh báo riêng. Quy tắc hoạt động từ lúc lưu và đánh giá cả lịch sử. Các adapter hiện tại chưa có API đọc lại hóa đơn theo mã đáng tin cậy. Không gọi lại thao tác tạo để tìm giá vốn. Trần chặn riêng của dịch vụ vẫn áp dụng.
+
+## Kiểm thử
+
+Chạy `pnpm --filter @app-hub/api exec vitest run test/reports.test.ts test/reports-adjustments.test.ts test/reports-finance.test.ts`. Để kiểm tra trình duyệt, dùng D1 local riêng trống và dừng server trước khi tạo bộ số thử. Từ thư mục gốc chạy các lệnh sau rồi chạy API và CMS với cùng hai biến môi trường.
+
+```sh
+export DEV_PORT_OFFSET=600 DEV_STATE_DIR="$(mktemp -d /tmp/p8.XXXXXXXX)"
+pnpm db:migrate
+node --input-type=module <<'JS'
+import { reportFixture } from "./apps/api/test/fixtures/report.ts"
+import { environmentFor } from "./config/environments.ts"
+import { globSync } from "node:fs"
+import { DatabaseSync } from "node:sqlite"
+const files = globSync(process.env.DEV_STATE_DIR + "/v3/d1/*/*.sqlite").filter(p => !p.endsWith("metadata.sqlite"))
+if (files.length !== 1) throw Error("Kiểm tra D1 local")
+const db = new DatabaseSync(files[0])
+const { environment, organizationId } = environmentFor("development").polar
+for (const statement of reportFixture(environment, organizationId)) db.exec(statement)
+db.close()
+JS
+```
+
+Chạy `node apps/cms/test/reports.cjs` với Chrome, Playwright trong NODE_PATH và CMS_SHOTS trỏ đến thư mục ảnh ngoài Git. Kịch bản ghi ba điều chỉnh nên cần bộ số mới mỗi lần. Các trạng thái tải chậm, lỗi và thiếu quyền được mô phỏng ở lớp mạng. Các thao tác còn lại gọi Worker local.

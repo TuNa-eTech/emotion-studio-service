@@ -1,3 +1,4 @@
+import { refreshAlerts } from "./services/reports/reconcile.ts";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { authenticateWithAccess } from "./auth/access.ts";
 import { createAdminApp } from "./routes/admin/index.ts";
@@ -38,6 +39,7 @@ export default {
   },
   async scheduled(_controller, env, ctx) {
     const db = createDb(env.DB);
+    ctx.waitUntil(refreshAlerts(env.DB));
     // Mỗi lượt quét tự chạy tiếp dù một lượt khác bị lỗi.
     ctx.waitUntil(sweepBilling(env, db));
     ctx.waitUntil(sweepWallets(db));
