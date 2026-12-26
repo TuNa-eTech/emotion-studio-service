@@ -7,6 +7,7 @@ import { aiRoutes } from "./ai.ts";
 import { billingRoutes } from "./billing.ts";
 import { contentRoutes } from "./content.ts";
 import { polarWebhookRoutes } from "./polar-webhook.ts";
+import { mediaRoutes } from "./media.ts";
 
 /** API công khai: api.<tên miền>. */
 export function createPublicApp() {
@@ -26,6 +27,7 @@ export function createPublicApp() {
   app.route("/v1", accountRoutes);
   app.route("/v1", aiRoutes);
   app.route("/v1", billingRoutes);
+  app.route("/v1", mediaRoutes);
   app.route("/v1", contentRoutes);
 
   app.openAPIRegistry.registerComponent("securitySchemes", "bearer", { type: "http", scheme: "bearer" });

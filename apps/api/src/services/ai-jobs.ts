@@ -253,7 +253,7 @@ export async function resolveJob(
       .get();
   const row = await find();
   if (!row) throw notFound("job");
-  if (!!row.job.snapshot !== "reason" in input) {
+  if (Boolean(row.job.snapshot) !== ("reason" in input)) {
     throw new AppError("invalid_state", "Cần xác nhận tình trạng tính phí và lý do đối soát");
   }
   const charge = input.outcome === "charge";

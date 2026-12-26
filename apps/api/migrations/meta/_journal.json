@@ -29,6 +29,13 @@
       "when": 1798274318820,
       "tag": "0003_polar_billing",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1798274777076,
+      "tag": "0004_studio_media",
+      "breakpoints": true
     }
   ]
 }

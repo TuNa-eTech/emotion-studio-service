@@ -24,7 +24,7 @@ Giá nhập tay được ưu tiên, tiếp đến công thức của model rồi
 
 ## Điểm nối khi tích hợp
 
-Worker gọi `bindLedger(billingLedger)` trước khi tạo router. Khi ghép media, gọi `connectMedia(worker, mediaRuntime)` tại cùng vị trí. `worker` là các export của `services/media.ts`. Hai cổng core nằm trong `services/core-runtime.ts`. Chuyển tin Queue và quét định kỳ vào worker media cho job có snapshot, vẫn quét ví và audio cũ. Cấu hình trần USD, tốc độ, số việc đồng thời và nút dừng của media trước khi chạy kể cả thử cục bộ. Nếu thiếu cổng, core không nhận job quản lý mới. Polar quản lý phiên bản gói bán, đồng bộ sản phẩm, ngưỡng nạp và trạng thái cho bán. Khi chưa nối sổ, phải giữ tắt Checkout.
+Worker gọi `bindLedger(billingLedger)` và `connectMedia(media, mediaRuntime)` trước khi tạo router. Hai cổng core nằm trong `services/core-runtime.ts`. Queue xử lý bước media trước. Bộ xử lý audio cũ chỉ nhận job không có snapshot. Cron quét ví, job cũ, bước media, tệp riêng và thanh toán. Xem [hướng dẫn media](ai-media.md). Cấu hình trần USD, tốc độ, số việc đồng thời và nút dừng của media trước khi chạy kể cả thử cục bộ. Nếu thiếu cổng, core không nhận job quản lý mới. Polar quản lý phiên bản gói bán, đồng bộ sản phẩm, ngưỡng nạp và trạng thái cho bán. Khi chưa nối sổ, phải giữ tắt Checkout.
 
 | Bước | Điều kiện và kết quả |
 | --- | --- |
@@ -71,4 +71,4 @@ Ví cũ chỉ được liên kết nếu có chứng từ cấp tay, sổ và t�
 | Giá minh họa | Vốn 0,40 USD, 20% theo biên hoặc cộng vốn, tỷ lệ 200.000 credit/USD cho 100.000 hoặc 96.000 credit. Giá tay 800 hợp lệ. | studio-admin.test.ts |
 | A11 | Mô phỏng lợi nhuận tháng đầu 4,574 USD và còn 4,454 USD sau khi ba lượt tăng vốn 0,04 USD mỗi lượt. Cần đối chiếu riêng trên dữ liệu chi phí và phí thanh toán. | Bước tích hợp báo cáo |
 
-Kiểm thử core dùng D1 local, bản ghi giữ chỗ trong test thay cổng media và bộ cấp theo đơn thay webhook thật. A10 thuộc desktop. Chưa kiểm chứng dịch vụ trả phí, số liệu thật, webhook Polar, tải lên diện rộng và thanh toán thật trong bộ này. Tách riêng sandbox. Chỉ mở từng khả năng khi có bằng chứng liên repo, tác vụ chạy qua hàng đợi, ngân sách, đối soát, quyền gọi thật và phê duyệt riêng.
+Bộ `billing-worker.test.ts` phát lại sự kiện Polar đã ẩn danh qua webhook có chữ ký cục bộ và sổ D1. Bộ `studio-integration.test.ts` đi từ đơn Pro qua báo giá, giới hạn chi phí, giữ tiền, giao Queue trùng, HTTP mô phỏng, R2 riêng và quyết toán. Kiểm tra riêng việc tắt model trước gửi, nhận lỗi 503 khi chưa biết phí, chốt lỗi có phí từ CMS và người dùng Trial khác dùng cùng mã yêu cầu. A10 thuộc desktop. Chưa kiểm chứng dịch vụ trả phí, số liệu thật, webhook Polar, tải lên diện rộng và thanh toán thật trong bộ này. Tách riêng sandbox. Chỉ mở từng khả năng khi có bằng chứng liên repo, tác vụ chạy qua hàng đợi, ngân sách, đối soát, quyền gọi thật và phê duyệt riêng.
