@@ -1,4 +1,3 @@
-import { requireStudioRole } from "../../auth/studio.ts";
 import { AdminIdentity, CreateLicense, Id, License, Slug, UpdateLicense, User } from "@app-hub/contracts";
 import { createRoute, z } from "@hono/zod-openapi";
 import { createRouter, errorResponses, jsonBody, jsonResponse } from "../../lib/http.ts";
@@ -45,7 +44,6 @@ export const accountRoutes = createRouter()
     }),
     async (c) => {
       const app = await requireApp(c.var.db, c.req.valid("param").app);
-      requireStudioRole(c.env, c.var.admin.email, app.id, "review");
       return c.json(await createLicense(c.var.db, app.id, c.req.valid("json")), 201);
     },
   )
@@ -59,7 +57,6 @@ export const accountRoutes = createRouter()
     async (c) => {
       const { app: slug, id } = c.req.valid("param");
       const app = await requireApp(c.var.db, slug);
-      requireStudioRole(c.env, c.var.admin.email, app.id, "review");
       return c.json(await updateLicense(c.var.db, app.id, id, c.req.valid("json")), 200);
     },
   );

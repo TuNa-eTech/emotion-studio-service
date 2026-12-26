@@ -1,4 +1,4 @@
-import type { AdminIdentity } from "@app-hub/contracts";
+import { AdminIdentity } from "@app-hub/contracts";
 import { createRemoteJWKSet, type JWTVerifyGetKey, jwtVerify } from "jose";
 import { AppError } from "../lib/errors.ts";
 
@@ -25,9 +25,10 @@ export async function verifyAccessToken(
       audience: options.aud,
       algorithms: ["RS256"],
     });
-    if (typeof payload.email === "string") return { email: payload.email };
-  } catch (error) {
-    console.warn({ message: "access token rejected", error: error instanceof Error ? error.message : String(error) });
+    const identity = AdminIdentity.safeParse({ email: payload.email });
+    if (identity.success) return identity.data;
+  } catch {
+    console.warn({ message: "access token rejected" });
   }
   throw new AppError("unauthorized", "Phiên đăng nhập CMS không hợp lệ hoặc đã hết hạn");
 }

@@ -5,7 +5,9 @@ import { accountRoutes } from "./accounts.ts";
 import { studioRoutes } from "./studio.ts";
 import { aiRoutes } from "./ai.ts";
 import { appRoutes } from "./apps.ts";
+import { billingRoutes } from "./billing.ts";
 import { fileRoutes } from "./files.ts";
+import { mediaRoutes } from "./media.ts";
 import { postRoutes } from "./posts.ts";
 import { releaseRoutes } from "./releases.ts";
 import { templateRoutes } from "./templates.ts";
@@ -28,6 +30,8 @@ export function createAdminApp(authenticate: AuthenticateAdmin) {
     aiRoutes,
     studioRoutes,
     reportRoutes,
+    billingRoutes,
+    mediaRoutes,
   ]) {
     app.route("/api", routes);
   }
