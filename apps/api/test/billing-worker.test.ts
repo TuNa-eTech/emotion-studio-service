@@ -1,10 +1,12 @@
 import { createExecutionContext, createScheduledController, waitOnExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import type { AiAccess, BillingEvent, BillingIssue, BillingOrderPage, License } from "@app-hub/contracts";
+import type { AiAccess, BillingOffer, BillingEvent, BillingIssue, BillingOrderPage, License } from "@app-hub/contracts";
 import { eq } from "drizzle-orm";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { afterEach, expect, it, vi } from "vitest";
 import worker, { Admin } from "../src/index.ts";
+import { createCheckout } from "../src/services/billing/checkouts.ts";
+import { getOffers } from "../src/services/billing/offers.ts";
 import { requireApp } from "../src/services/apps.ts";
 import { billingEvents, billingIssues, billingOrders, creditEntries, creditLots } from "../src/db/schema/index.ts";
 import { assertPolarUrl, describePolarError, polarConfig } from "../src/services/billing/polar.ts";
@@ -244,6 +246,8 @@ it("Access vẫn quản lý được license cũ, quyền ví, AI và thanh toá
     POLAR_ENABLED: "0",
     POLAR_ENVIRONMENT: "production",
     POLAR_ORGANIZATION_ID: "",
+    POLAR_ACCESS_TOKEN: "",
+    POLAR_WEBHOOK_SECRET: "",
     AI_ADMIN_GRANTS: "",
   };
   async function request(path: string, method: string, body?: object, identity = assertion) {
@@ -299,6 +303,42 @@ it("Access vẫn quản lý được license cũ, quyền ví, AI và thanh toá
     selling: false,
     salesEnabled: false,
   });
+  const prices = "billing/offers";
+  const init = prices + "/init";
+  const initialized = await request(init, "POST");
+  expect(initialized.status).toBe(200);
+  const [draft] = (await initialized.json()) as BillingOffer[];
+  expect(draft).toMatchObject({ unbound: true, environment: "production", revision: 1 });
+  const path = prices + "/" + draft!.id;
+  const reason = "Điều chỉnh mức nạp";
+  const values = { ...draft!.values, minTopUpUsd: 9, proPriceCents: 1550, feeEstimateBps: 120 };
+  const edit = { revision: 1, reason, values };
+  expect((await request(path, "PATCH", edit, "")).status).toBe(401);
+  bindings.AI_ADMIN_GRANTS = JSON.stringify({ [actor]: { [app.id]: ["view"] } });
+  expect((await request(path, "PATCH", edit)).status).toBe(403);
+  expect((await request(prices, "POST", { reason, values })).status).toBe(403);
+  bindings.AI_ADMIN_GRANTS = JSON.stringify({ [actor]: { [app.id]: roles } });
+  expect((await request(path, "PATCH", edit)).status).toBe(200);
+  expect((await request(path, "PATCH", edit)).status).toBe(409);
+  expect(await(await request(init, "POST")).json()).toMatchObject([{ revision: 2, values }]);
+  expect((await request(prices, "POST", { values, reason })).status).toBe(201);
+  expect(await(await request(prices, "GET")).json()).toMatchObject([{ version: 2 }, { version: 1 }]);
+  expect(
+    await env.DB.prepare("SELECT count(*) AS n FROM billing_audit WHERE appId=? AND actor=? AND reason=?")
+      .bind(app.id, actor, reason)
+      .first("n"),
+  ).toBe(2);
+  expect((await request(path + "/check", "POST")).status).toBe(503);
+  expect((await request(path + "/publish", "POST", { revision: 2, reason })).status).toBe(503);
+  expect((await request("billing/sales", "PUT", { enabled: true, reason })).status).toBe(503);
+  expect(await getOffers(bindings, db, app.id, user.id)).toMatchObject({
+    enabled: false,
+    proPriceCents: 999,
+    minTopUpUsd: 5,
+  });
+  await expect(
+    createCheckout(bindings, db, app, user, { kind: "pro", requestKey: crypto.randomUUID() }),
+  ).rejects.toMatchObject({ code: "service_paused" });
   const filter = { from: "2026-12-01", to: "2026-12-31" };
   expect((await request("reports/query", "POST", filter)).status).toBe(200);
   const other = await signIdentity("other@example.org");

@@ -30,10 +30,13 @@ function read(data: FormData) {
     topUpProductId: data.get("topUpProductId") || null,
   };
 }
-function Editor({ offer: o }: { offer: BillingOffer }) {
+type VersionProps = { offer: BillingOffer; connected: boolean };
+function Editor({ offer: o, connected }: VersionProps) {
+  const editable = o.status === "draft" && o.unbound === !connected;
+  const [copy, setCopy] = useState(false);
   const [selected, setSelected] = useState(o.values);
-  const query = useBilling(PolarProduct.array(), "polar-products");
-  const draft = o.status === "draft";
+  const query = useBilling(PolarProduct.array(), "polar-products", connected);
+  const draft = editable && !copy;
   return (
     <Action
       primary
@@ -48,31 +51,39 @@ function Editor({ offer: o }: { offer: BillingOffer }) {
       }
       result={(v) => "Đã lưu v" + v.version}
     >
-      {!query.data && <Loading query={query} />}
+      {editable && (
+        <label className="flex items-center gap-2">
+          <input type="checkbox" checked={copy} onChange={(e) => setCopy(e.target.checked)} />
+          Lưu thành phiên bản mới
+        </label>
+      )}
+      {connected && !query.data && <Loading query={query} />}
       <div className={grid}>
-        {(["proProductId", "topUpProductId"] as const).map((k) => (
-          <label key={k}>
-            {k === "proProductId" ? "Polar / Pro theo tháng" : "Polar / Nạp một lần"}
-            <select
-              className={field}
-              name={k}
-              value={selected[k] ?? ""}
-              onChange={(e) => setSelected({ ...selected, [k]: e.target.value || null })}
-            >
-              <option value="">Chưa liên kết</option>
-              {selected[k] && !query.data?.some((p) => p.id === selected[k]) && (
-                <option key={selected[k]} value={selected[k]}>
-                  {selected[k]}
-                </option>
-              )}
-              {query.data?.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name} / {p.interval ?? "một lần"} / {money(p.unitCents)} / {p.id}
-                </option>
-              ))}
-            </select>
-          </label>
-        ))}
+        {connected &&
+          (["proProductId", "topUpProductId"] as const).map((k) => (
+            <label key={k}>
+              {k === "proProductId" ? "Polar / Pro theo tháng" : "Polar / Nạp một lần"}
+              <select
+                className={field}
+                name={k}
+                required={o.unbound}
+                value={selected[k] ?? ""}
+                onChange={(e) => setSelected({ ...selected, [k]: e.target.value || null })}
+              >
+                <option value="">Chưa liên kết</option>
+                {selected[k] && !query.data?.some((p) => p.id === selected[k]) && (
+                  <option key={selected[k]} value={selected[k]}>
+                    {selected[k]}
+                  </option>
+                )}
+                {query.data?.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} / {p.interval ?? "một lần"} / {money(p.unitCents)} / {p.id}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ))}
         {Object.entries(amounts).map(([k, label]) => (
           <label key={k}>
             {label}
@@ -91,7 +102,7 @@ function Editor({ offer: o }: { offer: BillingOffer }) {
     </Action>
   );
 }
-function Version({ offer: o }: { offer: BillingOffer }) {
+function Version({ offer: o, connected }: VersionProps) {
   const { edit, publish } = useContext(Context);
   const v = o.values;
   return (
@@ -103,42 +114,54 @@ function Version({ offer: o }: { offer: BillingOffer }) {
         Nạp {v.minTopUpUsd} đến {v.maxTopUpUsd} USD, {number(v.creditsPerUsd)} credit/USD. Phí dự kiến{" "}
         {v.feeEstimateBps / 100}% + {money(v.feeEstimateFixedCents)}.
       </p>
-      <p>
-        Pro: {v.proProductId ?? "Chưa chọn"}
-        <br />
-        Nạp: {v.topUpProductId ?? "Chưa chọn"}
-      </p>
+      {o.unbound ? (
+        <p>Chưa liên kết tổ chức Polar.</p>
+      ) : (
+        <p>
+          Pro: {v.proProductId ?? "Chưa chọn"}
+          <br />
+          Nạp: {v.topUpProductId ?? "Chưa chọn"}
+        </p>
+      )}
       <p className="text-muted-foreground">
         Lần sửa {o.revision} bởi {o.updatedBy}: {o.reason}{" "}
         {o.publishedAt && " / Công bố bởi " + o.publishedBy + " lúc " + date(o.publishedAt)}
       </p>
-      {edit && (
+      {edit && (connected || o.unbound) && (
         <details className="space-y-3">
           <summary className="cursor-pointer underline">
-            {o.status === "draft" ? "Sửa giá và sản phẩm" : "Sao chép thành bản nháp"}
+            {o.unbound
+              ? connected
+                ? "Sao chép và chọn sản phẩm Polar"
+                : "Sửa bản nháp"
+              : o.status === "draft"
+                ? "Sửa giá và sản phẩm"
+                : "Sao chép thành bản nháp"}
           </summary>
-          <Editor offer={o} />
+          <Editor offer={o} connected={connected} />
         </details>
       )}
-      <Action
-        schema={OfferCheck}
-        path={"offers/" + o.id + "/check"}
-        plain
-        label="Đối chiếu bản đã lưu với Polar"
-        result={(r) => (
-          <div className="space-y-3">
-            <p>
-              {date(r.checkedAt)} / {r.ok ? "Khớp với Polar" : "Chưa khớp"}
-            </p>
-            {r.problems.map((p) => (
-              <p key={p.field + p.message}>
-                {p.field}: {p.message}
+      {connected && !o.unbound && (
+        <Action
+          schema={OfferCheck}
+          path={"offers/" + o.id + "/check"}
+          plain
+          label="Đối chiếu bản đã lưu với Polar"
+          result={(r) => (
+            <div className="space-y-3">
+              <p>
+                {date(r.checkedAt)} / {r.ok ? "Khớp với Polar" : "Chưa khớp"}
               </p>
-            ))}
-            {publish && r.ok && o.status !== "published" && <Publish offer={o} />}
-          </div>
-        )}
-      />
+              {r.problems.map((p) => (
+                <p key={p.field + p.message}>
+                  {p.field}: {p.message}
+                </p>
+              ))}
+              {publish && r.ok && o.status !== "published" && <Publish offer={o} />}
+            </div>
+          )}
+        />
+      )}
     </details>
   );
 }
@@ -153,14 +176,18 @@ function Publish({ offer: o }: { offer: BillingOffer }) {
     />
   );
 }
-export function Offers() {
+export function Offers({ connected }: { connected: boolean }) {
   const { edit } = useContext(Context);
   const query = useBilling(BillingOffer.array(), "offers");
   if (!query.data || query.isError) return <Loading query={query} />;
   return (
     <div className="space-y-4">
       <h2 className="text-lg font-semibold">Bảng giá USD</h2>
-      <p>Đối chiếu bản đã lưu trước khi công bố hoặc khôi phục. Giá mới chỉ áp dụng cho phiên mới.</p>
+      <p>
+        {connected
+          ? "Đối chiếu bản đã lưu trước khi công bố hoặc khôi phục. Giá mới chỉ áp dụng cho phiên mới."
+          : "Polar chưa kết nối. Bạn có thể lưu giá và lượng credit ở đây. Bản nháp chưa hiện với khách hàng. Khi đã cấu hình tổ chức và khóa API, hãy sao chép bản nháp, chọn sản phẩm rồi đối chiếu trước khi công bố."}
+      </p>
       {!query.data.length && (
         <>
           <p>Chưa có bảng giá.</p>
@@ -168,7 +195,7 @@ export function Offers() {
         </>
       )}
       {query.data.map((o) => (
-        <Version key={o.id + ":" + o.revision + o.status} offer={o} />
+        <Version connected={connected} key={o.id + ":" + o.revision + o.status} offer={o} />
       ))}
     </div>
   );

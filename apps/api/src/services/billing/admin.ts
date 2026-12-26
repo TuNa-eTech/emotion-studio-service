@@ -65,7 +65,7 @@ export async function getOverview(env: Env, db: Db, appId: string): Promise<Bill
     webhookSecretSet: !!config?.webhookSecret,
     ledgerReady: ledgerReady(),
     salesEnabled,
-    published: offer ? toOffer(offer) : null,
+    published: offer && offer.organizationId === config?.organizationId ? toOffer(offer) : null,
     pendingEvents: pending[0]?.total ?? 0,
     openIssues: issues[0]?.total ?? 0,
     lastReconciledAt: iso(synced[0]?.at ?? null),

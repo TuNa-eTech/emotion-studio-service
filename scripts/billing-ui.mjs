@@ -12,6 +12,7 @@ const user = { id, name: "Studio Tester", email: "tester@example.test", createdA
 const offer = {
   id,
   version: 1,
+  unbound: false,
   revision: 1,
   status: "draft",
   environment: "sandbox",
@@ -36,8 +37,8 @@ const overview = {
   environment: "sandbox",
   organizationId: "local",
   selling: false,
-  allowedByConfig: false,
-  apiTokenSet: false,
+  allowedByConfig: true,
+  apiTokenSet: true,
   webhookSecretSet: false,
   ledgerReady: true,
   salesEnabled: false,
@@ -271,6 +272,27 @@ try {
     await page.getByLabel("Lý do").fill("Kiểm tra");
     await btn("Đọc trang tiếp theo").click();
     await has("Đã hết trang");
+    // Sau khi kết nối, chỉ sao chép và chọn cả hai sản phẩm, không đổi bản cũ.
+    const topUpProductId = crypto.randomUUID();
+    const unbound = { ...offer, unbound: true, values: { ...offer.values, proProductId: null } };
+    await page.route("**/billing/offers", r => r.fulfill({
+      json: r.request().method() === "GET" ? [unbound] : { ...offer, values: { ...offer.values, topUpProductId } },
+    }));
+    await page.route("**/billing/polar-products", r => r.fulfill({ json: [
+      { id, name: "Pro", interval: "month", unitCents: 999 },
+      { id: topUpProductId, name: "Nạp thêm", interval: null, unitCents: 100 },
+    ] }));
+    await page.reload();
+    await btn("Bảng giá").click();
+    await page.getByText("Sao chép và chọn sản phẩm Polar").click();
+    assert.equal(await btn("Đối chiếu bản đã lưu với Polar").count(), 0);
+    assert.equal(await btn("Lưu bản nháp").count(), 0);
+    await page.locator("select[name=proProductId]").selectOption(id);
+    await page.locator("select[name=topUpProductId]").selectOption(topUpProductId);
+    await page.getByLabel("Lý do").fill("Liên kết Polar");
+    const copy = page.waitForRequest(r => r.method() === "POST" && r.url().endsWith("/billing/offers"));
+    await btn("Tạo bản nháp").click();
+    assert.deepEqual((await copy).postDataJSON(), { values: { ...offer.values, topUpProductId }, reason: "Liên kết Polar" });
     roles = ["view"];
     await page.reload();
     await has("Bạn cần quyền");

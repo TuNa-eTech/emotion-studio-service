@@ -201,3 +201,57 @@ describe("sales report", () => {
     expect((await offersOf(shop)).enabled).toBe(true);
   });
 });
+
+it("chỉ sao chép giá chưa liên kết sang đúng tổ chức, không đổi chủ bản cũ", async () => {
+  const slug = await createTestApp();
+  const other = await createTestApp();
+  const actor = "editor@example.com";
+  const app = createAdminApp(async () => ({ email: actor }));
+  const disabled: Env = { ...env, POLAR_ENABLED: "0", POLAR_ORGANIZATION_ID: "" };
+  const foreign: Env = { ...env, POLAR_ORGANIZATION_ID: crypto.randomUUID() };
+  const call = (bindings: Env, suffix = "", method = "GET", body?: object, target = slug) =>
+    app.fetch(
+      new Request(env.API_ORIGIN + "/api/apps/" + target + "/billing/offers" + suffix, {
+        method,
+        body: JSON.stringify(body),
+        headers: { "Content-Type": "application/json" },
+      }),
+      bindings,
+    );
+  const polar = mockPolar();
+  const reason = "Chuẩn bị giá";
+  const [draft] = (await (await call(disabled, "/init", "POST")).json()) as BillingOffer[];
+  const path = "/" + draft!.id;
+  const input = { values: offerValues({ minTopUpUsd: 8 }), reason };
+  expect((await call(disabled, "", "POST", input)).status).toBe(422);
+  expect(await (await call(env)).json()).toMatchObject([{ unbound: true }]);
+  expect((await call(env, path + "/publish", "POST", { reason, revision: 1 })).status).toBe(422);
+  expect((await call(env, path, "PATCH", { ...input, revision: 1 })).status).toBe(404);
+  expect((await call(disabled, path, "PATCH", { ...input, revision: 1 }, other)).status).toBe(404);
+  const production: Env = {
+    ...disabled,
+    ENVIRONMENT: "production",
+    POLAR_ENVIRONMENT: "production",
+    AI_ADMIN_GRANTS: JSON.stringify({ [actor]: { [(await requireApp(db, slug)).id]: ["view"] } }),
+  };
+  expect(await (await call(production)).json()).toEqual([]);
+  const copy = (await (await call(env, "", "POST", input)).json()) as BillingOffer;
+  expect(copy).toMatchObject({ unbound: false, version: 2, values: input.values });
+  expect((await call(foreign, "/" + copy.id, "PATCH", { ...input, revision: 1 })).status).toBe(404);
+  expect(await (await call(foreign)).json()).toMatchObject([{ id: draft!.id }]);
+  expect((await call(foreign, "/" + copy.id + "/publish", "POST", { reason, revision: 1 })).status).toBe(404);
+  expect((await call(foreign, "/" + copy.id + "/check", "POST")).status).toBe(404);
+  expect(polar.calls).toHaveLength(0);
+  expect(await (await call(env, "/" + copy.id + "/check", "POST")).json()).toMatchObject({ ok: true });
+  expect((await call(env, "/" + copy.id + "/publish", "POST", { reason, revision: 1 })).status).toBe(200);
+  expect(await (await call(disabled)).json()).toMatchObject([{ id: draft!.id, unbound: true, revision: 1 }]);
+  const hidden = await createTestApp();
+  expect((await call(env, "", "POST", input, hidden)).status).toBe(201);
+  expect(await (await call(disabled, "/init", "POST", undefined, hidden)).json()).toMatchObject([
+    { version: 2, unbound: true },
+  ]);
+  expect(await admin<BillingOverview>("GET", "/apps/" + slug + "/billing/overview")).toMatchObject({
+    selling: false,
+    salesEnabled: false,
+  });
+});

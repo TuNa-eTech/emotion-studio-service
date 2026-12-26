@@ -1,10 +1,11 @@
 import { audienceGuard } from "../studio-audience.ts";
 import type { BillingOffer, BillingOffers, CreateOffer, OfferCheck, OfferValues, PublishOffer, SetSales, UpdateOffer } from "@app-hub/contracts";
 import { PolarClientError } from "@polar-sh/sdk";
-import { and, desc, eq, exists, max, ne, sql } from "drizzle-orm";
+import { and, desc, eq, exists, max, ne, or, sql } from "drizzle-orm";
 import type { Db } from "../../db/client.ts";
 import { billingAudit, billingOffers, billingSettings } from "../../db/schema/index.ts";
 import { AppError, isUniqueViolation, notFound } from "../../lib/errors.ts";
+import { guard, stale as staleBatch } from "../ledger.ts";
 import { ledgerReady } from "./ledger.ts";
 import { type PolarClient, type PolarConfig, polarClient, polarConfig, type Scope } from "./polar.ts";
 
@@ -31,6 +32,7 @@ export const toOffer = (row: OfferRow): BillingOffer => ({
   status: row.status,
   revision: row.revision,
   environment: row.environment,
+  unbound: row.organizationId === "",
   values: row.values,
   updatedBy: row.updatedBy,
   reason: row.reason,
@@ -91,11 +93,35 @@ export async function getOffers(env: Env, db: Db, appId: string, userId: string)
   return { enabled, currency: "usd", proPriceCents, proCredits, minTopUpUsd, maxTopUpUsd, creditsPerUsd };
 }
 
+// Mã rỗng không thể là tổ chức của polarConfig. Không đổi chủ bản cũ khi kết nối.
+function draftScope(env: Env): Scope {
+  const config = polarConfig(env);
+  const environment = env.POLAR_ENVIRONMENT;
+  if ((environment === "production") !== (env.ENVIRONMENT === "production")) {
+    throw new AppError("service_paused", "Sai môi trường thanh toán");
+  }
+  return { environment, organizationId: config?.accessToken ? config.organizationId : "" };
+}
+
+function validateDraft(scope: Scope, values: OfferValues) {
+  if (!scope.organizationId && (values.proProductId || values.topUpProductId)) {
+    throw new AppError("invalid_state", "Cần kết nối Polar trước khi chọn sản phẩm");
+  }
+}
+
+async function nextVersion(db: Db, scope: Scope, appId: string) {
+  // Chỉ số phiên bản dùng chung cho cả ứng dụng và môi trường, kể cả khi thay tổ chức.
+  const last = await db.select({ version: max(billingOffers.version) }).from(billingOffers).where(ofApp(scope, appId)).get();
+  return (last?.version ?? 0) + 1;
+}
+
 export async function listOffers(env: Env, db: Db, appId: string): Promise<BillingOffer[]> {
+  const scope = draftScope(env);
+  const unbound = and(eq(billingOffers.organizationId, ""), eq(billingOffers.status, "draft"));
   const rows = await db
     .select()
     .from(billingOffers)
-    .where(ofApp(requireConfig(env), appId))
+    .where(and(ofApp(scope, appId), scope.organizationId ? or(unbound, eq(billingOffers.organizationId, scope.organizationId)) : unbound))
     .orderBy(desc(billingOffers.version))
     .limit(100);
   return rows.map(toOffer);
@@ -112,20 +138,22 @@ async function requireOffer(db: Db, scope: Scope, appId: string, id: string): Pr
 }
 
 async function insertDraft(db: Db, scope: Scope, appId: string, version: number, input: CreateOffer, actor: string) {
+  validateDraft(scope, input.values);
   const row = { id: crypto.randomUUID(), appId, ...scope, version, values: input.values, updatedBy: actor, reason: input.reason };
   await db.batch([
     db.insert(billingOffers).values({ ...row, environment: scope.environment, organizationId: scope.organizationId }),
-    audit(db, scope, { appId, actor, action: "offer.create", targetId: row.id, reason: input.reason, detail: { ...input.values } }),
+    audit(db, scope, {
+      appId, actor, action: "offer.create", targetId: row.id, reason: input.reason,
+      detail: { ...input.values, organizationId: scope.organizationId || null, revision: 1 },
+    }),
   ]);
   return toOffer(await requireOffer(db, scope, appId, row.id));
 }
 
 export async function createOffer(env: Env, db: Db, appId: string, input: CreateOffer, actor: string): Promise<BillingOffer> {
-  const { environment, organizationId } = requireConfig(env);
-  const scope = { environment, organizationId };
-  const last = await db.select({ version: max(billingOffers.version) }).from(billingOffers).where(ofApp(scope, appId)).get();
+  const scope = draftScope(env);
   try {
-    return await insertDraft(db, scope, appId, (last?.version ?? 0) + 1, input, actor);
+    return await insertDraft(db, scope, appId, await nextVersion(db, scope, appId), input, actor);
   } catch (error) {
     if (isUniqueViolation(error)) throw new AppError("conflict", "Người khác vừa tạo bản giá mới. Tải lại rồi thử lại.");
     throw error;
@@ -134,11 +162,12 @@ export async function createOffer(env: Env, db: Db, appId: string, input: Create
 
 /** Tạo bản nháp mặc định nếu app chưa có bản nào. Gọi lại nhiều lần cũng không đổi gì thêm. */
 export async function initOffers(env: Env, db: Db, appId: string, actor: string): Promise<BillingOffer[]> {
-  const { environment, organizationId } = requireConfig(env);
+  const scope = draftScope(env);
+  const version = await nextVersion(db, scope, appId);
   const existing = await listOffers(env, db, appId);
   if (existing.length > 0) return existing;
   try {
-    await insertDraft(db, { environment, organizationId }, appId, 1, { values: DEFAULT_OFFER, reason: "Khởi tạo mặc định" }, actor);
+    await insertDraft(db, scope, appId, version, { values: DEFAULT_OFFER, reason: "Khởi tạo mặc định" }, actor);
   } catch (error) {
     if (!isUniqueViolation(error)) throw error;
   }
@@ -148,17 +177,37 @@ export async function initOffers(env: Env, db: Db, appId: string, actor: string)
 const stale = () => new AppError("conflict", "Bản giá đã được người khác sửa hoặc công bố. Tải lại rồi thử lại.");
 
 export async function updateOffer(env: Env, db: Db, appId: string, id: string, input: UpdateOffer, actor: string): Promise<BillingOffer> {
-  const scope = requireConfig(env);
-  await requireOffer(db, scope, appId, id);
-  const changed = await db
+  const scope = draftScope(env);
+  const current = await requireOffer(db, scope, appId, id);
+  if (current.organizationId !== scope.organizationId) throw notFound("bảng giá");
+  validateDraft(scope, input.values);
+  const revision = input.revision + 1;
+  const update = db
     .update(billingOffers)
-    .set({ values: input.values, reason: input.reason, updatedBy: actor, revision: input.revision + 1, updatedAt: new Date() })
-    .where(and(eq(billingOffers.id, id), eq(billingOffers.status, "draft"), eq(billingOffers.revision, input.revision)))
-    .returning()
-    .get();
-  if (!changed) throw stale();
-  await audit(db, scope, { appId, actor, action: "offer.update", targetId: id, reason: input.reason, detail: { ...input.values } });
-  return toOffer(changed);
+    .set({ values: input.values, reason: input.reason, updatedBy: actor, revision, updatedAt: new Date() })
+    .where(and(
+      ofApp(scope, appId),
+      eq(billingOffers.organizationId, scope.organizationId),
+      eq(billingOffers.id, id),
+      eq(billingOffers.status, "draft"),
+      eq(billingOffers.revision, input.revision),
+    ))
+    .returning();
+  try {
+    const [changed] = await db.batch([
+      update,
+      guard(db, sql`changes() = 1`),
+      audit(db, scope, {
+        appId, actor, action: "offer.update", targetId: id, reason: input.reason,
+        detail: { ...input.values, organizationId: scope.organizationId || null, revision },
+      }),
+    ]);
+    if (!changed[0]) throw stale();
+    return toOffer(changed[0]);
+  } catch (error) {
+    if (staleBatch(error)) throw stale();
+    throw error;
+  }
 }
 
 type Problem = OfferCheck["problems"][number];
@@ -230,10 +279,9 @@ export async function checkOffer(env: Env, db: Db, appId: string, id: string): P
   const client = polarClient(config);
   const row = await requireOffer(db, config, appId, id);
   if (!client) throw new AppError("service_paused", "Chưa có token để đối chiếu với Polar");
-  const problems =
-    row.organizationId === config.organizationId
-      ? await verifyValues(client, config.organizationId, row.values)
-      : [{ field: "organizationId", message: "Bản giá này thuộc tổ chức Polar khác" }];
+  if (!row.organizationId) throw new AppError("invalid_state", "Hãy sao chép bản nháp và chọn sản phẩm Polar");
+  if (row.organizationId !== config.organizationId) throw notFound("bảng giá");
+  const problems = await verifyValues(client, config.organizationId, row.values);
   return { ok: problems.length === 0, checkedAt: new Date().toISOString(), problems };
 }
 
@@ -241,6 +289,8 @@ export async function checkOffer(env: Env, db: Db, appId: string, id: string): P
 export async function publishOffer(env: Env, db: Db, appId: string, id: string, input: PublishOffer, actor: string): Promise<BillingOffer> {
   const scope = requireConfig(env);
   const row = await requireOffer(db, scope, appId, id);
+  if (!row.organizationId) throw new AppError("invalid_state", "Hãy sao chép bản nháp và chọn sản phẩm Polar");
+  if (row.organizationId !== scope.organizationId) throw notFound("bảng giá");
   if (row.revision !== input.revision) throw stale();
   if (row.status === "published") return toOffer(row);
   const check = await checkOffer(env, db, appId, id);
@@ -284,7 +334,7 @@ export async function setSales(env: Env, db: Db, appId: string, input: SetSales,
   if (input.enabled) {
     if (!config.accessToken || !config.webhookSecret) throw new AppError("invalid_state", "Chưa đặt token hoặc khóa webhook của Polar");
     if (!ledgerReady()) throw new AppError("invalid_state", "Chưa nối ví credit với thanh toán");
-    if (!(await publishedOffer(db, config, appId))) throw new AppError("invalid_state", "Chưa công bố bảng giá");
+    if ((await publishedOffer(db, config, appId))?.organizationId !== config.organizationId) throw new AppError("invalid_state", "Chưa công bố bảng giá");
   }
   const { environment } = config;
   const values = { appId, environment, salesEnabled: input.enabled, updatedBy: actor, updatedAt: new Date() };
