@@ -1,4 +1,5 @@
 import type { StoredFile } from "@app-hub/contracts";
+import { LoaderCircle, Upload } from "lucide-react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -8,10 +9,11 @@ interface FileUploadProps {
   app: string;
   label: string;
   accept?: string;
+  context?: string;
   onUploaded: (file: StoredFile) => Promise<unknown>;
 }
 
-export function FileUpload({ app, label, accept, onUploaded }: FileUploadProps) {
+export function FileUpload({ app, label, accept, context, onUploaded }: FileUploadProps) {
   const input = useRef<HTMLInputElement>(null);
   const [progress, setProgress] = useState<number>();
 
@@ -41,7 +43,14 @@ export function FileUpload({ app, label, accept, onUploaded }: FileUploadProps) 
           if (file) void upload(file);
         }}
       />
-      <Button type="button" variant="outline" disabled={progress !== undefined} onClick={() => input.current?.click()}>
+      <Button
+        type="button"
+        variant="outline"
+        aria-label={context ? `${label} cho ${context}` : undefined}
+        disabled={progress !== undefined}
+        onClick={() => input.current?.click()}
+      >
+        {progress === undefined ? <Upload /> : <LoaderCircle className="motion-safe:animate-spin" />}
         {progress === undefined ? label : `Đang tải ${Math.round(progress * 100)}%`}
       </Button>
     </>

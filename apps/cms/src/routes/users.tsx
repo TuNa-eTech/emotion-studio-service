@@ -1,8 +1,7 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
+import { Collection } from "@/components/collection";
 import { PageHeader } from "@/components/page";
-import { EmptyState } from "@/components/states";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatDate } from "@/lib/format";
 import { usersQuery } from "@/lib/queries";
 
@@ -15,27 +14,33 @@ function UsersPage() {
   const { data: users } = useSuspenseQuery(usersQuery);
   return (
     <div className="space-y-6">
-      <PageHeader title="Người dùng" />
-      {users.length === 0 ? (
-        <EmptyState>Chưa có ai đăng nhập từ app.</EmptyState>
-      ) : (
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Email</TableHead>
-              <TableHead>Đăng ký lúc</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {users.map((user) => (
-              <TableRow key={user.id}>
-                <TableCell>{user.email}</TableCell>
-                <TableCell>{formatDate(user.createdAt)}</TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      )}
+      <PageHeader title="Người dùng" description="Tài khoản dùng chung cho tất cả ứng dụng." />
+      <Collection
+        name="Người dùng"
+        items={users}
+        limit={200}
+        placeholder="Tìm theo tên hoặc email"
+        search={(user) => `${user.name} ${user.email}`}
+        empty="Chưa có ai đăng nhập từ ứng dụng."
+        columns={[
+          {
+            label: "Email",
+            render: (user) => (
+              <div className="flex items-center gap-3">
+                <span
+                  className="grid size-9 shrink-0 place-items-center rounded-full bg-accent text-accent-foreground"
+                  aria-hidden="true"
+                >
+                  {user.email.charAt(0).toUpperCase()}
+                </span>
+                <span>{user.email}</span>
+              </div>
+            ),
+          },
+          { label: "Họ tên", render: (user) => user.name || "Chưa cập nhật" },
+          { label: "Ngày đăng ký", render: (user) => formatDate(user.createdAt) },
+        ]}
+      />
     </div>
   );
 }

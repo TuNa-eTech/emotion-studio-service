@@ -1,100 +1,91 @@
-import { CreateLicense, License, type UpdateLicense } from "@app-hub/contracts";
+import { License, type UpdateLicense } from "@app-hub/contracts";
 import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { toast } from "sonner";
-import { z } from "zod";
-import { Form, SelectField, TextField } from "@/components/form";
-import { PageHeader, Section } from "@/components/page";
-import { EmptyState } from "@/components/states";
+import { ConfirmAction } from "@/components/actions";
+import { Collection } from "@/components/collection";
+import { AddLicense } from "@/components/create";
+import { PageHeader, Status } from "@/components/page";
 import { Button } from "@/components/ui/button";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { request } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 import { LICENSE_STATUS_LABELS, PLAN_LABELS } from "@/lib/labels";
 import { licensesQuery } from "@/lib/queries";
+import { licenseState } from "@/lib/workspace";
 
 export const Route = createFileRoute("/apps/$app/licenses")({
   loader: ({ context, params }) => context.queryClient.ensureQueryData(licensesQuery(params.app)),
   component: LicensesPage,
 });
 
-/** Ô ngày trả "2027-01-31"; license có hiệu lực hết ngày đó theo giờ của người cấp. */
-const LicenseForm = CreateLicense.extend({
-  expiresAt: z
-    .union([z.literal(""), z.iso.date()])
-    .transform((day) => (day ? new Date(`${day}T23:59:59`).toISOString() : null)),
-});
+const statuses = { ...LICENSE_STATUS_LABELS, expired: "Đã hết hạn" };
 
 function LicensesPage() {
   const { app } = Route.useParams();
   const { data: licenses } = useSuspenseQuery(licensesQuery(app));
   const queryClient = useQueryClient();
-  const refresh = () => queryClient.invalidateQueries({ queryKey: licensesQuery(app).queryKey });
   const change = useMutation({
     mutationFn: ({ id, ...values }: UpdateLicense & { id: string }) =>
       request(License, "PATCH", `/apps/${app}/licenses/${id}`, values),
-    onSuccess: refresh,
+    onSuccess: async (license) => {
+      await queryClient.invalidateQueries({ queryKey: licensesQuery(app).queryKey });
+      toast.success(license.status === "revoked" ? "Đã thu hồi license" : "Đã mở lại license");
+    },
     onError: (error) => toast.error(error.message),
   });
   return (
     <div className="space-y-6">
-      <PageHeader title="License" />
-      {licenses.length === 0 ? (
-        <EmptyState>Chưa cấp license nào.</EmptyState>
-      ) : (
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Người dùng</TableHead>
-              <TableHead>Gói</TableHead>
-              <TableHead>Hết hạn</TableHead>
-              <TableHead>Trạng thái</TableHead>
-              <TableHead>
-                <span className="sr-only">Thao tác</span>
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {licenses.map((license) => {
-              const next = license.status === "active" ? "revoked" : "active";
-              return (
-                <TableRow key={license.id}>
-                  <TableCell>{license.user.email}</TableCell>
-                  <TableCell>{PLAN_LABELS[license.plan]}</TableCell>
-                  <TableCell>{license.expiresAt ? formatDate(license.expiresAt) : "Không thời hạn"}</TableCell>
-                  <TableCell>{LICENSE_STATUS_LABELS[license.status]}</TableCell>
-                  <TableCell className="text-right">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={change.isPending}
-                      onClick={() => change.mutate({ id: license.id, status: next })}
-                    >
-                      {next === "revoked" ? "Thu hồi" : "Mở lại"}
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              );
-            })}
-          </TableBody>
-        </Table>
-      )}
-      <Section title="Cấp license">
-        <Form
-          schema={LicenseForm}
-          submitLabel="Cấp license"
-          resetOnSuccess
-          onSubmit={async (values) => {
-            await request(License, "POST", `/apps/${app}/licenses`, values);
-            await refresh();
-            toast.success("Đã cấp license");
-          }}
-        >
-          <TextField name="email" label="Email" type="email" hint="Người này phải từng đăng nhập từ app." />
-          <SelectField name="plan" label="Gói" options={PLAN_LABELS} />
-          <TextField name="expiresAt" label="Hết hạn" type="date" hint="Bỏ trống nếu không thời hạn." />
-        </Form>
-      </Section>
+      <PageHeader
+        title="License"
+        description="Quản lý gói và thời hạn sử dụng của từng tài khoản."
+        actions={<AddLicense app={app} />}
+      />
+      <Collection
+        name="License"
+        items={licenses}
+        limit={200}
+        placeholder="Tìm theo email hoặc gói"
+        search={(license) => `${license.user.email} ${PLAN_LABELS[license.plan]}`}
+        filter={{ options: statuses, value: licenseState }}
+        empty="Chưa cấp license nào cho ứng dụng này."
+        columns={[
+          { label: "Người dùng", render: (license) => license.user.email },
+          { label: "Gói", render: (license) => PLAN_LABELS[license.plan] },
+          {
+            label: "Hết hạn",
+            render: (license) => (license.expiresAt ? formatDate(license.expiresAt) : "Không thời hạn"),
+          },
+          {
+            label: "Trạng thái",
+            render: (license) => {
+              const status = licenseState(license);
+              return <Status active={status === "active"}>{statuses[status]}</Status>;
+            },
+          },
+          {
+            label: "Thao tác",
+            render: ({ id, user, status }) =>
+              status === "active" ? (
+                <ConfirmAction
+                  title="Thu hồi license?"
+                  description={`${user.email} sẽ mất quyền dùng ứng dụng theo license này.`}
+                  label="Thu hồi"
+                  disabled={change.isPending}
+                  onConfirm={() => change.mutate({ id, status: "revoked" })}
+                />
+              ) : (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={change.isPending}
+                  onClick={() => change.mutate({ id, status: "active" })}
+                >
+                  Mở lại
+                </Button>
+              ),
+          },
+        ]}
+      />
     </div>
   );
 }

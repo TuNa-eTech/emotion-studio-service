@@ -2,11 +2,13 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createRouter, RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { z } from "zod";
 import { ErrorState, LoadingState, NotFoundState } from "@/components/states";
-import { Toaster } from "@/components/ui/sonner";
 import { ApiRequestError } from "@/lib/api";
 import { routeTree } from "./routeTree.gen";
 import "./index.css";
+
+z.config(z.locales.vi());
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -21,6 +23,7 @@ const queryClient = new QueryClient({
 const router = createRouter({
   routeTree,
   context: { queryClient },
+  scrollRestoration: true,
   defaultPreload: "intent",
   // Bộ nhớ đệm do TanStack Query giữ, router không giữ thêm bản riêng.
   defaultPreloadStaleTime: 0,
@@ -42,7 +45,6 @@ createRoot(root).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />
-      <Toaster position="top-center" />
     </QueryClientProvider>
   </StrictMode>,
 );

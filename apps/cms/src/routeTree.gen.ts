@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as UsersRouteImport } from './routes/users'
+import { Route as AppsIndexRouteImport } from './routes/apps.index'
 import { Route as AppsAppRouteRouteImport } from './routes/apps.$app/route'
 import { Route as AppsAppIndexRouteImport } from './routes/apps.$app/index'
 import { Route as AppsAppLicensesRouteImport } from './routes/apps.$app/licenses'
@@ -29,6 +30,11 @@ const IndexRoute = IndexRouteImport.update({
 const UsersRoute = UsersRouteImport.update({
   id: '/users',
   path: '/users',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AppsIndexRoute = AppsIndexRouteImport.update({
+  id: '/apps/',
+  path: '/apps/',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AppsAppRouteRoute = AppsAppRouteRouteImport.update({
@@ -81,6 +87,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/users': typeof UsersRoute
   '/apps/$app': typeof AppsAppRouteRouteWithChildren
+  '/apps/': typeof AppsIndexRoute
   '/apps/$app/licenses': typeof AppsAppLicensesRoute
   '/apps/$app/': typeof AppsAppIndexRoute
   '/apps/$app/posts/$id': typeof AppsAppPostsIdRoute
@@ -93,6 +100,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/users': typeof UsersRoute
+  '/apps': typeof AppsIndexRoute
   '/apps/$app/licenses': typeof AppsAppLicensesRoute
   '/apps/$app': typeof AppsAppIndexRoute
   '/apps/$app/posts/$id': typeof AppsAppPostsIdRoute
@@ -107,6 +115,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/users': typeof UsersRoute
   '/apps/$app': typeof AppsAppRouteRouteWithChildren
+  '/apps/': typeof AppsIndexRoute
   '/apps/$app/licenses': typeof AppsAppLicensesRoute
   '/apps/$app/': typeof AppsAppIndexRoute
   '/apps/$app/posts/$id': typeof AppsAppPostsIdRoute
@@ -122,6 +131,7 @@ export interface FileRouteTypes {
     | '/'
     | '/users'
     | '/apps/$app'
+    | '/apps/'
     | '/apps/$app/licenses'
     | '/apps/$app/'
     | '/apps/$app/posts/$id'
@@ -134,6 +144,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/users'
+    | '/apps'
     | '/apps/$app/licenses'
     | '/apps/$app'
     | '/apps/$app/posts/$id'
@@ -147,6 +158,7 @@ export interface FileRouteTypes {
     | '/'
     | '/users'
     | '/apps/$app'
+    | '/apps/'
     | '/apps/$app/licenses'
     | '/apps/$app/'
     | '/apps/$app/posts/$id'
@@ -161,6 +173,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   UsersRoute: typeof UsersRoute
   AppsAppRouteRoute: typeof AppsAppRouteRouteWithChildren
+  AppsIndexRoute: typeof AppsIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -177,6 +190,13 @@ declare module '@tanstack/react-router' {
       path: '/users'
       fullPath: '/users'
       preLoaderRoute: typeof UsersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/apps/': {
+      id: '/apps/'
+      path: '/apps'
+      fullPath: '/apps/'
+      preLoaderRoute: typeof AppsIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/apps/$app': {
@@ -275,6 +295,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   UsersRoute: UsersRoute,
   AppsAppRouteRoute: AppsAppRouteRouteWithChildren,
+  AppsIndexRoute: AppsIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

@@ -1,4 +1,7 @@
-import { type ComponentProps, createContext, type ReactNode, use, useId, useState } from "react";
+import { useBlocker } from "@tanstack/react-router";
+import { LoaderCircle, Plus, X } from "lucide-react";
+import { Dialog } from "radix-ui";
+import { type ComponentProps, createContext, type ReactElement, type ReactNode, use, useId, useState } from "react";
 import type { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -8,59 +11,162 @@ import { Textarea } from "@/components/ui/textarea";
 
 const FieldErrors = createContext<Record<string, string>>({});
 
+export function useEditor() {
+  const [dirty, setDirty] = useState(false);
+  useBlocker({
+    disabled: !dirty,
+    shouldBlockFn: () => !window.confirm("Thay đổi chưa được lưu. Bạn có muốn rời trang và bỏ các thay đổi?"),
+  });
+  return { dirty, setDirty };
+}
+
 interface FormProps<T extends z.ZodType> {
-  /** Cùng schema mà API dùng, nên lỗi hiện ra trước khi gửi. */
   schema: T;
   submitLabel: string;
   onSubmit: (values: z.infer<T>) => Promise<unknown>;
-  /** Xóa trắng các ô sau khi lưu; dùng cho form thêm mới. */
-  resetOnSuccess?: boolean;
   children: ReactNode;
+  onCancel?: () => void;
+  editor?: ReturnType<typeof useEditor>;
+  onPendingChange?: (pending: boolean) => void;
 }
 
-export function Form<T extends z.ZodType>({ schema, submitLabel, onSubmit, resetOnSuccess, children }: FormProps<T>) {
+export function Form<T extends z.ZodType>({
+  schema,
+  submitLabel,
+  onSubmit,
+  children,
+  editor,
+  onCancel,
+  onPendingChange,
+}: FormProps<T>) {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [failure, setFailure] = useState<string>();
   const [pending, setPending] = useState(false);
 
   async function submit(form: HTMLFormElement) {
+    if (pending) return;
     setFailure(undefined);
     const parsed = schema.safeParse(Object.fromEntries(new FormData(form)));
     if (!parsed.success) {
-      setErrors(Object.fromEntries(parsed.error.issues.map((issue) => [issue.path.join("."), issue.message])));
+      const issues: Record<string, string> = {};
+      for (const issue of parsed.error.issues) {
+        issues[issue.path.join(".")] ??= issue.code === "too_small" ? "Hãy điền thông tin này." : issue.message;
+      }
+      setErrors(issues);
+      const first = form.elements.namedItem(Object.keys(issues)[0] ?? "");
+      if (first instanceof HTMLElement) first.focus();
       return;
     }
+
     setErrors({});
     setPending(true);
+    onPendingChange?.(true);
     try {
       await onSubmit(parsed.data);
-      if (resetOnSuccess) form.reset();
+      editor?.setDirty(false);
     } catch (error) {
       setFailure(error instanceof Error ? error.message : "Không lưu được");
     } finally {
       setPending(false);
+      onPendingChange?.(false);
     }
   }
 
   return (
     <form
       noValidate
-      className="max-w-2xl space-y-4"
+      aria-busy={pending}
+      className="space-y-5"
+      onChange={(event) => {
+        editor?.setDirty(true);
+        const field = event.target;
+        if ("name" in field && typeof field.name === "string" && errors[field.name]) {
+          const updated = { ...errors };
+          delete updated[field.name];
+          setErrors(updated);
+        }
+      }}
       onSubmit={(event) => {
         event.preventDefault();
         void submit(event.currentTarget);
       }}
     >
-      <FieldErrors value={errors}>{children}</FieldErrors>
+      <fieldset className="min-w-0 space-y-5 disabled:opacity-70" disabled={pending}>
+        <FieldErrors value={errors}>{children}</FieldErrors>
+      </fieldset>
       {failure && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="rounded-lg bg-destructive/10 p-3 text-destructive">
           {failure}
         </p>
       )}
-      <Button type="submit" disabled={pending}>
-        {pending ? "Đang lưu…" : submitLabel}
-      </Button>
+      <div className="flex flex-wrap items-center justify-end gap-2 border-t pt-4">
+        {editor?.dirty && (
+          <p role="status" className="mr-auto text-[13px] text-muted-foreground">
+            Có thay đổi chưa lưu
+          </p>
+        )}
+        {onCancel && (
+          <Button type="button" variant="outline" disabled={pending} onClick={onCancel}>
+            Hủy
+          </Button>
+        )}
+        <Button type="submit" disabled={pending}>
+          {pending && <LoaderCircle className="motion-safe:animate-spin" />}
+          {pending ? "Đang lưu…" : submitLabel}
+        </Button>
+      </div>
     </form>
+  );
+}
+
+export function CreateDialog<T extends z.ZodType>({
+  title,
+  trigger,
+  onSubmit,
+  ...form
+}: FormProps<T> & { title: string; trigger?: ReactElement }) {
+  const [open, setOpen] = useState(false);
+  const [pending, setPending] = useState(false);
+  return (
+    <Dialog.Root
+      open={open}
+      onOpenChange={(next) => {
+        if (!pending) setOpen(next);
+      }}
+    >
+      <Dialog.Trigger asChild>
+        {trigger ?? (
+          <Button>
+            <Plus />
+            {title}
+          </Button>
+        )}
+      </Dialog.Trigger>
+      <Dialog.Portal>
+        <Dialog.Overlay className="overlay" />
+        <Dialog.Content
+          className="modal"
+          aria-describedby={undefined}
+          onPointerDownOutside={(event) => event.preventDefault()}
+        >
+          <div className="mb-5 flex items-center justify-between gap-3">
+            <Dialog.Title className="text-xl font-semibold tracking-tight">{title}</Dialog.Title>
+            <Dialog.Close className="icon-button -mr-2" disabled={pending} aria-label="Đóng">
+              <X className="size-5" />
+            </Dialog.Close>
+          </div>
+          <Form
+            {...form}
+            onCancel={() => setOpen(false)}
+            onPendingChange={setPending}
+            onSubmit={async (values) => {
+              await onSubmit(values);
+              setOpen(false);
+            }}
+          />
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }
 
@@ -77,7 +183,11 @@ function useField({ name, hint }: FieldProps) {
   return {
     control: { id, name, "aria-invalid": Boolean(error), "aria-describedby": note ? `${id}-note` : undefined },
     note: note && (
-      <p id={`${id}-note`} className={error ? "text-sm text-destructive" : "text-sm text-muted-foreground"}>
+      <p
+        id={`${id}-note`}
+        role={error ? "alert" : undefined}
+        className={error ? "text-[13px] text-destructive" : "text-[13px] text-muted-foreground"}
+      >
         {note}
       </p>
     ),
@@ -87,7 +197,7 @@ function useField({ name, hint }: FieldProps) {
 export function TextField({ label, hint, ...props }: FieldProps & ComponentProps<"input">) {
   const { control, note } = useField({ name: props.name, label, hint });
   return (
-    <div className="space-y-1.5">
+    <div className="min-w-0 space-y-2">
       <Label htmlFor={control.id}>{label}</Label>
       <Input {...props} {...control} />
       {note}
@@ -98,7 +208,7 @@ export function TextField({ label, hint, ...props }: FieldProps & ComponentProps
 export function TextAreaField({ label, hint, ...props }: FieldProps & ComponentProps<"textarea">) {
   const { control, note } = useField({ name: props.name, label, hint });
   return (
-    <div className="space-y-1.5">
+    <div className="min-w-0 space-y-2">
       <Label htmlFor={control.id}>{label}</Label>
       <Textarea {...props} {...control} />
       {note}
@@ -115,9 +225,9 @@ export function SelectField({
 }: FieldProps & { options: Record<string, string>; defaultValue?: string }) {
   const { control, note } = useField({ name, label, hint });
   return (
-    <div className="space-y-1.5">
+    <div className="min-w-0 space-y-2">
       <Label htmlFor={control.id}>{label}</Label>
-      <NativeSelect {...control} defaultValue={defaultValue}>
+      <NativeSelect className="w-full" {...control} defaultValue={defaultValue}>
         {Object.entries(options).map(([value, text]) => (
           <NativeSelectOption key={value} value={value}>
             {text}

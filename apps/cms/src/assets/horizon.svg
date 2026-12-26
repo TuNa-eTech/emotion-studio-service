@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 220" width="1200" height="220">
+  <defs>
+    <linearGradient id="sky" x2=".22" y2="1">
+      <stop stop-color="#a097ff"/>
+      <stop offset=".41" stop-color="#ccb9ff"/>
+      <stop offset=".76" stop-color="#ffd8dd"/>
+      <stop offset="1" stop-color="#ffe5bd"/>
+    </linearGradient>
+    <radialGradient id="light">
+      <stop stop-color="#fff5cb"/>
+      <stop offset=".27" stop-color="#ffddbb" stop-opacity=".9"/>
+      <stop offset="1" stop-color="#ffbeb6" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="sun" x2="0" y2="1">
+      <stop stop-color="#fffef1"/><stop offset="1" stop-color="#ffe2bd"/>
+    </linearGradient>
+    <linearGradient id="back" x2="0" y2="1">
+      <stop stop-color="#9783e8"/><stop offset="1" stop-color="#f8bfe8"/>
+    </linearGradient>
+    <linearGradient id="ridge" x2="0" y2="1">
+      <stop stop-color="#7964d8"/><stop offset="1" stop-color="#cdb2fb"/>
+    </linearGradient>
+    <linearGradient id="hill" x1=".3" y1=".5" x2="1" y2=".6">
+      <stop stop-color="#8971f5"/><stop offset="1" stop-color="#5947bd"/>
+    </linearGradient>
+    <linearGradient id="front" x1=".3" y1="1" x2="1" y2=".35">
+      <stop stop-color="#624ddd"/><stop offset="1" stop-color="#302b82"/>
+    </linearGradient>
+    <filter id="edge" x="-10%" y="-15%" width="120%" height="135%" color-interpolation-filters="sRGB">
+      <feTurbulence type="fractalNoise" baseFrequency=".052 .1" numOctaves="4" result="noise" seed="5"/>
+      <feDisplacementMap in="SourceGraphic" in2="noise" scale="8" xChannelSelector="G" yChannelSelector="R"/>
+    </filter>
+    <filter id="paper">
+      <feTurbulence type="fractalNoise" baseFrequency=".6" numOctaves="3" stitchTiles="stitch"/>
+      <feColorMatrix type="saturate" values="0"/>
+    </filter>
+    <path id="bird" d="M0 0Q5-1 9 2Q12-3 20-4Q13-1 10 5Q6 1 0 0Z"/>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h1200v220H0z"/>
+  <ellipse cx="907" cy="110" rx="340" ry="178" fill="url(#light)"/>
+  <circle cx="907" cy="104" r="53" fill="url(#sun)"/>
+  <g fill="white" opacity=".32">
+    <path d="M518 59l143-9 35 2 79-2-75 5Z"/>
+    <path d="M734 84l88-5 42 1 49-1-43 2Z"/>
+    <path d="M938 40l133-5 25-5 118-3-28 6Z"/>
+  </g>
+  <g filter="url(#edge)">
+    <path fill="url(#back)" opacity=".64" d="M-10 150 409 84l81 11 52 24 70-16 33 6 80-26 44 11 46 14 17-3 55 20 42-11 34-14 22 1 31-12 18 4 52-19 26-1 35-13 72 9v164H-10Z"/>
+    <path fill="url(#back)" d="M-10 160 398 135l54-41 51-6 16-8 23 3 36-9 19 6 15-2 82 35 39 7 14 7 61 3 66 23 68 8 94 8 196-15v80H-10Z"/>
+    <path fill="url(#ridge)" d="M350 197l255-26 107-16 49-21 20 4 43-9 112 19 62-33 18 1 41-17 19-1 30-14 36 5 42-27 32-3v194H340Z"/>
+    <path fill="url(#hill)" opacity=".68" d="M91 148l295-69 53 16 82 9 24 14 47 4 65 27 55 2 79 18 45-9 52 7 33 19 179 49H91Z"/>
+    <path fill="url(#hill)" d="M437 234l183-33 123-20 93-5 59-18 39 3 40-14 47-5 24-8 31-2 48-24 31-9 28-21 33-7v163Z"/>
+    <path fill="url(#front)" opacity=".89" d="M28 138l397-16 53 15 86 8 83 35 75 8 48 15 31 1 171 42H56Z"/>
+    <path fill="url(#front)" d="M710 240l143-31 52-2 57-15 48-6 55-13 32-17 40-7 42-22 43-8v116Z"/>
+  </g>
+  <g fill="#453574" opacity=".9">
+    <use href="#bird" transform="translate(762 60) rotate(12) scale(.63)"/>
+    <use href="#bird" transform="translate(793 44) scale(.88)"/>
+    <use href="#bird" transform="translate(821 60) rotate(-8) scale(.49)"/>
+    <use href="#bird" transform="translate(739 73) rotate(18) scale(.35)"/>
+  </g>
+  <path d="M0 0h1200v220H0z" filter="url(#paper)" opacity=".16" style="mix-blend-mode:soft-light"/>
+</svg>
