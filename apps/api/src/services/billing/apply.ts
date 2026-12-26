@@ -303,7 +303,13 @@ async function planEnd(
               db
                 .select({ id: billingOrders.id })
                 .from(billingOrders)
-                .where(and(eq(billingOrders.environment, scope.environment), eq(billingOrders.polarSubscriptionId, polarSubscriptionId))),
+                .where(
+                  and(
+                    eq(billingOrders.environment, scope.environment),
+                    eq(billingOrders.organizationId, scope.organizationId),
+                    eq(billingOrders.polarSubscriptionId, polarSubscriptionId),
+                  ),
+                ),
             ),
           ),
         ),
@@ -952,15 +958,34 @@ async function planReversal(
   if (order.kind === "pro" && target === order.credits && order.polarSubscriptionId) {
     const subscription = await findSubscription(db, scope, order.polarSubscriptionId);
     if (!subscription?.endedAt) {
+      // Thuê bao có thể vừa kết thúc đúng hạn mà không đổi ví. Kiểm tra lại ngay trong batch hoàn tiền.
+      checks.push(
+        guard(
+          db,
+          sql`NOT EXISTS (SELECT 1 FROM billing_subscriptions WHERE environment=${scope.environment}
+            AND organizationId=${scope.organizationId} AND polarSubscriptionId=${order.polarSubscriptionId} AND endedAt IS NOT NULL)`,
+        ),
+      );
       effects.push(
-        issueStatement(db, scope, {
-          ...issue,
-          key: `order:${order.polarOrderId}:subscription_active`,
-          kind: "refunded_subscription_active",
-          message: "Đã hoàn hết tiền kỳ Pro nhưng thuê bao vẫn chạy. Hủy trên Polar nếu muốn dừng quyền.",
-        }),
+        db
+          .insert(billingIssues)
+          .values({
+            ...issue,
+            environment: scope.environment,
+            key: `order:${order.polarOrderId}:subscription_active`,
+            kind: "refunded_subscription_active",
+            message: "Đã hoàn hết tiền kỳ Pro nhưng thuê bao vẫn chạy. Hủy trên Polar nếu muốn dừng quyền.",
+          })
+          .onConflictDoUpdate({
+            target: [billingIssues.environment, billingIssues.key],
+            set: { status: "open", resolution: null, resolvedBy: null, resolvedAt: null },
+            // Khi Polar sửa lại số tiền hoàn, chỉ mở lại lời nhắc do hệ thống đóng.
+            setWhere: eq(billingIssues.resolvedBy, "system"),
+          }),
       );
     }
+  } else if (order.kind === "pro" && order.reversalTarget === order.credits && target < order.credits) {
+    effects.push(settleIssue(db, scope, order.id, "refunded_subscription_active", "Đơn không còn được hoàn toàn bộ", order.polarOrderId));
   }
   effects.push(...waiting.hold);
   return { checks, lock, effects };

@@ -1136,6 +1136,62 @@ describe("immediate revocation is one commit", () => {
   };
   const applyTo = (on: typeof db, event: Recorded) => applySubscription(on, scope, PolarSubscription.parse(event.data));
 
+  it("tracks corrected full refunds without overriding a staff dismissal or losing the reversal alert", async () => {
+    const made = await pro();
+    const paid = made.order();
+    await deliver(paid);
+    const original = made.step(firstRefund[0], { order_id: paid.data.id, amount: 999 });
+    const change = (status: string, seconds: number) =>
+      applyRefund(db, scope, PolarRefund.parse({ ...original.data, status, modified_at: later(made.start, seconds) }));
+    const notices = () => db.select().from(billingIssues).where(eq(billingIssues.polarId, paid.data.id));
+    const reminder = async () => (await notices()).find((i) => i.kind === "refunded_subscription_active");
+    await change("succeeded", 1);
+    expect(await reminder()).toMatchObject({ status: "open" });
+    await change("failed", 2);
+    expect(await reminder()).toMatchObject({ status: "resolved", resolvedBy: "system" });
+    expect(await notices()).toContainEqual(expect.objectContaining({ kind: "refund_undone", status: "open" }));
+    await change("succeeded", 3);
+    const reopened = await reminder();
+    expect(reopened).toMatchObject({ status: "open", resolvedAt: null, resolvedBy: null, resolution: null });
+    await admin("POST", `/apps/${made.shop.slug}/billing/issues/${reopened!.id}/resolve`, { action: "dismiss", reason });
+    const dismissed = await reminder();
+    await change("failed", 4);
+    await change("succeeded", 5);
+    expect(await reminder()).toEqual(dismissed);
+    expect(await reversalsOf(paid)).toHaveLength(1);
+    await expectBalanced(made.shop);
+  });
+
+  it("does not open a stale reminder if a subscription ends while a past period is being refunded", async () => {
+    const made = await pro();
+    const end = later(made.start, 60);
+    const paid = made.order({
+      items: [{ amount: 999, proration: false, start_timestamp: made.start, end_timestamp: end }],
+    });
+    await deliver(paid);
+    const refund = PolarOrder.parse({
+      ...paid.data,
+      subscription: null,
+      status: "refunded",
+      refunded_amount: 999,
+      modified_at: later(paid.data.modified_at!),
+    });
+    // Kỳ đã hết nên sự kiện ngừng thuê bao không đổi phiên bản ví.
+    const gate = paused((sent) => inserts("billing_issues")(sent) && sent.params.includes("refunded_subscription_active"));
+    const writing = applyOrder(gate.db, scope, refund);
+    await gate.reached;
+    try {
+      await applyTo(db, revoked(made));
+    } finally {
+      gate.open();
+    }
+    await writing;
+    const issues = await db.select().from(billingIssues).where(eq(billingIssues.polarId, paid.data.id));
+    expect(issues.filter((i) => i.kind === "refunded_subscription_active" && i.status === "open")).toHaveLength(0);
+    expect(await orderOf(paid)).toMatchObject({ refundedCents: 999, reversalTarget: PRO });
+    await expectBalanced(made.shop);
+  });
+
   it("ends the paid period even when the Worker dies right after saving the subscription", async () => {
     const [made, control] = [await pro(), await pro()];
     const paid = made.order();

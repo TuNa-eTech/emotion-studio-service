@@ -331,6 +331,7 @@ async function stillBroken(db: Db, issue: typeof billingIssues.$inferSelect): Pr
   if (["unknown_checkout", "order_mismatch", "duplicate_period"].includes(issue.kind)) return order.fulfillment === "review";
   if (issue.kind === "credits_unrecovered") return order.reversedCredits < order.reversalTarget;
   if (issue.kind === "refunded_subscription_active" && order.polarSubscriptionId) {
+    if (order.reversalTarget < order.credits) return false;
     const subscription = await db
       .select({ endedAt: billingSubscriptions.endedAt })
       .from(billingSubscriptions)
