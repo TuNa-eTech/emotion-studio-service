@@ -617,7 +617,8 @@ describe("4 · revoked before the paid order", () => {
 });
 
 describe("5 · refunds that finish late", () => {
-  it("follows every pending refund to its end, however many newer ones exist", async () => {
+  // Ba lượt cron trên D1 giả lập, mỗi lượt đối soát đến 50 lần hoàn. Giữ nguyên quy mô khi chạy song song.
+  it("follows every pending refund to its end, however many newer ones exist", { timeout: 30_000 }, async () => {
     // 60 lần hoàn đang chờ khác, cũ hơn, để thử xoay vòng.
     const refunds: (typeof billingAdjustments.$inferInsert)[] = [];
     const { shop, event } = await topUp();
