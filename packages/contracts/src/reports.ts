@@ -22,10 +22,12 @@ export const ReportFilter = z
   .extend({
     from: z.iso.date(),
     to: z.iso.date(),
+    observeThrough: z.iso.date().optional(),
     page: n.min(1).max(10000000).optional(),
   })
   .strict()
-  .refine((v) => v.from <= v.to, "Ngày kết thúc phải sau ngày bắt đầu");
+  .refine((v) => v.from <= v.to, "Ngày kết thúc phải sau ngày bắt đầu")
+  .refine((v) => !v.observeThrough || v.observeThrough >= v.to, "Ngày chốt không được trước ngày kết thúc");
 export type ReportFilter = z.infer<typeof ReportFilter>;
 
 export const ReportRule = z
@@ -142,7 +144,36 @@ const totals = z.object({
   running: money,
 });
 const group = z.object({ key, totals });
+const rate = z.object({ numerator: money, denominator: money, ratio: z.number().min(0).max(1).nullable() });
+const service = z.object({
+  segment: z.enum(["paid", "trial", "manual", "simulated", "unknown"]),
+  jobs: money,
+  success: rate,
+  refund: rate,
+  needsReview: money,
+  samples: money,
+  p50Ms: money.nullable(),
+  p95Ms: money.nullable(),
+});
+const kpis = z.object({
+  environment: z.enum(["production", "sandbox"]),
+  currency: z.literal("USD"),
+  cutoffExclusive: n,
+  conversion: rate,
+  activation: rate,
+  incomplete: money,
+  missingPeriod: money,
+  shortageTopup: rate,
+  paidTopupUsers: money,
+  renewal: rate,
+  due: money,
+  canceled: money,
+  paymentIssues: money,
+  pending: money,
+  services: service.array(),
+});
 export const FinancialReport = z.object({
+  kpis,
   jobs: ReportJob.array(),
   orders: order.array(),
   rules: ReportRule.array(),

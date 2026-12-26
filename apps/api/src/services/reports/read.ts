@@ -1,3 +1,4 @@
+import { cohortSql, serviceSql, kpis, type CohortCounts, type ServiceCounts } from "./kpis.ts";
 import { DEFAULT_OFFER } from "../billing/offers.ts";
 import { FinancialReport, type ReportFilter, type ReportJob, type ReportOrder } from "@app-hub/contracts";
 import { share, summarize, aggregate, type Call } from "./finance.ts";
@@ -77,6 +78,8 @@ export async function readReport(env: Env, app: string, q: ReportFilter, all = f
   const db = env.DB;
   const args = [app, q.userId ?? null, Date.parse(q.from), Date.parse(q.to) + 86400000, JSON.stringify(q)];
   const full = [...args, env.POLAR_ENVIRONMENT, env.POLAR_ORGANIZATION_ID];
+  const cutoff = Math.min(Date.now() + 1, Date.parse(q.observeThrough ?? q.to) + 86400000);
+  const metrics = (query: string) => db.prepare(`with ${owners},${orders},${query}`).bind(...full, cutoff);
   const result = await db.batch([
     db.prepare(`with ${calls} select * from selected order by createdAt desc,jobId`).bind(...args),
     db.prepare(allocations).bind(...full),
@@ -93,6 +96,8 @@ export async function readReport(env: Env, app: string, q: ReportFilter, all = f
         "select r.scope,r.target,r.cycle,r.enabled,a.limitMicros,a.period,a.reason,a.active,a.confirmed,a.estimated,a.pending,a.missing from report_alerts a join report_rules r on a.ruleId=r.id and a.appId=r.appId where a.appId=? order by a.period desc",
       )
       .bind(app),
+    metrics(cohortSql),
+    metrics(serviceSql),
   ]);
   const rows = <T>(i: number) => result[i]!.results as T[];
   const lots = new Map<string, ReportJob["lots"]>();
@@ -217,6 +222,7 @@ export async function readReport(env: Env, app: string, q: ReportFilter, all = f
     groups,
     pageTotals: aggregate(page(jobs)),
     adoption: rows(3)[0],
+    kpis: kpis(env.POLAR_ENVIRONMENT, cutoff, rows<CohortCounts>(7)[0]!, rows<ServiceCounts>(8)),
     rules: rows<{ enabled: number }>(5).map((r) => ({
       ...r,
       enabled: !!r.enabled,
