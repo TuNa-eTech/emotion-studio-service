@@ -198,7 +198,6 @@ it("phân quyền theo ứng dụng tại API quản trị, mặc định khóa 
       })
     ).status,
   ).toBe(403);
-  expect((await call("/apps/" + slug + "/licenses", { email: actor, plan: "pro", expiresAt: null })).status).toBe(403);
   expect((await call(base + "/wallets/migrate", { apply: true, reason })).status).toBe(403);
   expect((await call("/apps/" + (await createTestApp()) + "/ai/connections")).status).toBe(403);
 });

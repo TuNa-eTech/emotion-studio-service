@@ -4,13 +4,18 @@ import { createRootRouter } from "../../lib/http.ts";
 import { serveFile } from "../../services/files.ts";
 import { accountRoutes } from "./account.ts";
 import { aiRoutes } from "./ai.ts";
+import { billingRoutes } from "./billing.ts";
 import { contentRoutes } from "./content.ts";
+import { polarWebhookRoutes } from "./polar-webhook.ts";
 
 /** API công khai: api.<tên miền>. */
 export function createPublicApp() {
   const app = createRootRouter();
 
   app.get("/health", (c) => c.json({ ok: true }));
+
+  // Máy chủ của Polar gọi vào, không phải trình duyệt, nên không cần CORS.
+  app.route("/v1", polarWebhookRoutes);
 
   // Trang /device của landing gọi sang bằng cookie, nên chỉ mở cho đúng nguồn đó.
   app.use(cors({ origin: (_origin, c) => c.env.SITE_ORIGIN, credentials: true }));
@@ -20,6 +25,7 @@ export function createPublicApp() {
 
   app.route("/v1", accountRoutes);
   app.route("/v1", aiRoutes);
+  app.route("/v1", billingRoutes);
   app.route("/v1", contentRoutes);
 
   app.openAPIRegistry.registerComponent("securitySchemes", "bearer", { type: "http", scheme: "bearer" });

@@ -6,11 +6,13 @@ Mốc kiểm tra ban đầu của service là `bad7931`, của desktop là `1fcd
 
 Tạo ảnh, video và Trial đều tắt lúc khởi tạo. Mặc định Trial là 400.000 credit mỗi tháng UTC. Các mức 5 ảnh, 1 video, 10 âm thanh là giá trị khởi tạo minh họa. Thay đổi định mức có hiệu lực từ kỳ mới. Nút tắt có hiệu lực ngay. Một loại có hạn mức 0 bị khóa riêng. Tắt rồi bật lại không cấp thêm quà.
 
-API quản trị chỉ qua service binding từ CMS. Dùng `GET /api/apps/{app}/ai/permissions` để dựng giao diện. Máy chủ kiểm tra từng thao tác. Ngoài development và test, thiếu phân quyền thì từ chối thao tác quản trị AI và thay đổi license hoặc ví.
+API quản trị chỉ qua service binding từ CMS. Dùng `GET /api/apps/{app}/ai/permissions` để dựng giao diện. Máy chủ kiểm tra từng thao tác. Ngoài development và test, thiếu phân quyền thì từ chối quản trị AI, cấp credit và thanh toán. Quy trình cấp, sửa và thu hồi license thủ công vẫn dùng Cloudflare Access như trước.
+
+Mặc định `studioSecretsEnabled` và `polar.enabled` đều tắt ở staging và production. Lúc này triển khai không yêu cầu thêm khóa. Bật một trong hai cần có `AI_ADMIN_GRANTS`. Chỉ bật `studioSecretsEnabled` mới cần hai khóa AI còn lại. Bật thanh toán cần thêm cấu hình riêng của Polar, xem [quy trình thanh toán](architecture.md#thanh-toán).
 
 | Worker secret | Dạng dữ liệu |
 | --- | --- |
-| `AI_ADMIN_GRANTS` | JSON ánh xạ email Access viết thường tới UUID ứng dụng rồi tới mảng quyền. `view` đọc, `edit` lưu nháp, `secrets` quản lý kết nối, `publish` công bố, `review` đối soát và cấp quyền hoặc credit. |
+| `AI_ADMIN_GRANTS` | JSON ánh xạ email Access viết thường tới UUID ứng dụng rồi tới mảng quyền. `view` đọc, `edit` lưu nháp, `secrets` quản lý kết nối, `publish` công bố, `review` đối soát và cấp credit. |
 | `AI_MASTER_KEY` | 32 byte ngẫu nhiên dạng base64, tách riêng theo môi trường. Chỉ Worker được dùng để mã hóa AES-GCM và giải mã. Đổi khóa gốc cần kế hoạch mã hóa lại các phiên bản trước. |
 | `AI_ALLOWED_MODELS` | Mảng JSON các đối tượng `{appId,environment,provider,model,capability}`. Mỗi mục phải trùng đủ năm trường. Giữ mảng rỗng trước khi có xác minh và phê duyệt cho từng tổ hợp. |
 
@@ -22,7 +24,7 @@ Giá nhập tay được ưu tiên, tiếp đến công thức của model rồi
 
 ## Điểm nối khi tích hợp
 
-Trong cùng Worker, nối `connectMedia(worker, mediaRuntime)` và `bindLedger(billingLedger)` lúc khởi tạo trước khi xử lý sự kiện. `worker` là các export của `services/media.ts`. Hai cổng core nằm trong `services/core-runtime.ts`. Chuyển tin Queue và quét định kỳ vào worker media cho job có snapshot, vẫn quét ví và audio cũ. Cấu hình trần USD, tốc độ, số việc đồng thời và nút dừng của media trước khi chạy kể cả thử cục bộ. Nếu thiếu cổng, core không nhận job quản lý mới. Polar quản lý phiên bản gói bán, đồng bộ sản phẩm, ngưỡng nạp và trạng thái cho bán. Khi chưa nối sổ, phải giữ tắt Checkout.
+Worker gọi `bindLedger(billingLedger)` trước khi tạo router. Khi ghép media, gọi `connectMedia(worker, mediaRuntime)` tại cùng vị trí. `worker` là các export của `services/media.ts`. Hai cổng core nằm trong `services/core-runtime.ts`. Chuyển tin Queue và quét định kỳ vào worker media cho job có snapshot, vẫn quét ví và audio cũ. Cấu hình trần USD, tốc độ, số việc đồng thời và nút dừng của media trước khi chạy kể cả thử cục bộ. Nếu thiếu cổng, core không nhận job quản lý mới. Polar quản lý phiên bản gói bán, đồng bộ sản phẩm, ngưỡng nạp và trạng thái cho bán. Khi chưa nối sổ, phải giữ tắt Checkout.
 
 | Bước | Điều kiện và kết quả |
 | --- | --- |

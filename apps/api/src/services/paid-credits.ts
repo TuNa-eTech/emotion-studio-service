@@ -18,7 +18,7 @@ type Order = Pick<PaidGrant, "accountId" | "orderKey">;
 const matches = ({ accountId, orderKey }: Order) =>
   sql`accountId=${accountId} AND sourceKey=${orderKey} AND source IN ('pro','topup')`;
 
-export function paidGrantStatements(db: Db, input: PaidGrant) {
+export function paidGrantStatements(db: Db, input: PaidGrant, issuedAt = new Date()) {
   const { accountId, amount, valueCents, kind, period, orderKey, offerVersion } = input;
   if (
     !orderKey ||
@@ -33,25 +33,23 @@ export function paidGrantStatements(db: Db, input: PaidGrant) {
     throw new AppError("invalid_state", "Nguồn cấp credit không hợp lệ");
   }
   const id = crypto.randomUUID();
-  const startsAt = period?.startsAt ?? new Date();
-  const activated = startsAt.getTime() <= Date.now();
+  const startsAt = period?.startsAt ?? issuedAt;
+  const activated = startsAt <= issuedAt;
   return [
-    db
-      .insert(creditLots)
-      .values({
-        id,
-        accountId,
-        amount,
-        remaining: amount,
-        sourceKey: orderKey,
-        source: kind,
-        startsAt,
-        expiresAt: period?.endsAt,
-        subscriptionKey: period?.subscriptionKey,
-        offerVersion,
-        valueCents,
-        activated,
-      }),
+    db.insert(creditLots).values({
+      id,
+      accountId,
+      amount,
+      remaining: amount,
+      sourceKey: orderKey,
+      source: kind,
+      startsAt,
+      expiresAt: period?.endsAt,
+      subscriptionKey: period?.subscriptionKey,
+      offerVersion,
+      valueCents,
+      activated,
+    }),
     ...(activated
       ? move(db, { accountId, amount, lotId: id, kind: "grant", key: "paid:" + orderKey })
       : [bump(db, accountId)]),
