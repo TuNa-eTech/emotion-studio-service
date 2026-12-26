@@ -1,3 +1,4 @@
+import { loadBilling } from "./billing.ts";
 import { CreditBalance, Entitlement, User } from "@app-hub/contracts";
 import { account, showAccountLink } from "./account.ts";
 import { rememberSession, SESSION_HINT, signOutChannel } from "./auth.ts";
@@ -26,6 +27,7 @@ function show(view: "loading" | "member" | "guest" | "error") {
 
 function clearProfile() {
   pending?.abort();
+  find("#billing").replaceChildren();
   window.clearTimeout(copyTimer);
   copy.classList.remove("copied");
   find("[data-sign-out-error]").hidden = true;
@@ -76,7 +78,7 @@ function renderPlan({ active, plan, expiresAt }: Entitlement) {
 class SignedOut extends Error {}
 
 async function get<T>(path: string, schema: { parse(input: unknown): T }, signal: AbortSignal): Promise<T> {
-  const response = await fetch(`${apiOrigin}/v1/me${path}`, { credentials: "include", cache: "no-store", signal });
+  const response = await fetch(`${apiOrigin}/v1/me${path}`, { credentials: "include", cache: "no-store", redirect: "error", signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]) });
   if (response.status === 401) throw new SignedOut();
   if (!response.ok) throw new Error("Không tải được dữ liệu tài khoản.");
   return schema.parse(await response.json());
@@ -109,6 +111,9 @@ async function loadProfile() {
       find("[data-issue]").hidden = false;
     }
     show("member");
+    void loadBilling(find("#billing"), user.id, signal, () => {
+      if (!signal.aborted) void loadProfile();
+    });
   } catch (error) {
     if (signal.aborted) return;
     if (error instanceof SignedOut) {

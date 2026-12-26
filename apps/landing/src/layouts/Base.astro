@@ -27,6 +27,18 @@ const links = [
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    {Astro.url.pathname.replace(/\/$/, "") === "/profile" && <>
+      <meta name="referrer" content="no-referrer" />
+      <script is:inline>
+        (() => {
+          const id = new URLSearchParams(location.search).get("checkout");
+          if (location.search || location.hash) {
+            const checkout = id && /^[0-9a-f-]{36}$/i.test(id) ? id : null;
+            history.replaceState({ checkout }, "", "/profile/");
+          }
+        })();
+      </script>
+    </>}
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#06080b" />
     <title>{title}</title>
