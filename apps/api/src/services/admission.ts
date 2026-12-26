@@ -17,6 +17,7 @@ import { connections, loadCredential } from "./connections.ts";
 import { constraintNamed, guard, stale } from "./ledger.ts";
 import { media, paused } from "./media-port.ts";
 import { admissionRace, checkFunds, checkPlan, dbTime, readWallet, reserve, type Wallet } from "./studio-access.ts";
+import { approvals } from "./model-approvals.ts";
 import { activeModels, compatible } from "./studio-config.ts";
 import { currentVersion } from "./studio-versions.ts";
 
@@ -89,7 +90,7 @@ async function evaluate(env: Env, db: Db, w: Wallet, input: QuoteInput) {
   const request = plannedRequest(input);
   const catalog = version.settings.value;
   const quality = isVisual(request) ? request.input.quality : undefined;
-  const options = activeModels(env, appId, catalog, await connections(env, db, appId));
+  const options = activeModels(catalog, await connections(env, db, appId), await approvals(env, db, appId));
   if (!options.length) throw paused();
   const choices = options.filter(
     ({ model }) => compatible(model, request) && (quality ? model.quality === quality : model.isDefault),

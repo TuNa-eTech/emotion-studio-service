@@ -10,6 +10,7 @@ import {
   creditAccounts,
   creditEntries,
   mediaSteps,
+  modelApprovals,
   providerAccounts,
   providerCalls,
   studioVersions,
@@ -168,6 +169,10 @@ export async function setup() {
           revision: 1,
           secretVersion: input.credentialVersion,
         })
+        .onConflictDoNothing(),
+      db
+        .insert(modelApprovals)
+        .values({ providerAccountId, model: input.model, capability: row.request.capability, actor: "test" })
         .onConflictDoNothing(),
       db.insert(studioVersions).values({
         id: snapshot.version,

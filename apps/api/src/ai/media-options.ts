@@ -1,4 +1,4 @@
-import { ErrorCode, Id, type AiAsset } from "@app-hub/contracts";
+import { ErrorCode, Id, isKnownModel, type AiAsset, type StudioProvider } from "@app-hub/contracts";
 import { z } from "zod";
 import { AppError } from "../lib/errors.ts";
 
@@ -73,7 +73,13 @@ export function parseMedia(request: MediaRequest) {
 export type ParsedMedia = ReturnType<typeof parseMedia>;
 
 export function imageDimensions(input: Extract<ParsedMedia, { kind: "image" }>) {
-  const sizes: Record<string, string> = { "1:1": "1024x1024", "2:3": "1024x1536", "3:2": "1536x1024" };
+  const sizes: Record<string, string> = {
+    "1:1": "1024x1024",
+    "2:3": "1024x1536",
+    "3:2": "1536x1024",
+    "16:9": "1792x1024",
+    "9:16": "1024x1792",
+  };
   const size = sizes[input.aspectRatio ?? "1:1"];
   if (typeof size !== "string" || (input.resolution && ![size, "1K"].includes(input.resolution))) throw unsupported();
   return size;
@@ -92,6 +98,13 @@ export function videoDimensions(input: Extract<ParsedMedia, { kind: "video" }>) 
   }
 }
 
+// Giọng có trong API lời đọc của OpenAI. Giọng lạ sẽ bị từ chối sau khi đã gửi, nên chặn trước.
+const VOICES = "alloy ash ballad cedar coral echo fable marin nova onyx sage shimmer verse".split(" ");
+
+/** Không có bộ xử lý viết riêng: dùng quy tắc chung của API tương thích OpenAI. */
+export const isGeneric = (provider: string, model: string) =>
+  provider === "custom" || (provider === "vilao" && !isKnownModel(provider satisfies StudioProvider, model));
+
 export function supportsMedia({ provider, model, request }: MediaSelection): boolean {
   try {
     const data = parseMedia(request);
@@ -100,19 +113,26 @@ export function supportsMedia({ provider, model, request }: MediaSelection): boo
       if (data.kind === "image") return (data.aspectRatio ?? "1:1") === "1:1" && (data.resolution ?? "1x1") === "1x1";
       return data.durationMs === 5000 && !data.includeAudio && videoDimensions(data) === "1280x720";
     }
+    const generic = isGeneric(provider, model);
     if (data.kind === "audio") {
+      if (generic) return VOICES.includes(data.voice);
       return provider === "vilao" && model === "tts-1" && ["alloy", "echo", "nova"].includes(data.voice);
     }
     if (data.kind === "image") {
+      if (generic) return Boolean(imageDimensions(data));
       return (
         provider === "vilao" &&
         model === "gpt-image-2" &&
+        ["1:1", "2:3", "3:2"].includes(data.aspectRatio ?? "1:1") &&
         Boolean(imageDimensions(data)) &&
         (data.quality === undefined || ["low", "medium", "high"].includes(data.quality.toLowerCase()))
       );
     }
     const ms = data.durationMs;
     if (!videoDimensions(data) || (ms != null && ms % 1000 !== 0 && data.mode !== "edit")) return false;
+    if (generic) {
+      return data.mode === "generate" && !data.assets.length && !data.includeAudio && ms != null && ms >= 1000;
+    }
     if (provider === "vilao") {
       return (
         model === "sora-2" &&

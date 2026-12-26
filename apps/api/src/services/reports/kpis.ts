@@ -25,7 +25,7 @@ const base = `paid as (
  select j.id,a.userId,j.createdAt,j.finishedAt,j.status,j.heldCredits,j.chargedCredits,
  case when coalesce(c.provider,j.provider) in ('simulated','mock') then 'simulated'
  when f.low=f.high and f.low in ('manual','trial') then f.low
- when active.jobId is not null and f.low='paid' and f.high='paid' and json_extract(j.snapshot,'$.plan')='pro' and coalesce(c.provider,j.provider) in ('vilao','runway') then 'paid'
+ when active.jobId is not null and f.low='paid' and f.high='paid' and json_extract(j.snapshot,'$.plan')='pro' and coalesce(c.provider,j.provider) in ('vilao','runway','custom') then 'paid'
  else 'unknown' end segment
  from owners a join ai_jobs j on j.accountId=a.id left join funding f on f.jobId=j.id
  left join activeJobs active on active.jobId=j.id

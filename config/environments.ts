@@ -102,7 +102,7 @@ const environments: Record<EnvironmentName, Environment> = {
       aud: "bcf02f47ac1b913063affcb5fa5b17908908a70af2917caa60304f824d73b6a3",
     },
     firebase,
-    // Cấp quyền quản trị và mã hóa kết nối. Giữ AI_ALLOWED_MODELS là [] trước khi duyệt model.
+    // Cấp quyền quản trị và mã hóa kết nối. Từng model vẫn cần được duyệt trong CMS trước khi chạy.
     studioSecretsEnabled: true,
     // Deploy cần đủ POLAR_ACCESS_TOKEN và POLAR_WEBHOOK_SECRET. Chỉ mở bán trong CMS sau khi Polar duyệt tài khoản.
     polar: { environment: "production", organizationId: "9e2340ca-e04c-4d24-a643-b56d70d8e0e7", enabled: true },

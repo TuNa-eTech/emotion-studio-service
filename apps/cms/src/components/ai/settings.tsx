@@ -59,17 +59,18 @@ const labels: Record<string, string> = {
   basisPoints: "Điểm cơ bản",
   method: "Cách tính",
   price: "Giá",
-  manualCredits: "Giá tay",
+  manualCredits: "Giá bán",
   costMicros: "Vốn USD",
   per: "Mỗi",
   unit: "Đơn vị",
   isDefault: "Mặc định",
   quality: "Chất lượng",
-  capability: "Thao tác",
+  capability: "Mục đích",
   providerAccountId: "Kết nối",
   refundPercent: "Hoàn %",
   percent: "%",
-  evidence: "Bằng chứng",
+  evidence: "Ghi chú kiểm chứng",
+  model: "Tên model",
   aspectRatios: "Tỷ lệ",
   resolutions: "Độ phân giải",
   durationsMs: "Thời lượng ms",
@@ -149,7 +150,7 @@ function Editor({ state }: { state: State }) {
   const publish = roles.includes("publish") && !dirty && !save.busy;
   return (
     <>
-      <Section title={draft.scope === "trial" ? "Hạn mức Trial" : "Danh mục và bảng giá"}>
+      <Section title={draft.scope === "trial" ? "Hạn mức Trial" : "Model và giá"}>
         <div className={row}>
           <Status active={!!state.published?.settings.value.enabled}>
             {state.published

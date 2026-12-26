@@ -1,7 +1,7 @@
 import { AI_PART_BYTES } from "@app-hub/contracts";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { byteLimit, inspectObject, InvalidMedia } from "../ai/media-metadata.ts";
-import { imageDimensions, parseMedia, videoDimensions, type MediaSelection } from "../ai/media-options.ts";
+import { imageDimensions, isGeneric, parseMedia, videoDimensions, type MediaSelection } from "../ai/media-options.ts";
 import type { Delivery } from "../ai/media-provider.ts";
 import type { Db } from "../db/client.ts";
 import { mediaJobAssets, mediaOutputs } from "../db/schema/index.ts";
@@ -55,7 +55,7 @@ function verify(target: Target, metadata: MediaInfo, source: number | null): "fu
   const dimensions = width + "x" + height;
   if (data.kind === "image") {
     if (!["png", "jpeg"].includes(codec)) throw new InvalidMedia();
-    if (target.provider === "vilao" && dimensions !== imageDimensions(data)) throw new InvalidMedia();
+    if (target.provider === "vilao" && !isGeneric(target.provider, target.model) && dimensions !== imageDimensions(data)) throw new InvalidMedia();
   } else if (data.kind === "audio") {
     if (codec !== "pcm") throw new InvalidMedia();
   } else {
@@ -65,7 +65,9 @@ function verify(target: Target, metadata: MediaInfo, source: number | null): "fu
     if (!fromClip || data.aspectRatio) {
       if (dimensions !== videoDimensions(data)) throw new InvalidMedia();
     } else if (Math.min(width, height) !== (data.resolution === "1080p" ? 1080 : 720)) throw new InvalidMedia();
-    const matches = (ms: number | null | undefined) => !!ms && Math.abs(durationMs - ms) <= 100;
+    // Chưa biết độ lệch của API tự khai báo; từ chối tệp lúc này là mất kết quả đã trả tiền.
+    const tolerance = isGeneric(target.provider, target.model) ? 1000 : 100;
+    const matches = (ms: number | null | undefined) => !!ms && Math.abs(durationMs - ms) <= tolerance;
     if (data.mode === "extend") {
       if (!source || !data.durationMs || source <= 200) throw new InvalidMedia();
       if (matches(source + data.durationMs)) return "full";

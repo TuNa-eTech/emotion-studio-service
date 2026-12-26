@@ -17,6 +17,7 @@ import {
   type MediaOutcome,
   type MediaPhase,
   mediaSteps,
+  providerAccounts,
   providerCalls,
 } from "../db/schema/index.ts";
 import { AppError, notFound } from "../lib/errors.ts";
@@ -84,7 +85,12 @@ class MediaRun {
       providerAccountId,
       credentialVersion: credentialVersion ?? undefined,
     });
-    return this.deps.provider(this.env, { provider, providerAccountId, model, apiKey });
+    const account = await this.db
+      .select({ baseUrl: providerAccounts.baseUrl })
+      .from(providerAccounts)
+      .where(eq(providerAccounts.id, providerAccountId))
+      .get();
+    return this.deps.provider(this.env, { provider, providerAccountId, model, apiKey, baseUrl: account?.baseUrl });
   }
 
   private async review(reason: string, externalId?: string) {

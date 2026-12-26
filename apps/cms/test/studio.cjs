@@ -38,24 +38,27 @@ async function test() {
       201,
     );
     await p.goto(path);
-    await see("Chưa có kết nối");
-    await fill("Tên kết nối", "Mô phỏng");
+    await see("Tạo kết nối đầu tiên");
+    await fill("Tên gợi nhớ", "Mô phỏng");
     await reason();
     await btn("Tạo kết nối").click();
     await see("Đang bật");
-    await p.locator("main summary").first().focus();
+    await btn("Kiểm tra kết nối").focus();
     await p.keyboard.press("Enter");
-    await btn("Kiểm tra nội bộ").click();
-    await see("Kiểm tra nội bộ thành công");
+    await see("Kết nối mô phỏng sẵn sàng");
+    await see("Còn 5 bước");
     await shot("connections");
-    await tab("Model và giá");
-    await btn("Thêm mức chất lượng").click();
-    const cost = "Giá vốn (USD)";
+    await p.getByRole("link", { name: "Thêm model", exact: true }).click();
+    assert.equal(await input("Tên model").inputValue(), "fixture");
+    await shot("add-model");
+    await btn("Thêm vào danh mục").click();
+    await see("Chưa có giá vốn hoặc giá bán.");
+    const cost = "Giá vốn mỗi ảnh (USD)";
     await fill(cost, "0,0000001");
     assert(await btn("Xem trước giá").isDisabled());
-    await fill("Giá tay (credit, ưu tiên nếu có)", "20000");
-    await fill("Hoàn % (để trống dùng 100%)", "75");
-    await fill("Bằng chứng tương thích", "Mô phỏng");
+    await fill("Giá bán mỗi ảnh (credit)", "20000");
+    await p.getByText("Tùy chọn nâng cao").click();
+    await fill("Hoàn khi lỗi % (để trống dùng 100%)", "75");
     const preview = async (text, expected) => {
       await fill(cost, text);
       const received = p.waitForRequest((r) => r.url() === api + "/preview-price");
@@ -103,7 +106,6 @@ async function test() {
     // Chỉ dùng model mô phỏng trong ứng dụng thử mới.
     {
       await input("Cho phép sử dụng dịch vụ AI").check();
-      await input("Bật mức này").check();
       await reason();
       await btn("Lưu nháp").click();
       await btn("Công bố bản 3").waitFor();
@@ -277,6 +279,7 @@ async function test() {
       id: crypto.randomUUID(),
       label: "Kiểm tra thay khóa",
       provider: "vilao",
+      baseUrl: "https://api.vilao.ai/v1",
       enabled: true,
       environment: "test",
       revision: 1,
@@ -284,7 +287,15 @@ async function test() {
       changedAt: now,
       fingerprint: "0123",
     };
-    await p.route("**/ai/connections", (r) => r.fulfill({ json: [c] }));
+    const created = [];
+    await p.route("**/ai/connections", (r) => {
+      if (r.request().method() === "GET") return r.fulfill({ json: [c] });
+      created.push(r.request().postDataJSON());
+      return r.fulfill({ status: 201, json: { ...c, id: crypto.randomUUID(), provider: "custom" } });
+    });
+    await p.route("**/ai/connections/" + c.id + "/models", (r) =>
+      r.fulfill({ json: { status: "ok", httpStatus: 200, models: ["anh-moi-1", "video-moi-1"] } }),
+    );
     const dummy = crypto.randomUUID();
     await p.route("**/ai/connections/" + c.id, (r) => {
       const data = r.request().postDataJSON();
@@ -293,16 +304,55 @@ async function test() {
       return r.fulfill({ json: c });
     });
     await tab("Kết nối");
-    await p.locator("main summary").first().click();
-    await see("•••• 0123");
-    await p.getByRole("combobox", { name: "Thao tác" }).selectOption("rotate");
+    await see("https://api.vilao.ai/v1");
+    await see("mã nhận dạng 0123");
+    await btn("Thay khóa").click();
     const secret = p.locator("main input[type=password]");
     await secret.fill(dummy);
-    await p.locator("main details input[name=reason]").fill("Đổi khóa thử");
-    await btn("Thay khóa").click();
-    await p.waitForFunction(() => !document.querySelector("main details[open]"));
+    await reason();
+    await btn("Lưu khóa mới").click();
+    await p.waitForFunction(() => !document.querySelector("main input[type=password]"));
     assert.equal(c.revision, 2);
     assert(!(await p.content()).includes(dummy));
+    // API tự khai báo: URL sai không gửi được, URL đúng được chuẩn hóa.
+    await btn("Thêm kết nối").click();
+    await p.getByRole("radio", { name: /API tương thích OpenAI/ }).check();
+    await fill("Khóa API", dummy);
+    await fill("Tên gợi nhớ", "API riêng");
+    await reason();
+    await fill("URL API", "https://api.example.com/v1/images/generations");
+    await see("Nhập địa chỉ gốc");
+    assert(await btn("Tạo kết nối").isDisabled());
+    await fill("URL API", "https://API.example.com/v1/");
+    await shot("custom-connection");
+    await btn("Tạo kết nối").click();
+    await btn("Thêm kết nối").waitFor();
+    assert.deepEqual(created, [
+      { provider: "custom", label: "API riêng", baseUrl: "https://api.example.com/v1", secret: dummy, reason: "Kiểm tra cục bộ" },
+    ]);
+    assert(!(await p.content()).includes(dummy));
+    // Chọn model từ danh sách của nhà cung cấp, rồi duyệt ngay trên dòng của model.
+    let approvals = [];
+    await p.route("**/ai/approvals", (r) => {
+      if (r.request().method() === "POST") {
+        const { approved, reason: why, ...target } = r.request().postDataJSON();
+        assert(why);
+        approvals = approved ? [{ ...target, actor: "test", createdAt: now }] : [];
+      }
+      return r.fulfill({ json: approvals });
+    });
+    await p.getByRole("link", { name: "Thêm model", exact: true }).click();
+    await btn("Lấy danh sách model").click();
+    await see("Có 2 model");
+    await p.getByRole("combobox", { name: "Tên model" }).fill("anh-moi-1");
+    await btn("Thêm vào danh mục").click();
+    await see("Chưa duyệt.");
+    await fill("Lý do duyệt", "Đã đối chiếu giá");
+    await btn("Duyệt model").click();
+    await see("Đã duyệt.");
+    assert.equal(approvals[0].model, "anh-moi-1");
+    assert.equal(approvals[0].capability, "image.generate.v1");
+    await shot("approval");
     let release;
     const hold = new Promise((resolve) => {
       release = resolve;

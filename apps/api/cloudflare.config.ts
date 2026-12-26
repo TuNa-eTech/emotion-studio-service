@@ -53,7 +53,6 @@ export default defineConfig(({ mode }) => {
         }),
         ...(environment.studioSecretsEnabled && {
           AI_MASTER_KEY: bindings.secret(),
-          AI_ALLOWED_MODELS: bindings.secret(),
         }),
         POLAR_ENVIRONMENT: bindings.text<"sandbox" | "production">(environment.polar.environment),
         POLAR_ORGANIZATION_ID: bindings.text<string>(environment.polar.organizationId),

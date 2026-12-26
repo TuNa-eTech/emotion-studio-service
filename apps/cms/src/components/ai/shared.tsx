@@ -1,6 +1,6 @@
 import type { StudioPermissions } from "@app-hub/contracts";
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
-import { createContext, useContext, useState, useRef, type ReactNode } from "react";
+import { createContext, useContext, useId, useState, useRef, type ReactNode } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
@@ -63,7 +63,14 @@ export function useAction() {
         await client.invalidateQueries({ queryKey: ["studio", app] });
       }
     } catch (e) {
-      setError(secret ? "Không lưu được kết nối. Kiểm tra khóa, quyền và phiên bản hiện tại." : message(e));
+      setError(
+        // Lỗi 409 và 422 do máy chủ viết sẵn, không lặp lại nội dung đã nhập.
+        !secret || (e instanceof ApiRequestError && e.status === 422)
+          ? message(e)
+          : e instanceof ApiRequestError && e.status === 409
+            ? e.message + "."
+            : "Không lưu được kết nối. Kiểm tra khóa, quyền và phiên bản hiện tại.",
+      );
     } finally {
       lock.current = false;
       setBusy(false);
@@ -89,6 +96,86 @@ export function Field({ title, children }: { title: string; children: ReactNode 
       {title}
       {children}
     </label>
+  );
+}
+/** Chọn một trong vài mục có mô tả. Dùng khi người đọc cần biết khác nhau ở đâu trước khi chọn. */
+export function Cards<T extends string>({
+  title,
+  value,
+  set,
+  options,
+}: {
+  title: string;
+  value: T | null;
+  set: (v: T) => void;
+  options: { value: T; name: string; note?: ReactNode }[];
+}) {
+  const name = useId();
+  return (
+    <fieldset className="min-w-0 space-y-2">
+      <legend className="mb-2 font-medium">{title}</legend>
+      <div className={grid}>
+        {options.map((o) => (
+          <label
+            key={o.value}
+            className="flex cursor-pointer items-start gap-3 rounded-lg border border-input p-3 has-checked:border-primary has-checked:bg-accent has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring"
+          >
+            <input
+              type="radio"
+              className="mt-1 size-4 shrink-0 accent-primary"
+              name={name}
+              checked={value === o.value}
+              onChange={() => set(o.value)}
+            />
+            <span className="min-w-0">
+              <span className="block font-medium">{o.name}</span>
+              {o.note && <span className="block text-sm text-muted-foreground">{o.note}</span>}
+            </span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+/** Chọn nhiều giá trị ngắn. Giá trị đang lưu mà không còn trong danh sách vẫn hiện để bỏ chọn được. */
+export function Chips<T extends string | number>({
+  title,
+  hint,
+  value,
+  set,
+  options,
+  label = String,
+}: {
+  title: string;
+  hint?: string;
+  value: T[];
+  set: (v: T[]) => void;
+  options: T[];
+  label?: (v: T) => string;
+}) {
+  const all = [...options, ...value.filter((v) => !options.includes(v))];
+  if (!all.length) return null;
+  return (
+    <fieldset className="min-w-0">
+      <legend className="mb-2 font-medium">{title}</legend>
+      <div className="flex flex-wrap gap-2">
+        {all.map((v) => (
+          <label
+            key={v}
+            className="flex min-h-10 cursor-pointer items-center gap-2 rounded-lg border border-input px-3 has-checked:border-primary has-checked:bg-accent has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring"
+          >
+            <input
+              type="checkbox"
+              className="size-4 accent-primary"
+              checked={value.includes(v)}
+              onChange={(e) => set(all.filter((x) => (x === v ? e.target.checked : value.includes(x))))}
+            />
+            {label(v)}
+          </label>
+        ))}
+      </div>
+      {hint && <p className="mt-2 text-sm text-muted-foreground">{hint}</p>}
+    </fieldset>
   );
 }
 export function Reason() {

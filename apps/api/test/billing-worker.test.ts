@@ -291,7 +291,6 @@ it("Access vẫn quản lý được license cũ, quyền ví, AI và thanh toá
   const app = await requireApp(db, slug);
   const roles = ["view", "edit", "secrets", "publish", "review"];
   bindings.AI_MASTER_KEY = crypto.getRandomValues(new Uint8Array(32)).toBase64();
-  bindings.AI_ALLOWED_MODELS = "[]";
   bindings.AI_ADMIN_GRANTS = JSON.stringify({ [actor]: { [crypto.randomUUID()]: roles } });
   expect(await (await request("ai/permissions", "GET")).json()).toEqual([]);
   bindings.AI_ADMIN_GRANTS = JSON.stringify({ [actor]: { [app.id]: roles } });

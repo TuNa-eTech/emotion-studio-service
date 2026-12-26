@@ -69,7 +69,6 @@ it.each(cases)(
     const local = {
       ...env,
       AI_MASTER_KEY: crypto.getRandomValues(new Uint8Array(32)).toBase64(),
-      AI_ALLOWED_MODELS: JSON.stringify([{ environment: env.ENVIRONMENT, appId, provider, model, capability }]),
     };
     vi.spyOn(local.AI_JOBS, "send").mockResolvedValue(undefined as never);
     const who = { Authorization: "Bearer " + token };
@@ -114,6 +113,7 @@ it.each(cases)(
       201,
     );
     const { id: providerAccountId } = await connection.json<{ id: string }>();
+    await manage("POST", "/approvals", { providerAccountId, model, capability, approved: true, reason });
     const entry = {
       capability,
       model,

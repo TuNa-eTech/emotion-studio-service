@@ -4,7 +4,7 @@
 
 ## Ma trận adapter
 
-[ViLao API Reference](https://vilao.ai/docs/api-reference) mô tả các trường khi mở từng mục. Endpoint phụ thuộc tài khoản. Adapter chỉ dùng `https://api.vilao.ai/v1`. Cần đối chiếu endpoint và đăng ký model của tài khoản trước khi mở. Giới hạn của Worker dưới đây có thể hẹp hơn khả năng nhà cung cấp.
+[ViLao API Reference](https://vilao.ai/docs/api-reference) mô tả các trường khi mở từng mục. Endpoint phụ thuộc tài khoản. Kết nối loại ViLao chỉ dùng `https://api.vilao.ai/v1`. Model ngoài bảng này và kết nối `custom` dùng quy tắc chung của API tương thích OpenAI: tạo và sửa ảnh, tạo video từ chữ, lời đọc. Phần đó mới thử giả, chưa gọi dịch vụ thật. Chất lượng chỉ gửi đi khi là Low, Medium, High, Standard hoặc HD. Cần đối chiếu endpoint và đăng ký model của tài khoản trước khi mở. Giới hạn của Worker dưới đây có thể hẹp hơn khả năng nhà cung cấp.
 
 | Dịch vụ và thao tác | Yêu cầu từ Worker | Kết quả, đơn vị và mức kiểm chứng |
 | --- | --- | --- |

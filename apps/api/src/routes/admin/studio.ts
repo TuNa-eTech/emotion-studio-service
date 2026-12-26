@@ -8,8 +8,11 @@ import {
   AdjustAiJob,
   AdminAiJob,
   AiAccess,
+  ApproveModel,
   ChangeConnection,
   Connection,
+  ConnectionCheck,
+  ModelApproval,
   Id,
   NewConnection,
   PreviewPrice,
@@ -36,12 +39,14 @@ import { adminJob } from "../../services/ai-jobs.ts";
 import { requireApp } from "../../services/apps.ts";
 import {
   auditHistory,
+  checkConnection,
   changeConnection,
   listConnections,
   newConnection,
   testConnection,
 } from "../../services/connections.ts";
 import { adjustJob } from "../../services/settlement.ts";
+import { approveModel, listApprovals } from "../../services/model-approvals.ts";
 import { publishStudio } from "../../services/studio-config.ts";
 import { appendVersion, history, state } from "../../services/studio-versions.ts";
 import { inspectAccess, inspectWallets } from "../../services/wallet-audit.ts";
@@ -147,6 +152,46 @@ studioRoutes.openapi(
     const { app: slug, id } = c.req.valid("param");
     const app = await authorize(c, slug, "secrets");
     return c.json(await testConnection(c.env, c.var.db, app.id, id), 200);
+  },
+);
+
+studioRoutes.openapi(
+  createRoute({
+    method: "post",
+    path: `${connections}/{id}/models`,
+    request: { params: byId },
+    responses: { 200: jsonResponse(ConnectionCheck, "Kết quả hỏi danh sách model"), ...errorResponses },
+  }),
+  async (c) => {
+    const { app: slug, id } = c.req.valid("param");
+    const app = await authorize(c, slug, "secrets");
+    return c.json(await checkConnection(c.env, c.var.db, app.id, id), 200);
+  },
+);
+
+studioRoutes.openapi(
+  createRoute({
+    method: "get",
+    path: `${root}/approvals`,
+    request: { params },
+    responses: { 200: jsonResponse(z.array(ModelApproval), "Model đã duyệt"), ...errorResponses },
+  }),
+  async (c) => {
+    const app = await authorize(c, c.req.valid("param").app, "view");
+    return c.json(await listApprovals(c.env, c.var.db, app.id), 200);
+  },
+);
+
+studioRoutes.openapi(
+  createRoute({
+    method: "post",
+    path: `${root}/approvals`,
+    request: { params, body: jsonBody(ApproveModel) },
+    responses: { 200: jsonResponse(z.array(ModelApproval), "Model đã duyệt"), ...errorResponses },
+  }),
+  async (c) => {
+    const app = await authorize(c, c.req.valid("param").app, "publish");
+    return c.json(await approveModel(c.env, c.var.db, app.id, c.var.admin.email, c.req.valid("json")), 200);
   },
 );
 

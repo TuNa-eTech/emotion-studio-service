@@ -227,7 +227,9 @@ export async function dispatchGuard(
   return sql`${currentVersion(appId, "catalog", catalog.id)}
     AND EXISTS (SELECT 1 FROM provider_accounts a WHERE a.id=${providerAccountId}
       AND a.appId=${appId} AND a.environment=${env.ENVIRONMENT} AND a.provider=${provider}
-      AND a.enabled=1 AND a.revision=${account.revision} AND a.secretVersion IS ${credentialVersion})`;
+      AND a.enabled=1 AND a.revision=${account.revision} AND a.secretVersion IS ${credentialVersion})
+    AND (${provider} = 'simulated' OR EXISTS (SELECT 1 FROM model_approvals p
+      WHERE p.providerAccountId=${providerAccountId} AND p.model=${model} AND p.capability=${request.capability}))`;
 }
 
 /** Chốt quyền gửi ngay trước POST. Tắt khẩn cấp không ảnh hưởng quyền đọc job cũ. */

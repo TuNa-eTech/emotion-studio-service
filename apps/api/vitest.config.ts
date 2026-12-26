@@ -10,7 +10,6 @@ export default defineConfig({
         bindings: {
           AI_ADMIN_GRANTS: "",
           AI_MASTER_KEY: "",
-          AI_ALLOWED_MODELS: "",
           TEST_MIGRATIONS: await readD1Migrations(`${import.meta.dirname}/migrations`),
           BETTER_AUTH_SECRET: "test-only-secret-not-used-anywhere-else",
           POLAR_ACCESS_TOKEN: "polar_oat_test_only",

@@ -14,7 +14,8 @@ import {
 import { preview, unsupported } from "../ai/pricing.ts";
 import type { Db } from "../db/client.ts";
 import { AppError } from "../lib/errors.ts";
-import { allowed, connections, loadCredential } from "./connections.ts";
+import { connections, loadCredential } from "./connections.ts";
+import { approvals, type Approved } from "./model-approvals.ts";
 import { media } from "./media-port.ts";
 import { appendVersion, published, readVersion } from "./studio-versions.ts";
 
@@ -126,38 +127,64 @@ function compatibleAdapter(provider: StudioProvider, model: StudioModel) {
   return probes(model).every((request) => media.supportsMedia({ provider, model: model.model, request }));
 }
 
+const purposes: Record<StudioModel["capability"], string> = {
+  "image.generate.v1": "tạo ảnh",
+  "image.edit.v1": "sửa ảnh",
+  "video.generate.v1": "tạo video",
+  "video.edit.v1": "sửa video",
+  "video.extend.v1": "nối video",
+  "speech.generate.v1": "lời đọc",
+  "dialogue.generate.v1": "hội thoại",
+  "sound.generate.v1": "âm thanh",
+  "music.generate.v1": "nhạc",
+};
+const reject = (m: StudioModel, problem: string) =>
+  new AppError("unsupported_options", `${m.model} (${purposes[m.capability]}, ${m.quality}): ${problem}`);
+
 function validateOptions(m: StudioModel) {
   const cap = m.capability,
     unit = m.price.unit;
   const image = cap.startsWith("image."),
     video = cap.startsWith("video.");
   const source = cap === "video.edit.v1" || cap === "video.extend.v1";
-  if (
-    new Set(m.roles).size !== m.roles.length ||
-    (m.maxReferences > m.roles.length && !m.roles.some((r) => r === "reference" || r === "video_reference"))
-  )
-    throw unsupported();
-  if (
-    !m.evidence ||
-    m.model.includes("..") ||
-    m.model.includes("://") ||
-    (image && (m.allowAudio || m.durationsMs.length || m.roles.some((r) => r !== "reference" && r !== "source"))) ||
-    (!image && m.maxCount > 1) ||
-    (m.maxCount > 1 && unit !== "image") ||
-    (!video && !image && (m.roles.length || m.allowAudio || m.aspectRatios.length || m.resolutions.length)) ||
-    (m.maxReferences === 0) !== (m.roles.length === 0) ||
-    (cap !== "image.edit.v1" && source !== m.roles.includes("source")) ||
-    (m.roles.includes("last") && !m.roles.includes("first")) ||
-    (cap === "image.edit.v1" && !m.roles.includes("reference") && !m.roles.includes("source")) ||
-    (unit === "image" && !image) ||
-    (unit === "extension_ms" && cap !== "video.extend.v1") ||
-    (unit === "input_ms" && !source) ||
-    (unit === "character" && !["speech.generate.v1", "dialogue.generate.v1"].includes(cap)) ||
-    (unit === "output_ms" && !video && !["sound.generate.v1", "music.generate.v1"].includes(cap)) ||
-    (video && (unit === "output_ms" || unit === "extension_ms") && !m.durationsMs.length) ||
-    (["request", "image"].includes(unit) && m.price.per !== 1)
-  )
-    throw unsupported();
+  const references = m.roles.some((r) => r === "reference" || r === "video_reference");
+  const problems: [boolean, string][] = [
+    [m.model.includes("..") || m.model.includes("://"), "tên model không hợp lệ"],
+    [
+      new Set(m.roles).size !== m.roles.length ||
+        (m.maxReferences > m.roles.length && !references) ||
+        (m.maxReferences === 0) !== (m.roles.length === 0) ||
+        (cap !== "image.edit.v1" && source !== m.roles.includes("source")) ||
+        (m.roles.includes("last") && !m.roles.includes("first")) ||
+        (cap === "image.edit.v1" && !m.roles.includes("reference") && !m.roles.includes("source")) ||
+        (image && m.roles.some((r) => r !== "reference" && r !== "source")),
+      "loại tệp đầu vào hoặc số tệp tối đa chưa hợp lệ",
+    ],
+    [
+      (image && (m.allowAudio || m.durationsMs.length > 0)) ||
+        (!image && m.maxCount > 1) ||
+        (!video &&
+          !image &&
+          (m.roles.length > 0 || m.allowAudio || m.aspectRatios.length > 0 || m.resolutions.length > 0)),
+      "có tùy chọn không dùng cho mục đích này",
+    ],
+    [m.maxCount > 1 && unit !== "image", "cho tạo nhiều ảnh thì cần tính giá theo ảnh"],
+    [
+      (unit === "image" && !image) ||
+        (unit === "extension_ms" && cap !== "video.extend.v1") ||
+        (unit === "input_ms" && !source) ||
+        (unit === "character" && !["speech.generate.v1", "dialogue.generate.v1"].includes(cap)) ||
+        (unit === "output_ms" && !video && !["sound.generate.v1", "music.generate.v1"].includes(cap)) ||
+        (["request", "image"].includes(unit) && m.price.per !== 1),
+      "đơn vị tính giá không hợp với mục đích này",
+    ],
+    [
+      video && (unit === "output_ms" || unit === "extension_ms") && !m.durationsMs.length,
+      "tính giá theo thời lượng thì cần chọn ít nhất một thời lượng",
+    ],
+  ];
+  const problem = problems.find(([wrong]) => wrong);
+  if (problem) throw reject(m, problem[1]);
 }
 
 async function validateCatalog(env: Env, db: Db, appId: string, catalog: StudioCatalog) {
@@ -168,18 +195,22 @@ async function validateCatalog(env: Env, db: Db, appId: string, catalog: StudioC
   }
   if (!catalog.enabled) return;
   const rows = await connections(env, db, appId);
+  const approved = await approvals(env, db, appId);
   const models = catalog.models.filter((m) => m.enabled);
   const rules = catalog.providerRefunds.map((r) => r.providerAccountId);
-  if (!models.length || new Set(rules).size !== rules.length || rules.some((id) => !rows.some((a) => a.id === id)))
-    throw unsupported();
+  if (!models.length) throw new AppError("invalid_state", "Bật ít nhất một model trước khi mở dịch vụ AI");
+  if (new Set(rules).size !== rules.length || rules.some((id) => !rows.some((a) => a.id === id))) throw unsupported();
   for (const model of models) {
     const account = rows.find((a) => a.id === model.providerAccountId && a.enabled);
-    if (!account) throw new AppError("invalid_state", "Kết nối chưa sẵn sàng");
+    if (!account) throw new AppError("invalid_state", `Kết nối của ${model.model} đang tắt hoặc không còn`);
     validateOptions(model);
+    if (!compatibleAdapter(account.provider, model))
+      throw reject(model, "có lựa chọn mà nhà cung cấp này chưa hỗ trợ");
+    if (model.price.manualCredits === null && model.price.costMicros === null)
+      throw reject(model, "chưa có giá vốn hoặc giá bán");
     preview(catalog, model, model.price.per);
-    const combinations = probes(model);
-    for (const request of combinations) {
-      if (!media.supportsMedia({ provider: account.provider, model: model.model, request })) throw unsupported();
+    if (!approved(model, account.provider)) throw reject(model, "chưa được duyệt");
+    for (const request of probes(model)) {
       const options = models.filter((m) => compatible(m, request));
       const defaults = options.filter((m) => m.isDefault);
       if (
@@ -187,7 +218,10 @@ async function validateCatalog(env: Env, db: Db, appId: string, catalog: StudioC
         options.filter((m) => m.quality === model.quality).length !== 1 ||
         defaults[0]!.maxReferences < model.maxReferences
       ) {
-        throw new AppError("invalid_state", "Mỗi tổ hợp cần đúng một mức mặc định và các mức chất lượng riêng biệt");
+        throw new AppError(
+          "invalid_state",
+          `Mục đích ${purposes[model.capability]} cần đúng một model mặc định, và mỗi model một tên chất lượng riêng`,
+        );
       }
     }
   }
@@ -218,14 +252,14 @@ export async function publishStudio(
   });
 }
 
-export function activeModels(env: Env, appId: string, catalog: StudioCatalog, accounts: ProviderAccount[]) {
+export function activeModels(catalog: StudioCatalog, accounts: ProviderAccount[], approved: Approved) {
   if (!catalog.enabled) return [];
   const options = catalog.models.flatMap((model) => {
     const account = accounts.find((a) => a.id === model.providerAccountId);
     if (
       !model.enabled ||
       !account?.enabled ||
-      !allowed(env, appId, account.provider, model.model, model.capability) ||
+      !approved(model, account.provider) ||
       !compatibleAdapter(account.provider, model)
     )
       return [];
@@ -241,7 +275,11 @@ export function activeModels(env: Env, appId: string, catalog: StudioCatalog, ac
 export async function catalogFor(env: Env, db: Db, appId: string, userId: string): Promise<AiCatalog> {
   const version = await published(db, appId, "catalog");
   if (version?.settings.scope !== "catalog" || !inAudience(version.settings.value, userId)) return { items: [] };
-  const options = activeModels(env, appId, version.settings.value, await connections(env, db, appId));
+  const options = activeModels(
+    version.settings.value,
+    await connections(env, db, appId),
+    await approvals(env, db, appId),
+  );
   return { items: options.map(({ model }) => publicItem(model)) };
 }
 
@@ -259,7 +297,7 @@ export async function canSubmit(
   const v = await published(db, input.appId, "catalog");
   if (v?.settings.scope !== "catalog") return false;
   const accounts = await connections(env, db, input.appId);
-  return activeModels(env, input.appId, v.settings.value, accounts).some(
+  return activeModels(v.settings.value, accounts, await approvals(env, db, input.appId)).some(
     ({ account, model }) =>
       account.id === input.providerAccountId &&
       account.provider === input.provider &&

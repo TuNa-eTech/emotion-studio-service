@@ -8,17 +8,20 @@ Tạo ảnh, video và Trial đều tắt lúc khởi tạo. Mặc định Trial
 
 API quản trị chỉ qua service binding từ CMS. Dùng `GET /api/apps/{app}/ai/permissions` để dựng giao diện. Máy chủ kiểm tra từng thao tác. Ngoài development và test, thiếu phân quyền thì từ chối quản trị AI, cấp credit và thanh toán. Quy trình cấp, sửa và thu hồi license thủ công vẫn dùng Cloudflare Access như trước.
 
-Ở production, `studioSecretsEnabled` bật để quản trị viên cấu hình dịch vụ qua CMS. Worker cần đủ ba secret bên dưới. Dùng đúng UUID từ bảng `apps`, không dùng slug. Đặt `AI_ALLOWED_MODELS` thành `[]` để chặn mọi model thật trong lúc chuẩn bị. Staging tắt cả hai cờ. Bật một trong hai cờ cần có `AI_ADMIN_GRANTS`. Thanh toán tắt ở staging. Production bật `polar.enabled` nhưng chỉ bán khi đã mở trong CMS, xem [quy trình thanh toán](architecture.md#thanh-toán).
+Ở production, `studioSecretsEnabled` bật để quản trị viên cấu hình dịch vụ qua CMS. Worker cần đủ hai secret bên dưới. Dùng đúng UUID từ bảng `apps`, không dùng slug. Mọi model thật bị chặn cho tới khi có người duyệt trong CMS. Staging tắt cả hai cờ. Bật một trong hai cờ cần có `AI_ADMIN_GRANTS`. Thanh toán tắt ở staging. Production bật `polar.enabled` nhưng chỉ bán khi đã mở trong CMS, xem [quy trình thanh toán](architecture.md#thanh-toán).
 
 | Worker secret | Dạng dữ liệu |
 | --- | --- |
-| `AI_ADMIN_GRANTS` | JSON ánh xạ email Access viết thường tới UUID ứng dụng rồi tới mảng quyền. `view` đọc, `edit` lưu nháp, `secrets` quản lý kết nối, `publish` công bố, `review` đối soát và cấp credit. |
+| `AI_ADMIN_GRANTS` | JSON ánh xạ email Access viết thường tới UUID ứng dụng rồi tới mảng quyền. `view` đọc, `edit` lưu nháp, `secrets` quản lý kết nối, `publish` công bố và duyệt model, `review` đối soát và cấp credit. |
 | `AI_MASTER_KEY` | 32 byte ngẫu nhiên dạng base64, tách riêng theo môi trường. Chỉ Worker được dùng để mã hóa AES-GCM và giải mã. Đổi khóa gốc cần kế hoạch mã hóa lại các phiên bản trước. |
-| `AI_ALLOWED_MODELS` | Mảng JSON các đối tượng `{appId,environment,provider,model,capability}`. Mỗi mục phải trùng đủ năm trường. Giữ mảng rỗng trước khi có xác minh và phê duyệt cho từng tổ hợp. |
 
-Không đưa giá trị thật vào Git, phản hồi API, ảnh minh họa hoặc nhật ký. API khóa không cho chọn URL. Đích và cách xử lý chuyển hướng do adapter của media quản lý. Việc kiểm tra kết nối chỉ kiểm tra khả năng giải mã cục bộ. Trạng thái `unverified` cần được giữ đến khi có phép thử đầu cuối an toàn. Đổi khóa trong một kết nối chỉ áp dụng cho chính tài khoản dịch vụ đó. Khi đổi tài khoản, tạo kết nối mới và giữ kết nối cũ để tra cứu hoặc chuyển sang đối soát.
+Không đưa giá trị thật vào Git, phản hồi API, ảnh minh họa hoặc nhật ký. Trạng thái `unverified` cần được giữ đến khi có phép thử đầu cuối an toàn. Đổi khóa trong một kết nối chỉ áp dụng cho chính tài khoản dịch vụ đó. Khi đổi tài khoản, tạo kết nối mới và giữ kết nối cũ để tra cứu hoặc chuyển sang đối soát.
 
-Với tiền tố quản trị `/api/apps/{app}/ai`, tạo kết nối ở `POST /connections`, đổi khóa hoặc vô hiệu hóa ở `PATCH /connections/{id}`. Đọc `GET /settings/catalog` hoặc `GET /settings/trial`. Lưu nháp bằng `PUT` kèm revision, lý do và settings. Đối chiếu các trường giữa draft và published. Gọi `POST /settings/{scope}/publish` với revision hiện hành, lý do và ID bản nháp. Dùng ID bản đã công bố ở `GET /settings/{scope}/history` để quay lại dưới revision mới. API trả 409 nếu phiên bản đã thay đổi.
+ViLao và Runway có URL cố định trong `packages/contracts/src/providers.ts`. Loại `custom` cho nhập URL gốc của một API tương thích OpenAI. Chỉ nhận https với tên miền công khai. URL không đổi được sau khi tạo và nằm trong dữ liệu xác thực của khóa, nên sửa URL trong D1 thì khóa không giải mã được. Muốn dùng URL khác thì tạo kết nối mới. Không adapter nào đi theo chuyển hướng.
+
+Model được duyệt theo từng bộ kết nối, tên model và mục đích, lưu ở `model_approvals` và ghi vào nhật ký. Thiếu duyệt thì không công bố được. Thu hồi có hiệu lực ngay, kể cả với job đã nhận mà chưa gửi. `POST /connections/{id}/models` hỏi `GET /models` của nhà cung cấp để kiểm tra khóa và gợi ý tên model, không tạo nội dung. Runway chưa có phép kiểm tra này.
+
+Với tiền tố quản trị `/api/apps/{app}/ai`, tạo kết nối ở `POST /connections`, đổi tên, đổi khóa hoặc vô hiệu hóa ở `PATCH /connections/{id}`. Duyệt hoặc thu hồi model ở `POST /approvals`. Đọc `GET /settings/catalog` hoặc `GET /settings/trial`. Lưu nháp bằng `PUT` kèm revision, lý do và settings. Đối chiếu các trường giữa draft và published. Gọi `POST /settings/{scope}/publish` với revision hiện hành, lý do và ID bản nháp. Dùng ID bản đã công bố ở `GET /settings/{scope}/history` để quay lại dưới revision mới. API trả 409 nếu phiên bản đã thay đổi.
 
 Giá nhập tay được ưu tiên, tiếp đến công thức của model rồi công thức chung. `POST /preview-price` trả gợi ý, giá áp dụng, lãi dự kiến trước phí và số credit chịu rủi ro. Giá vốn thiếu vẫn có thể báo giá thủ công. Cách làm tròn là tính trên tổng trước, làm tròn lên một lần. Giá và tỷ lệ hoàn được chốt trong job. Tỷ lệ hoàn của model ưu tiên hơn của tài khoản dịch vụ, sau cùng là 100%.
 

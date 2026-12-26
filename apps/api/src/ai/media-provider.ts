@@ -1,8 +1,10 @@
-import { AI_IMAGE_BYTES } from "@app-hub/contracts";
+import { AI_IMAGE_BYTES, providerInfo, providerUrl, sentQualities } from "@app-hub/contracts";
+import { json, record, type Json } from "./bounded-json.ts";
 import { byteLimit, InvalidMedia } from "./media-metadata.ts";
 import {
   checkAssets,
   imageDimensions,
+  isGeneric,
   parseMedia,
   supportsMedia,
   videoDimensions,
@@ -33,6 +35,8 @@ export type ProviderContext = {
   providerAccountId: string;
   model: string;
   apiKey: string;
+  /** Địa chỉ đã lưu của kết nối `custom`. */
+  baseUrl?: string | null;
 };
 
 export class ProviderFault extends Error {
@@ -46,26 +50,6 @@ export class ProviderFault extends Error {
 
 export function validExternalId(id: unknown): id is string {
   return typeof id === "string" && /^[A-Za-z0-9_-]{1,180}$/.test(id);
-}
-
-type Json = Record<string, unknown>;
-function record(data: unknown): Json {
-  if (!data || typeof data !== "object" || Array.isArray(data)) throw new InvalidMedia();
-  return data as Json;
-}
-
-// Giới hạn cả phản hồi nén, không dựa vào Content-Length từ bên ngoài.
-async function json(response: Response, limit = 64 * 1024) {
-  if (!response.body) throw new InvalidMedia();
-  let size = 0;
-  let result = "";
-  const decoder = new TextDecoder("utf-8", { fatal: true });
-  for await (const chunk of response.body) {
-    size += chunk.length;
-    if (size > limit) throw new InvalidMedia();
-    result += decoder.decode(chunk, { stream: true });
-  }
-  return record(JSON.parse(result + decoder.decode()));
 }
 
 function delivery(response: Response, expected: string[]) {
@@ -89,7 +73,6 @@ function embedded(value: string): Delivery {
 }
 
 const VILAO = "https://api.vilao.ai";
-const RUNWAY = "https://api.dev.runwayml.com";
 const RUNWAY_OUTPUT = "https://dnznrvs05pmza.cloudfront.net";
 const MAX_JSON = 12 * 1024 * 1024;
 
@@ -109,12 +92,18 @@ function runwayFee(task: Json) {
 export function httpProvider(context: ProviderContext, transport: typeof fetch = fetch): MediaProvider {
   const { model, apiKey, provider } = context;
   const runway = provider === "runway";
-  const base = runway ? RUNWAY : VILAO;
-  if ((!runway && provider !== "vilao") || !apiKey) throw new ProviderFault("unsubmitted");
+  const vilao = provider === "vilao";
+  const custom = provider === "custom";
+  const base = custom
+    ? providerUrl(context.baseUrl ?? "")
+    : runway || vilao
+      ? providerInfo[provider].baseUrl
+      : null;
+  if (!base || !apiKey) throw new ProviderFault("unsubmitted");
 
   async function api(path: string, payload?: FormData | Json) {
     const multipart = payload instanceof FormData;
-    const response = await transport(base + "/v1/" + path, {
+    const response = await transport(base + "/" + path, {
       method: payload ? "POST" : "GET",
       headers: {
         Authorization: "Bearer " + apiKey,
@@ -130,7 +119,7 @@ export function httpProvider(context: ProviderContext, transport: typeof fetch =
       await response.body?.cancel();
       // ViLao xác nhận chặn tại cổng nếu tài khoản hết tiền. Không suy ra
       // miễn phí từ mã 4xx/5xx khác hoặc từ nội dung báo lỗi tùy ý.
-      if (payload && !runway && response.status === 402) {
+      if (payload && vilao && response.status === 402) {
         throw new ProviderFault("unbilled", validExternalId(id) ? id : undefined);
       }
       throw new ProviderFault(payload ? "ambiguous" : "read", validExternalId(id) ? id : undefined);
@@ -142,7 +131,10 @@ export function httpProvider(context: ProviderContext, transport: typeof fetch =
   async function outputUrl(value: unknown, video: boolean) {
     if (typeof value !== "string" || value.length > 8192) throw new InvalidMedia();
     const url = new URL(value);
-    if (
+    // API tự khai báo thường để ảnh ở máy chủ tệp riêng. Vẫn chỉ nhận https công khai và không gửi khóa.
+    if (custom && !video) {
+      if (url.username || url.password || !providerUrl(url.origin)) throw new InvalidMedia();
+    } else if (
       url.origin !== (video ? RUNWAY_OUTPUT : VILAO) ||
       url.username ||
       url.password ||
@@ -178,7 +170,7 @@ export function httpProvider(context: ProviderContext, transport: typeof fetch =
     if (
       !validExternalId(externalId) ||
       (expectedId && externalId !== expectedId) ||
-      (data.model !== undefined && data.model !== model)
+      (!custom && data.model !== undefined && data.model !== model)
     )
       throw new InvalidMedia();
     const state = data.status;
@@ -199,7 +191,7 @@ export function httpProvider(context: ProviderContext, transport: typeof fetch =
 
   const path = (id: string, content = false) => {
     if (!validExternalId(id)) throw new InvalidMedia();
-    return runway ? "tasks/" + id : `videos/${id}${content ? "/content" : ""}?model=${encodeURIComponent(model)}`;
+    return runway ? "tasks/" + id : `videos/${id}${content ? "/content" : ""}` + (vilao ? "?model=" + encodeURIComponent(model) : "");
   };
 
   async function submit(request: MediaRequest, files: InputFile[]): Promise<Receipt> {
@@ -221,7 +213,7 @@ export function httpProvider(context: ProviderContext, transport: typeof fetch =
       const externalId = response.headers.get("x-request-id");
       return {
         status: "complete",
-        files: [delivery(response, ["audio/wav"])],
+        files: [{ ...delivery(response, ["audio/wav", "audio/x-wav", "audio/wave"]), mimeType: "audio/wav" }],
         ...(validExternalId(externalId) && { externalId }),
       };
     }
@@ -232,9 +224,15 @@ export function httpProvider(context: ProviderContext, transport: typeof fetch =
         model,
         n: count,
         size: imageDimensions(input),
-        ...(quality && { quality: quality.toLowerCase() }),
+        // Tên chất lượng tự đặt chỉ để hiện cho người dùng, gửi đi sẽ bị từ chối.
+        ...(quality &&
+          (!isGeneric(provider, model) || sentQualities.some((q) => q.toLowerCase() === quality.toLowerCase())) && {
+            quality: quality.toLowerCase(),
+          }),
       };
-      if (!input.edit) return images(await api("images/generations", { ...body, response_format: "b64_json" }), count);
+      // Dòng gpt-image của OpenAI luôn trả base64 và từ chối tham số này; ViLao thì cần.
+      const format = custom && model.includes("gpt-image") ? {} : { response_format: "b64_json" };
+      if (!input.edit) return images(await api("images/generations", { ...body, ...format }), count);
       const form = new FormData();
       for (const [key, value] of Object.entries(body)) form.set(key, String(value));
       files.forEach((file, i) => {

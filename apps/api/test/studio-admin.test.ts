@@ -199,6 +199,13 @@ it("phân quyền theo ứng dụng tại API quản trị, mặc định khóa 
     ).status,
   ).toBe(403);
   expect((await call(base + "/wallets/migrate", { apply: true, reason })).status).toBe(403);
+  const target = { providerAccountId: catalog.models[0]!.providerAccountId, model: "m", capability: "image.generate.v1" };
+  expect((await call(base + "/approvals")).status).toBe(200);
+  for (const roles of [["view"], ["view", "edit", "secrets"]]) {
+    const policy = JSON.stringify({ [actor]: { [appId]: roles } });
+    expect((await call(base + "/approvals", { ...target, approved: true, reason }, policy)).status).toBe(403);
+  }
+  expect((await call(base + "/connections/" + target.providerAccountId + "/models", {})).status).toBe(403);
   expect((await call("/apps/" + (await createTestApp()) + "/ai/connections")).status).toBe(403);
 });
 

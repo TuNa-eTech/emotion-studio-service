@@ -1,5 +1,14 @@
-import type { ChangeConnection, Connection, NewConnection, StudioProvider } from "@app-hub/contracts";
+import {
+  type ChangeConnection,
+  type Connection,
+  type ConnectionCheck,
+  type NewConnection,
+  providerInfo,
+  providerUrl,
+  type StudioProvider,
+} from "@app-hub/contracts";
 import { and, desc, eq, sql } from "drizzle-orm";
+import { listModels } from "../ai/model-list.ts";
 import type { Db } from "../db/client.ts";
 import { providerAccounts, secretVersions, studioAudit } from "../db/schema/index.ts";
 import { AppError, notFound, orConflict } from "../lib/errors.ts";
@@ -7,29 +16,9 @@ import { guard, stale } from "./ledger.ts";
 import { paused } from "./media-port.ts";
 
 type Account = typeof providerAccounts.$inferSelect;
+type Sealed = Pick<Account, "provider" | "environment" | "appId" | "id" | "baseUrl">;
 const encoder = new TextEncoder();
-const local = (env: Env) => env.ENVIRONMENT === "development" || env.ENVIRONMENT === "test";
-
-export function allowed(env: Env, appId: string, provider: StudioProvider, model: string, capability: string) {
-  if (provider === "simulated") return local(env);
-  if (!env.AI_MASTER_KEY || !env.AI_ALLOWED_MODELS) return false;
-  try {
-    const entries: unknown = JSON.parse(env.AI_ALLOWED_MODELS);
-    return (
-      Array.isArray(entries) &&
-      entries.some(
-        (e) =>
-          e.appId === appId &&
-          e.environment === env.ENVIRONMENT &&
-          e.provider === provider &&
-          e.model === model &&
-          e.capability === capability,
-      )
-    );
-  } catch {
-    return false;
-  }
-}
+export const local = (env: Env) => env.ENVIRONMENT === "development" || env.ENVIRONMENT === "test";
 
 async function masterKey(env: Env) {
   try {
@@ -41,10 +30,13 @@ async function masterKey(env: Env) {
   }
 }
 
-const context = (a: Pick<Account, "provider" | "environment" | "appId" | "id">, version: string) =>
-  encoder.encode(JSON.stringify(["studio-1", a.environment, a.appId, a.provider, a.id, version]));
+// Địa chỉ tự nhập là một phần của dữ liệu xác thực: đổi địa chỉ trong D1 cũng không gửi được khóa đi nơi khác.
+const context = (a: Sealed, version: string) =>
+  encoder.encode(
+    JSON.stringify(["studio-1", a.environment, a.appId, a.provider, a.id, version, ...(a.baseUrl ? [a.baseUrl] : [])]),
+  );
 
-async function seal(env: Env, account: Pick<Account, "provider" | "environment" | "appId" | "id">, secret: string) {
+async function seal(env: Env, account: Sealed, secret: string) {
   const key = await masterKey(env);
   const id = crypto.randomUUID();
   const iv = crypto.getRandomValues(new Uint8Array(12));
@@ -67,6 +59,7 @@ function publicFields(row: Account): Connection {
     id,
     provider,
     label,
+    baseUrl: row.baseUrl ?? providerInfo[provider].baseUrl,
     environment,
     enabled,
     revision,
@@ -80,7 +73,7 @@ export async function listConnections(env: Env, db: Db, appId: string) {
   return (await connections(env, db, appId)).map(publicFields);
 }
 
-async function requireConnection(env: Env, db: Db, appId: string, id: string) {
+export async function requireConnection(env: Env, db: Db, appId: string, id: string) {
   const account = await db
     .select()
     .from(providerAccounts)
@@ -96,10 +89,10 @@ async function requireConnection(env: Env, db: Db, appId: string, id: string) {
   return account;
 }
 
-function checkSecret(provider: StudioProvider, input: { secret?: string; reason: string; label?: string }) {
+function checkSecret(provider: StudioProvider, input: { secret?: string; reason: string; label?: string; baseUrl?: string }) {
   if (
     input.secret &&
-    (provider === "simulated" || input.reason.includes(input.secret) || input.label?.includes(input.secret))
+    (provider === "simulated" || [input.reason, input.label, input.baseUrl].some((text) => text?.includes(input.secret!)))
   ) {
     throw new AppError("invalid_state", "Kiểm tra khóa và nội dung công khai");
   }
@@ -107,10 +100,12 @@ function checkSecret(provider: StudioProvider, input: { secret?: string; reason:
 
 export async function newConnection(env: Env, db: Db, appId: string, actor: string, input: NewConnection) {
   const { provider, label, secret, reason } = input;
+  const baseUrl = provider === "custom" ? providerUrl(input.baseUrl ?? "") : null;
+  if (provider === "custom" && !baseUrl) throw new AppError("invalid_state", "Kiểm tra lại URL của kết nối");
   if (provider === "simulated" ? !local(env) : !secret) throw new AppError("invalid_state", "Kết nối thiếu cấu hình");
   checkSecret(provider, input);
   const id = crypto.randomUUID();
-  const row = { id, appId, provider, environment: env.ENVIRONMENT };
+  const row = { id, appId, provider, baseUrl, environment: env.ENVIRONMENT };
   const sealed = secret ? await seal(env, row, secret) : null;
   await orConflict(
     db.batch([
@@ -144,8 +139,15 @@ export async function changeConnection(
   if (input.revision !== row.revision) throw new AppError("conflict", "Kết nối đã thay đổi");
   checkSecret(row.provider, input);
   const sealed = input.secret ? await seal(env, row, input.secret) : null;
+  const action = sealed
+    ? "connection.rotate"
+    : input.enabled === undefined
+      ? "connection.rename"
+      : input.enabled
+        ? "connection.enable"
+        : "connection.disable";
   try {
-    await db.batch([
+    const change = db.batch([
       guard(
         db,
         sql`EXISTS (SELECT 1 FROM provider_accounts WHERE id=${id} AND appId=${appId} AND revision=${input.revision})`,
@@ -155,6 +157,7 @@ export async function changeConnection(
         .update(providerAccounts)
         .set({
           revision: row.revision + 1,
+          label: input.label ?? row.label,
           enabled: input.enabled ?? row.enabled,
           changedAt: new Date(),
           ...(sealed && { secretVersion: sealed.id, fingerprint: "••••" + sealed.id.slice(-6) }),
@@ -167,9 +170,10 @@ export async function changeConnection(
           actor,
           reason: input.reason,
           subject: id,
-          action: sealed ? "connection.rotate" : input.enabled ? "connection.enable" : "connection.disable",
+          action,
         }),
     ]);
+    await orConflict(change, "Tên kết nối đã tồn tại");
   } catch (e) {
     if (stale(e)) throw new AppError("conflict", "Kết nối đã thay đổi");
     throw e;
@@ -182,6 +186,15 @@ export async function testConnection(env: Env, db: Db, appId: string, id: string
   const row = await requireConnection(env, db, appId, id);
   await loadCredential(env, db, { appId, providerAccountId: id, provider: row.provider });
   return publicFields(row);
+}
+
+/** Hỏi danh sách model bằng một lệnh đọc, không tạo nội dung và không phát sinh phí. */
+export async function checkConnection(env: Env, db: Db, appId: string, id: string): Promise<ConnectionCheck> {
+  const row = await requireConnection(env, db, appId, id);
+  const apiKey = await loadCredential(env, db, { appId, providerAccountId: id, provider: row.provider });
+  const baseUrl = row.baseUrl ?? providerInfo[row.provider].baseUrl;
+  if (!baseUrl || row.provider === "runway") return { status: "unlisted", httpStatus: null, models: [] };
+  return listModels(baseUrl, apiKey);
 }
 
 export async function loadCredential(

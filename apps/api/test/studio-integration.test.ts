@@ -65,7 +65,6 @@ async function setup() {
     ...env,
     AI_ADMIN_GRANTS: grants("secrets", "edit", "view", "publish", "review"),
     AI_MASTER_KEY: crypto.getRandomValues(new Uint8Array(32)).toBase64(),
-    AI_ALLOWED_MODELS: JSON.stringify([{ environment: env.ENVIRONMENT, appId, provider, model, capability }]),
   };
   const enqueue = vi.spyOn(bindings.AI_JOBS, "send").mockResolvedValue(undefined as never);
   const root = "/v1/me/apps/" + slug;
@@ -140,6 +139,9 @@ async function setup() {
     201,
   );
   const { id: providerAccountId } = await connection.json<{ id: string }>();
+  const approval = (approved: boolean) =>
+    manage("/ai/approvals", "POST", { providerAccountId, model, capability, approved, reason });
+  await approval(true);
   await configure("catalog", {
     enabled: true,
     creditsPerUsd: 200_000,
@@ -210,6 +212,7 @@ async function setup() {
     queue,
     grants,
     bindings,
+    approval,
   };
 }
 
@@ -364,20 +367,21 @@ it("mất phản hồi giữ nguyên khoản chờ cho người được phân q
 });
 
 it("rút quyền model trước gửi khóa tải lên và trả đủ khoản giữ, kể cả khi Queue giao lại", async () => {
-  const { shop, bindings, client, access, fetchRoute, manage, queue } = await setup();
+  const { shop, client, access, fetchRoute, manage, queue, approval } = await setup();
   await manage("/ai/safety", "PUT", safety);
   const intent = { requestKey: crypto.randomUUID(), request };
   const { quoteId } = await client<AiQuote>("/quotes", intent);
   const { id } = await client<AiJob>("/jobs", { ...intent, quoteId }, 202);
-  const local = { ...bindings, AI_ALLOWED_MODELS: "[]" };
+  await approval(false);
   const http = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Không được gửi ra ngoài"));
   const url = "/v1/me/apps/" + shop.slug + "/ai";
   const who = { Authorization: "Bearer " + shop.token };
   const upload = JSON.stringify({ fileName: "test.png", mimeType: "image/png", sizeBytes: 1024 });
-  expect((await fetchRoute(url + "/uploads", "POST", {}, upload, local)).status).toBe(401);
-  expect((await fetchRoute(url + "/uploads", "POST", who, upload, local)).status).toBe(503);
-  expect(await (await fetchRoute(url + "/catalog", "GET", who, undefined, local)).json()).toEqual({ items: [] });
-  await queue(id, local);
+  expect((await fetchRoute(url + "/uploads", "POST", {}, upload)).status).toBe(401);
+  expect((await fetchRoute(url + "/uploads", "POST", who, upload)).status).toBe(503);
+  expect(await (await fetchRoute(url + "/catalog", "GET", who)).json()).toEqual({ items: [] });
+  await queue(id);
+  await approval(true);
   await queue(id);
   expect(http).not.toHaveBeenCalled();
   expect(await client("/jobs/" + id)).toMatchObject({ status: "failed", chargedCredits: 0, refundedCredits: 20_000 });

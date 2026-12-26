@@ -6,6 +6,7 @@ import { PageHeader } from "@/components/page";
 import { Studio, Result, useRead } from "@/components/ai/shared";
 import { Connections, Audit } from "@/components/ai/connections";
 import { Settings } from "@/components/ai/settings";
+import { Checklist } from "@/components/ai/setup";
 import { Wallet, Jobs, Safety } from "@/components/ai/operations";
 
 const tabs = {
@@ -17,7 +18,11 @@ const tabs = {
   jobs: "Tác vụ",
   audit: "Nhật ký",
 };
-const search = z.object({ tab: z.enum(tabsKeys()).optional() });
+const search = z.object({
+  tab: z.enum(tabsKeys()).optional(),
+  /** Mở sẵn form thêm model cho kết nối này. */
+  connection: z.string().optional().catch(undefined),
+});
 function tabsKeys() {
   return Object.keys(tabs) as (keyof typeof tabs)[];
 }
@@ -52,6 +57,7 @@ function Page() {
                   </Link>
                 ))}
               </nav>
+              {(tab === "connections" || tab === "catalog" || tab === "safety") && <Checklist />}
               {roles.length === 1 && <p>Chế độ chỉ xem</p>}
               {tab === "connections" ? (
                 <Connections />

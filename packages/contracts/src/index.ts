@@ -8,6 +8,7 @@ export * from "./accounts.ts";
 export * from "./credits.ts";
 export * from "./ai.ts";
 export * from "./studio.ts";
+export * from "./providers.ts";
 export * from "./reports.ts";
 export * from "./billing.ts";
 export * from "./assets.ts";

@@ -36,7 +36,7 @@ import {
   useAction,
 } from "./shared";
 import { Ledger } from "./ledger";
-import { operations } from "./catalog";
+import { operations } from "./setup";
 
 type Policy = z.infer<typeof policy>;
 function Budget({ initial }: { initial: Policy }) {

@@ -1,4 +1,4 @@
-import type { AiCapability, ErrorCode, StudioProvider, StudioScope, StudioSettings } from "@app-hub/contracts";
+import type { AiCapability, ErrorCode, StudioModel, StudioProvider, StudioScope, StudioSettings } from "@app-hub/contracts";
 import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 import { createdAt, id, timestamp, updatedAt } from "./columns.ts";
 import { creditAccounts } from "./credits.ts";
@@ -21,6 +21,8 @@ export const providerAccounts = sqliteTable(
     environment: text().notNull(),
     label: text().notNull(),
     provider: text().$type<StudioProvider>().notNull(),
+    /** Chỉ có với `custom`. Nằm trong dữ liệu xác thực của khóa, nên sửa cột này thì khóa không giải mã được. */
+    baseUrl: text(),
     enabled: integer({ mode: "boolean" }).notNull(),
     revision: integer().notNull(),
     secretVersion: text(),
@@ -42,6 +44,22 @@ export const secretVersions = sqliteTable(
     createdAt: createdAt(),
   },
   (t) => [index("secret_history").on(t.providerAccountId, t.createdAt)],
+);
+
+/** Có hàng nghĩa là đã duyệt. Thu hồi thì xóa hàng, lịch sử nằm ở `studio_audit`. */
+export const modelApprovals = sqliteTable(
+  "model_approvals",
+  {
+    id: id(),
+    providerAccountId: text()
+      .notNull()
+      .references(() => providerAccounts.id),
+    model: text().notNull(),
+    capability: text().$type<StudioModel["capability"]>().notNull(),
+    actor: text().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("model_approval").on(t.providerAccountId, t.model, t.capability)],
 );
 
 export const studioAudit = sqliteTable(

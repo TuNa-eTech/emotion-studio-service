@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { AiAssetRole, AiRequest, AspectRatio, GenerationCapability, Quality, Reason, Resolution } from "./ai.ts";
 import { Id, Timestamp } from "./common.ts";
+import { providerUrl } from "./providers.ts";
 
 const Positive = z.int().positive();
 const Amount = z.int().nonnegative();
@@ -58,7 +59,7 @@ export const AiQuote = z
   .meta({ id: "AiQuote" });
 export type AiQuote = z.infer<typeof AiQuote>;
 
-export const StudioProvider = z.enum(["simulated", "vilao", "runway"]);
+export const StudioProvider = z.enum(["simulated", "vilao", "runway", "custom"]);
 export type StudioProvider = z.infer<typeof StudioProvider>;
 const Label = z.string().trim().min(1).max(80);
 const Secret = z
@@ -67,26 +68,38 @@ const Secret = z
   .min(8)
   .max(4096)
   .regex(/^[!-~]+$/);
-export const NewConnection = z.strictObject({
-  provider: StudioProvider,
-  label: Label,
-  secret: Secret.optional(),
-  reason: Reason,
-});
+const BaseUrl = z
+  .string()
+  .trim()
+  .max(300)
+  .refine((v) => !!providerUrl(v), "URL phải là địa chỉ gốc dạng https, ví dụ https://api.example.com/v1");
+export const NewConnection = z
+  .strictObject({
+    provider: StudioProvider,
+    label: Label,
+    /** Chỉ dùng cho `custom`. Không đổi được sau khi tạo vì khóa đã nhập chỉ dành cho địa chỉ này. */
+    baseUrl: BaseUrl.optional(),
+    secret: Secret.optional(),
+    reason: Reason,
+  })
+  .refine((v) => (v.provider === "custom") === !!v.baseUrl, "Nhập URL khi tự khai báo API, bỏ trống với loại có sẵn");
 export type NewConnection = z.infer<typeof NewConnection>;
 export const ChangeConnection = z
   .strictObject({
     revision: Positive,
+    label: Label.optional(),
     enabled: z.boolean().optional(),
     secret: Secret.optional(),
     reason: Reason,
   })
-  .refine((v) => !!v.secret || v.enabled !== undefined, "Thiếu thay đổi");
+  .refine((v) => !!v.secret || !!v.label || v.enabled !== undefined, "Thiếu thay đổi");
 export type ChangeConnection = z.infer<typeof ChangeConnection>;
 export const Connection = z.object({
   id: Id,
   provider: StudioProvider,
   label: Label,
+  /** Địa chỉ thật sự được gọi. null với kết nối mô phỏng. */
+  baseUrl: z.string().nullable(),
   environment: z.string(),
   enabled: z.boolean(),
   revision: Positive,
@@ -95,6 +108,13 @@ export const Connection = z.object({
   verification: z.enum(["simulated", "unverified"]),
 });
 export type Connection = z.infer<typeof Connection>;
+/** `unlisted`: máy chủ có trả lời nhưng không cung cấp danh sách model, nên chưa xác nhận được khóa. */
+export const ConnectionCheck = z.object({
+  status: z.enum(["ok", "denied", "unlisted", "failed"]),
+  httpStatus: z.int().nullable(),
+  models: z.array(z.string()),
+});
+export type ConnectionCheck = z.infer<typeof ConnectionCheck>;
 
 export const PriceFormula = z
   .strictObject({
@@ -111,15 +131,33 @@ export const PriceRule = z.strictObject({
   formula: PriceFormula.nullable(),
 });
 export type PriceRule = z.infer<typeof PriceRule>;
+export const ModelName = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_./:-]{0,199}$/, "Tên model không hợp lệ");
 export const StudioModel = CatalogItem.extend({
   enabled: z.boolean(),
   providerAccountId: Id,
-  model: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_./:-]{0,199}$/),
+  model: ModelName,
   evidence: z.string().trim().max(500),
   price: PriceRule,
   refundPercent: Percent.nullable(),
 });
 export type StudioModel = z.infer<typeof StudioModel>;
+/** Cho phép gửi yêu cầu tính phí bằng một model của một kết nối cho một mục đích. */
+export const ModelApproval = z.object({
+  providerAccountId: Id,
+  model: ModelName,
+  capability: Capability,
+  actor: z.string(),
+  createdAt: Timestamp,
+});
+export type ModelApproval = z.infer<typeof ModelApproval>;
+export const ApproveModel = z.strictObject({
+  providerAccountId: Id,
+  model: ModelName,
+  capability: Capability,
+  approved: z.boolean(),
+  reason: Reason,
+});
+export type ApproveModel = z.infer<typeof ApproveModel>;
 export const AudienceLookup = z.strictObject({ email: z.email() });
 export const AudienceUser = z.strictObject({ userId: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/) });
 export const StudioAudience = z.discriminatedUnion("mode", [
