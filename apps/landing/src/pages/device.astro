@@ -78,7 +78,11 @@ import { apiOrigin, firebaseConfig } from "../lib/hub.ts";
       <button class="link" value="switch">Use a different account</button>
     </form>
 
-    <p data-step="approved" hidden>You’re signed in. You can close this page and return to the app.</p>
+    <div data-step="approved" hidden>
+      <p>You’re signed in. We’re taking you back to <strong data-client></strong>.</p>
+      <p class="muted">If the app doesn’t open, use the button below. You can close this page afterwards.</p>
+      <a class="button" data-open>Open the app</a>
+    </div>
     <p data-step="denied" hidden>Sign-in denied. The app can no longer use this code to sign in.</p>
 
     <p data-notice role="status"></p>
@@ -88,7 +92,8 @@ import { apiOrigin, firebaseConfig } from "../lib/hub.ts";
 
 <style>
   .panel,
-  form {
+  form,
+  div[data-step]:not([hidden]) {
     display: grid;
     justify-items: start;
     gap: 1rem;
@@ -190,8 +195,14 @@ import { apiOrigin, firebaseConfig } from "../lib/hub.ts";
   /** Trang duyệt của device flow (RFC 8628): nhập mã, đăng nhập, rồi đồng ý hoặc từ chối. */
   type Step = "code" | "signin" | "verify" | "email" | "otp" | "confirm" | "approved" | "denied";
 
-  // Chỉ hiện tên của app đã biết, không hiện chuỗi do thiết bị tự khai.
-  const CLIENT_NAMES: Record<string, string> = { "emotion-studio": "Emotion Studio" };
+  /**
+   * Chỉ hiện tên của app đã biết, không hiện chuỗi do thiết bị tự khai. `link` gọi app dậy sau khi
+   * duyệt. Link không mang token hay mã: app khác có thể đăng ký trùng và đọc được. App tự lấy
+   * token qua `/device/token`, nên link bị chặn thì vẫn đăng nhập được.
+   */
+  const CLIENTS: Record<string, { name: string; link: string }> = {
+    "emotion-studio": { name: "Emotion Studio", link: "emotionstudio://auth/done" },
+  };
 
   const MESSAGES: Record<string, string> = {
     INVALID_OTP: "That code is incorrect. Check the latest email we sent you.",
@@ -209,6 +220,7 @@ import { apiOrigin, firebaseConfig } from "../lib/hub.ts";
   const noticeText = root.querySelector<HTMLElement>("[data-notice]")!;
   const firebase = root.dataset["firebase"] ? createFirebase(JSON.parse(root.dataset["firebase"])) : undefined;
   const codeInput = root.querySelector<HTMLInputElement>("#code")!;
+  const openLink = root.querySelector<HTMLAnchorElement>("[data-open]")!;
   const steps = [...root.querySelectorAll<HTMLElement>("[data-step]")];
 
   let userCode = "";
@@ -222,7 +234,7 @@ import { apiOrigin, firebaseConfig } from "../lib/hub.ts";
   }
 
   function setText(selector: string, text: string) {
-    root.querySelector<HTMLElement>(selector)!.textContent = text;
+    for (const element of root.querySelectorAll<HTMLElement>(selector)) element.textContent = text;
   }
 
   async function call<T>(path: string, body?: unknown): Promise<T> {
@@ -250,9 +262,11 @@ import { apiOrigin, firebaseConfig } from "../lib/hub.ts";
       `/device?user_code=${encodeURIComponent(userCode)}`,
     );
     if (device.status !== "pending") throw new Error(MESSAGES["device_code_already_processed"]);
-    const client = CLIENT_NAMES[device.client_id ?? ""];
+    const client = CLIENTS[device.client_id ?? ""];
     if (!client) throw new Error("This app isn’t authorized to sign in.");
-    setText("[data-client]", client);
+    setText("[data-client]", client.name);
+    openLink.href = client.link;
+    openLink.textContent = `Open ${client.name}`;
     setText("[data-account]", session.user.email);
     setText("[data-code]", userCode);
     show("confirm");
@@ -334,6 +348,7 @@ import { apiOrigin, firebaseConfig } from "../lib/hub.ts";
       const action = submitter?.getAttribute("value") === "approve" ? "approve" : "deny";
       await call(`/device/${action}`, { userCode });
       show(action === "approve" ? "approved" : "denied");
+      if (action === "approve") location.assign(openLink.href);
     },
   };
 
@@ -353,5 +368,7 @@ import { apiOrigin, firebaseConfig } from "../lib/hub.ts";
     }
   });
 
+  // App mở trang kèm mã thì khỏi bấm Continue. Vẫn phải tự bấm Approve, vì ai cũng gửi được link này.
   codeInput.value = new URLSearchParams(location.search).get("user_code") ?? "";
+  if (codeInput.value) codeInput.form!.requestSubmit();
 </script>

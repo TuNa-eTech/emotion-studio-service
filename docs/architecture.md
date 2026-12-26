@@ -55,9 +55,11 @@ API tự kiểm tra JWT thay vì tin CMS, vì thông tin Access của nền tả
 App desktop đăng nhập theo device flow (RFC 8628):
 
 1. App gọi `POST /auth/device/code` với `client_id: "emotion-studio"`, hiện `user_code` và mở `verification_uri_complete`.
-2. Người dùng đăng nhập trên trang `/device`, bằng Firebase hoặc mã qua email, rồi bấm đồng ý.
+2. Người dùng đăng nhập trên trang `/device`, bằng Firebase hoặc mã qua email, rồi bấm đồng ý. Trang mở `emotionstudio://auth/done` để đưa app lên trước.
 3. App gọi `POST /auth/device/token` mỗi `interval` giây cho tới khi có `access_token`.
 4. App gọi `GET /v1/me/apps/emotion-studio/entitlement` kèm token để biết người dùng có license không.
+
+Link ở bước 2 không mang token hay mã, vì app khác có thể đăng ký trùng `emotionstudio://` và đọc được. Trình duyệt chặn link thì app vẫn nhận token ở bước 3. Tên và link của từng app nằm trong `CLIENTS` ở `device.astro`; thêm app mới thì thêm cả ở đó.
 
 Firebase chỉ chứng minh danh tính. Trang `/device` gửi ID token tới `POST /auth/sign-in/firebase`, API tự kiểm tra chữ ký rồi cấp phiên Better Auth như khi dùng mã email. App không cần biết người dùng đăng nhập bằng cách nào.
 
@@ -108,5 +110,5 @@ CMS chia file thành các phần 16 MB và gửi qua Worker vào R2 multipart, v
 - Trần chi tiêu AI mỗi ngày và nút tắt AI khẩn cấp. Cần có trước khi dùng key thật.
 - Tự xóa kết quả AI cũ trong R2 (tiền tố `ai-results/`).
 - Tác vụ AI cần tải âm thanh lên: chép lời và căn lời.
-- Phía app desktop: tự kiểm tra bản mới, tải catalog mẫu, đăng nhập. API cho ba việc này đã có.
+- Phía app desktop: tự kiểm tra bản mới, tải catalog mẫu, đọc quyền dùng. API cho ba việc này đã có.
 - Dọn các lần tải file lên bị bỏ dở.

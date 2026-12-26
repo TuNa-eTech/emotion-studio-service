@@ -69,6 +69,11 @@ describe("tài khoản người dùng app", () => {
     expect(await entitlement()).toEqual({ active: true, plan: "pro", expiresAt: null });
     await admin("PATCH", `/apps/${app}/licenses/${license.id}`, { expiresAt: "2020-01-01T00:00:00Z" });
     expect((await entitlement()).active).toBe(false);
+
+    // Đăng xuất trong app chỉ hủy phiên của app, trình duyệt vẫn đăng nhập.
+    expect((await postAuth("/sign-out", {}, headers)).status).toBe(200);
+    expect((await publicFetch("/v1/me", { headers })).status).toBe(401);
+    expect((await publicFetch("/v1/me", { headers: browser })).status).toBe(200);
   });
 
   it("từ chối app lạ và yêu cầu chưa đăng nhập", async () => {
