@@ -83,12 +83,13 @@ export function setupAuth(root: HTMLElement, onSignedIn: (email: string) => void
     throw new Error(MESSAGES[data?.code ?? data?.error] ?? "We couldn’t complete your request. Please try again.");
   }
 
-  async function proceed(): Promise<boolean> {
+  /** Khi kiểm tra phiên có sẵn, nơi gọi có thể chọn hành động khác với lúc vừa đăng nhập. */
+  async function proceed(onSession = onSignedIn): Promise<boolean> {
     const session = await call<Session | null>("/get-session");
     rememberSession(session);
     if (session) {
       reset();
-      await onSignedIn(session.user.email);
+      await onSession(session.user.email);
       return true;
     }
     // Chỉ tải SDK khi cần đăng nhập. Nếu không tải được, vẫn dùng được mã qua email.

@@ -37,10 +37,9 @@ import SignIn from "./SignIn.astro";
     heading.textContent = signedIn ? "Your account" : "Sign in";
   }
 
-  const auth = setupAuth(dialog.querySelector<HTMLElement>("#web-signin")!, (email) => {
+  const auth = setupAuth(dialog.querySelector<HTMLElement>("#web-signin")!, () => {
     updateLabel(true);
-    auth.setText("[data-email]", email);
-    auth.show("account");
+    dialog.close();
   });
 
   auth.onSubmit("account", async () => {
@@ -52,7 +51,11 @@ import SignIn from "./SignIn.astro";
   async function checkSession() {
     auth.show("loading");
     try {
-      if (!(await auth.proceed())) updateLabel(false);
+      const signedIn = await auth.proceed((email) => {
+        auth.setText("[data-email]", email);
+        auth.show("account");
+      });
+      updateLabel(signedIn);
     } catch {
       auth.show("retry");
     }
