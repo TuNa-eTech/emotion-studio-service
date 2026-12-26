@@ -1,3 +1,4 @@
+import { inAudience } from "./studio-audience.ts";
 import { AiKind, type AiAccess, type AiQuota, type CreditBalance } from "@app-hub/contracts";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
@@ -120,7 +121,8 @@ async function syncPeriods(db: Db, appId: string, userId: string, asOf?: Date) {
     return null;
   }
   const catalog = await published(db, appId, "catalog");
-  const ready = !!catalog?.settings.value.enabled;
+  const ready =
+    catalog?.settings.scope === "catalog" && catalog.settings.value.enabled && inAudience(catalog.settings.value, userId);
   const valid = lots.filter((lot) => lot.activated && lot.startsAt <= now && effectiveEnd(lot) > now.getTime());
   const open = valid.filter((lot) => !lot.frozen);
   const pro = open.filter((l) => l.source === "pro").sort((a, b) => effectiveEnd(a) - effectiveEnd(b));
@@ -217,14 +219,14 @@ export function checkPlan(w: Wallet) {
 
 export async function publicAccess(env: Env, db: Db, appId: string, userId: string) {
   const { access } = await readWallet(db, appId, userId);
-  if (access.enabled && !(await catalogFor(env, db, appId)).items.length) return { ...access, enabled: false };
+  if (access.enabled && !(await catalogFor(env, db, appId, userId)).items.length) return { ...access, enabled: false };
   return access;
 }
 
 export async function requireAiAccess(db: Db, appId: string, userId: string, env?: Env) {
   const w = await readWallet(db, appId, userId);
   checkPlan(w);
-  if (env && !(await catalogFor(env, db, appId)).items.length)
+  if (env && !(await catalogFor(env, db, appId, userId)).items.length)
     throw new AppError("service_paused", "Chưa có chức năng AI khả dụng");
   return w.access;
 }
@@ -235,7 +237,7 @@ export async function publicBalance(env: Env, db: Db, appId: string, userId: str
   if (!catalog && !access.topUpCredits && !access.periodCredits && !access.quotas.length && !access.expiredCredits) {
     return { balance: account.balance };
   }
-  const enabled = access.enabled && (await catalogFor(env, db, appId)).items.length > 0;
+  const enabled = access.enabled && (await catalogFor(env, db, appId, userId)).items.length > 0;
   return { ...access, enabled, balance: verified ? access.availableCredits : account.balance };
 }
 

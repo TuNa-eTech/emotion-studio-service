@@ -5,15 +5,35 @@ import {
   waitOnExecutionContext,
 } from "cloudflare:test";
 import { env, withEnv } from "cloudflare:workers";
-import type { AiAccess, AiJob, AiQuote, StudioVersion } from "@app-hub/contracts";
+import {
+  type AiAccess,
+  type AiJob,
+  type AiQuote,
+  type StudioVersion,
+  StudioAudience,
+  StudioState,
+} from "@app-hub/contracts";
 import { eq } from "drizzle-orm";
 import { afterEach, expect, it, vi } from "vitest";
 import worker from "../src/index.ts";
 import { creditEntries, creditLots, mediaSteps, providerCalls, studioAudit } from "../src/db/schema/index.ts";
 import { createAdminApp } from "../src/routes/admin/index.ts";
+import { mediaRuntime } from "../src/services/media-runtime.ts";
 import { readWallet } from "../src/services/studio-access.ts";
-import { buy, db, envelope, newBuyer, openWorkerShop, replay, sign } from "./billing-helpers.ts";
-import { proOrder, type Recorded, subscription } from "./fixtures/polar-events.ts";
+import {
+  api,
+  mockPolar,
+  offersOf,
+  checkoutOf,
+  buy,
+  db,
+  envelope,
+  newBuyer,
+  openWorkerShop,
+  replay,
+  sign,
+} from "./billing-helpers.ts";
+import { proOrder, type Recorded, subscription, topUpOrder } from "./fixtures/polar-events.ts";
 import { admin, createTestApp } from "./helpers.ts";
 import samples from "./fixtures/media-samples.json";
 
@@ -395,4 +415,192 @@ it("hai quản trị viên cùng lưu giới hạn chỉ ghi một bản, phân 
   await manage("/ai/safety", "PUT", safety, 409);
   await manage("/ai/safety", "PUT", { ...safety, revision: 1, paused: true });
   expect(await (await manage("/ai/safety", "GET")).json()).toMatchObject({ revision: 2, paused: true });
+});
+
+async function pilot() {
+  const context = await setup();
+  const { manage, client, shop } = context;
+  await manage("/ai/safety", "PUT", safety);
+  const path = "/ai/settings/catalog";
+  const current = async () => StudioState.parse(await (await manage(path, "GET")).json());
+  const before = await current();
+  const save = async (userIds: string[], status = 200, permissions?: string) => {
+    const { revision, settings } = await current();
+    const value = { ...settings.value, audience: { mode: "selected", userIds } };
+    return manage(path, "PUT", { revision, settings: { scope: "catalog", value }, reason }, status, permissions);
+  };
+  const publish = async (version?: string, status = 200, permissions?: string) => {
+    const { revision, draft } = await current();
+    await manage(path + "/publish", "POST", { revision, version: version ?? draft?.id, reason }, status, permissions);
+  };
+  const select = async (...ids: string[]) => {
+    await save(ids);
+    await publish();
+  };
+  const enqueueJob = async () => {
+    const intent = { requestKey: crypto.randomUUID(), request };
+    const { quoteId } = await client<AiQuote>("/quotes", intent);
+    const payload = { ...intent, quoteId };
+    const { id } = await client<AiJob>("/jobs", payload, 202);
+    return { id, payload };
+  };
+  return { ...context, save, publish, select, enqueueJob, original: before.published!.id, owner: shop.user.id };
+}
+
+it("giới hạn theo ứng dụng, phân quyền, giữ khóa Free và không lộ danh sách", async () => {
+  const { trial, shop, manage, grants, save, publish, original, owner, client, access } = await pilot();
+  const lookup = "/ai/audience/lookup";
+  const body = { email: shop.user.email };
+  await manage(lookup, "POST", body, 403, grants("edit"));
+  expect(await (await manage(lookup, "POST", body)).json()).toEqual({ userId: owner });
+  for (const value of [
+    null,
+    {},
+    { mode: "selected" },
+    { mode: "all", userIds: [] },
+    { mode: "selected", userIds: ["*"] },
+  ])
+    expect(StudioAudience.safeParse(value).success).toBe(false);
+  await save([owner, owner], 400);
+  await save([], 403, grants("view"));
+  await save(["unknown-id"]);
+  await publish(undefined, 422);
+  await save([trial.user.id]);
+  await publish(undefined, 403, grants("edit"));
+  expect((await access()).enabled).toBe(true);
+  await publish();
+  expect(await access(trial.token)).toMatchObject({ plan: "free", enabled: false });
+  await client("/quotes", { request }, 403, trial.token);
+  expect(await access()).toMatchObject({ plan: "pro", enabled: false, availableCredits: 2_800_000 });
+  expect(await client("/catalog")).toEqual({ items: [] });
+  const catalog = await client("/catalog", undefined, 200, trial.token);
+  expect(JSON.stringify(catalog)).not.toContain(trial.user.id);
+  expect(JSON.stringify(catalog)).not.toContain("audience");
+  await client("/quotes", { request, preflight: true }, 503);
+  const other = await openWorkerShop();
+  expect((await offersOf({ ...other, token: shop.token })).enabled).toBe(true);
+  await publish(original);
+  expect((await access()).enabled).toBe(true);
+});
+
+it("loại khỏi nhóm khóa phiên mua và tải mới, giữ tra cứu, phát lại và trả giữ đúng một lần", async () => {
+  const { select, owner, shop, client, access, fetchRoute, queue, enqueueJob } = await pilot();
+  await select(owner);
+  expect((await access()).enabled).toBe(true);
+  const { id, payload } = await enqueueJob();
+  const next = { requestKey: crypto.randomUUID(), request };
+  const { quoteId } = await client<AiQuote>("/quotes", next);
+  const file = { fileName: "test.png", mimeType: "image/png", sizeBytes: 1 };
+  const upload = await client<{ id: string }>("/uploads", file);
+  const polar = mockPolar();
+  const order = { requestKey: crypto.randomUUID(), kind: "topup", units: 5 };
+  const checkout = await api<{ id: string }>(shop, "POST", "/checkouts", order);
+  expect(polar.calls).toHaveLength(1);
+  await select();
+  expect((await offersOf(shop)).enabled).toBe(false);
+  for (const kind of ["pro", "topup"])
+    await api(shop, "POST", "/checkouts", { kind, requestKey: crypto.randomUUID() }, 503);
+  expect(await api(shop, "POST", "/checkouts", order)).toEqual(checkout);
+  expect(await checkoutOf(shop, checkout.id)).toMatchObject({ id: checkout.id });
+  expect(polar.calls).toHaveLength(1);
+  polar.restore();
+  await client("/uploads", file, 503);
+  await client("/uploads/" + upload.id + "/complete", {}, 503);
+  const part = await fetchRoute(
+    "/v1/me/apps/" + shop.slug + "/ai/uploads/" + upload.id + "/parts/1",
+    "PUT",
+    { Authorization: "Bearer " + shop.token, "Content-Type": "application/octet-stream" },
+    "x",
+  );
+  expect(part.status).toBe(503);
+  await client("/jobs", { ...next, quoteId }, 503);
+  expect(await client("/jobs", payload, 202)).toMatchObject({ id });
+  const http = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Cấm gửi"));
+  await queue(id);
+  await queue(id);
+  expect(http).not.toHaveBeenCalled();
+  expect(await client("/jobs?requestKey=" + payload.requestKey)).toMatchObject({
+    id,
+    chargedCredits: 0,
+    refundedCredits: 20_000,
+  });
+  expect(await access()).toMatchObject({ enabled: false, availableCredits: 2_800_000, heldCredits: 0 });
+});
+
+it("công bố sau kiểm tra model nhưng trước khi ghi submittedAt vẫn chặn POST", async () => {
+  const { select, owner, enqueueJob, queue, access } = await pilot();
+  await select(owner);
+  const { id } = await enqueueJob();
+  const check = mediaRuntime.canSubmit;
+  const spy = vi.spyOn(mediaRuntime, "canSubmit").mockImplementationOnce(async (...args) => {
+    const ok = await check(...args);
+    await select();
+    return ok;
+  });
+  const http = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Cấm gửi"));
+  await queue(id);
+  expect(spy).toHaveResolvedWith(true);
+  expect(http).not.toHaveBeenCalled();
+  expect(await access()).toMatchObject({ enabled: false, heldCredits: 0, availableCredits: 2_800_000 });
+  expect(await db.select().from(providerCalls).where(eq(providerCalls.jobId, id))).toMatchObject([
+    { submittedAt: null, source: "unsubmitted" },
+  ]);
+});
+
+it("rút quyền sau POST vẫn hoàn tất, tải lại và thu một lần", async () => {
+  const { select, owner, enqueueJob, queue, access, client, fetchRoute, shop } = await pilot();
+  await select(owner);
+  const { id, payload } = await enqueueJob();
+  const http = vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+    await select();
+    return Response.json({ data: [{ b64_json: samples.portrait }] });
+  });
+  await queue(id);
+  await queue(id);
+  expect(http).toHaveBeenCalledTimes(1);
+  expect(await access()).toMatchObject({ enabled: false, heldCredits: 0, availableCredits: 2_780_000 });
+  const done = await client<AiJob>("/jobs", payload, 202);
+  expect(done).toMatchObject({ id, status: "succeeded", chargedCredits: 20_000 });
+  const res = await fetchRoute(done.outputs![0]!.resultUrl, "GET", { Authorization: "Bearer " + shop.token });
+  expect(res.status).toBe(200);
+  expect(new Uint8Array(await res.arrayBuffer()).toBase64()).toBe(samples.portrait);
+});
+
+it("chọn lại tài khoản Trial không làm mới hạn mức và không mở bán khi danh mục tắt", async () => {
+  const { select, trial, access, configure, manage, client, shop, owner, publish } = await pilot();
+  await manage("/licenses", "POST", { email: trial.user.email, plan: "trial", expiresAt: null }, 201);
+  await configure("trial", { enabled: true, credits: 400_000, limits: { image: 1, video: 0, audio: 0 } });
+  await select(trial.user.id);
+  const before = await access(trial.token);
+  expect(before).toMatchObject({ plan: "trial", enabled: true, availableCredits: 400_000 });
+  await select(owner);
+  expect(await access(trial.token)).toEqual({ ...before, enabled: false });
+  await client("/quotes", { request }, 503, trial.token);
+  await select(trial.user.id);
+  expect(await access(trial.token)).toEqual(before);
+  const path = "/ai/settings/catalog";
+  const { revision, settings } = StudioState.parse(await (await manage(path, "GET")).json());
+  const value = { ...settings.value, enabled: false, audience: { mode: "selected", userIds: [owner] } };
+  await manage(path, "PUT", { revision, settings: { scope: "catalog", value }, reason });
+  await publish();
+  expect((await access()).enabled).toBe(false);
+  expect((await offersOf(shop)).enabled).toBe(false);
+  await client("/quotes", { request }, 503);
+});
+
+it("đơn nạp đã mở vẫn nhận webhook ký sau khi rút quyền và chủ tài khoản vẫn mở được portal", async () => {
+  const { select, owner, shop, webhook, access } = await pilot();
+  await select(owner);
+  const purchase = await buy(shop, "topup", 5);
+  const paid = replay(shop, purchase)(topUpOrder[1]);
+  await select();
+  await webhook(paid);
+  await webhook(paid);
+  expect(await checkoutOf(shop, purchase.id)).toMatchObject({ status: "paid", credits: 1_000_000 });
+  expect(await access()).toMatchObject({ enabled: false, availableCredits: 3_800_000 });
+  const url = "https://sandbox.polar.sh/portal/x";
+  const polar = mockPolar({ "POST /v1/customer-sessions": () => ({ customer_portal_url: url }) });
+  expect(await api(shop, "POST", "/portal")).toEqual({ url });
+  expect(polar.calls).toHaveLength(1);
+  polar.restore();
 });

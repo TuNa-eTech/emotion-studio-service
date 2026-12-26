@@ -1,3 +1,4 @@
+import { AudienceEditor } from "./audience";
 import {
   Connection,
   PricePreview,
@@ -388,6 +389,7 @@ export function Catalog({ v, set, edit }: { edit: boolean; v: StudioCatalog; set
     <>
       <fieldset className="space-y-4" disabled={!edit}>
         <Check title="Cho phép sử dụng dịch vụ AI" value={v.enabled} set={(enabled) => patch({ enabled })} />
+        <AudienceEditor value={v} edit={edit} set={(audience) => patch({ audience })} />
         <div className={grid}>
           <Num
             title="Credit trên 1 USD"
