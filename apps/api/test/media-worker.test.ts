@@ -7,6 +7,7 @@ import {
   aiJobs,
   creditAccounts,
   creditEntries,
+  mediaAssets,
   mediaOutputs,
   mediaSteps,
   providerCalls,
@@ -14,7 +15,7 @@ import {
 import worker from "../src/index.ts";
 import { sweepJobs } from "../src/services/ai-jobs.ts";
 import { listMediaOutputs, serveMediaResult } from "../src/services/media.ts";
-import { HOUR, sweepMediaFiles } from "../src/services/media-assets.ts";
+import { HOUR, privateKey, startAsset, sweepMediaFiles } from "../src/services/media-assets.ts";
 import { effectiveCost, verifyCallCost } from "../src/services/media-budget.ts";
 import { mediaRuntime } from "../src/services/media-runtime.ts";
 import { processMediaJob, sweepMediaJobs } from "../src/services/media-worker.ts";
@@ -120,6 +121,11 @@ describe("giao ảnh giả lập và phục hồi", () => {
     await expect(serveMediaResult(env, db, { ...ref, appId: crypto.randomUUID() })).rejects.toThrow();
     await expect(serveMediaResult(env, db, { ...ref, userId: crypto.randomUUID() })).rejects.toThrow();
     await expect(serveMediaResult(env, db, { ...ref, index: 1 })).rejects.toThrow();
+    // Mốc tải do ví chốt. Mốc quét R2 có thể trễ hơn nếu xóa bị lỗi.
+    await db
+      .update(aiJobs)
+      .set({ finishedAt: new Date(0) })
+      .where(eq(aiJobs.id, id));
     await db
       .update(mediaOutputs)
       .set({ expiresAt: new Date(0) })
@@ -176,6 +182,168 @@ describe("giao ảnh giả lập và phục hồi", () => {
     await processMediaJob(env, db, id, deps);
     expect(submit).toHaveBeenCalledTimes(1);
     expect((await job(id))?.status).toBe("succeeded");
+  });
+
+  it.each(["mất", "hỏng"])("tệp thứ hai bị %s sau khi xác minh thì không được thu hoặc gửi lại", async (fault) => {
+    const { admit, deps, submit, settle, accountId } = await setup();
+    const id = await admit({ ...fixture.request, input: { ...fixture.request.input, count: 2 } });
+    submit.mockResolvedValueOnce({ status: "complete", files: [picture(), picture()] });
+    settle.mockRejectedValueOnce(new Error("Ví tạm dừng"));
+    await processMediaJob(env, db, id, deps);
+    expect(await step(id)).toMatchObject({ phase: "settling", outcome: "success" });
+    const key = "ai-private/outputs/" + id + "/1";
+    await db
+      .update(mediaOutputs)
+      .set({ expiresAt: new Date(0) })
+      .where(eq(mediaOutputs.jobId, id));
+    await db
+      .update(mediaSteps)
+      .set({ nextAt: new Date(0), deadline: new Date(0) })
+      .where(eq(mediaSteps.jobId, id));
+    if (fault === "mất") await env.FILES.delete(key);
+    else await env.FILES.put(key, "không phải ảnh", { httpMetadata: { contentType: "image/png" } });
+    await processMediaJob(env, db, id, deps);
+    await processMediaJob(env, db, id, deps);
+    expect(await job(id)).toMatchObject({ status: "needs_review", chargedCredits: null });
+    expect(submit).toHaveBeenCalledTimes(1);
+    expect(settle).toHaveBeenCalledTimes(1);
+    const entries = await db.select().from(creditEntries).where(eq(creditEntries.accountId, accountId));
+    expect(entries.filter((e) => e.kind === "settle")).toHaveLength(0);
+    await sweepMediaFiles(env, db);
+    expect(await env.FILES.head("ai-private/outputs/" + id + "/0")).not.toBeNull();
+  });
+});
+
+describe("dọn tệp độc lập theo lô", () => {
+  it("hủy phần đầu lỗi không cản dọn phiên kế tiếp hoặc kết quả, không lặp ngay", async () => {
+    const { admit, deps, owner } = await setup();
+    const id = await admit();
+    await processMediaJob(env, db, id, deps);
+    const key = (await job(id))!.resultKey!;
+    const start = () =>
+      startAsset(env, db, { ...owner, fileName: "test.png", sizeBytes: 68, mimeType: "image/png" }, async () => {});
+    const a = await start(),
+      b = await start();
+    await db
+      .update(mediaAssets)
+      .set({ expiresAt: new Date(0) })
+      .where(eq(mediaAssets.id, a.id));
+    const resume = env.FILES.resumeMultipartUpload.bind(env.FILES);
+    const abort = vi.fn(async () => {
+      throw new Error("Không thể hủy tạm thời");
+    });
+    const stub = vi.spyOn(env.FILES, "resumeMultipartUpload").mockImplementation((key, uploadId) => {
+      if (key === privateKey(a.id)) return { key, uploadId, abort, uploadPart: vi.fn(), complete: vi.fn() };
+      return resume(key, uploadId);
+    });
+    const now = Date.now() + 8 * 24 * HOUR;
+    const row = (id: string) => db.select().from(mediaAssets).where(eq(mediaAssets.id, id)).get();
+    await sweepMediaFiles(env, db, new Date(now));
+    expect(await row(a.id)).toMatchObject({ state: "deleting" });
+    expect(await row(b.id)).toBeUndefined();
+    expect(await env.FILES.head(key)).toBeNull();
+    await sweepMediaFiles(env, db, new Date(now + 1));
+    expect(abort).toHaveBeenCalledTimes(1);
+    await sweepMediaFiles(env, db, new Date(now + HOUR));
+    expect(abort).toHaveBeenCalledTimes(2);
+    stub.mockRestore();
+    await sweepMediaFiles(env, db, new Date(now + 2 * HOUR));
+    expect(await row(a.id)).toBeUndefined();
+  });
+
+  it("lỗi xóa sau khi hủy 16 phiên không chặn người tiếp theo hoặc hủy lại cùng phiên", async () => {
+    const a = await setup(),
+      b = await setup();
+    const start = (owner: typeof a.owner) =>
+      startAsset(env, db, { ...owner, fileName: "test.png", sizeBytes: 68, mimeType: "image/png" }, async () => {});
+    const keys = new Set<string>();
+    for (let i = 0; i < 16; i++) keys.add(privateKey((await start(a.owner)).id));
+    const last = await start(b.owner);
+    await db
+      .update(mediaAssets)
+      .set({ expiresAt: new Date(0) })
+      .where(eq(mediaAssets.appId, a.owner.appId));
+    await db
+      .update(mediaAssets)
+      .set({ expiresAt: new Date(1) })
+      .where(eq(mediaAssets.id, last.id));
+    const remove = env.FILES.delete.bind(env.FILES);
+    const resume = vi.spyOn(env.FILES, "resumeMultipartUpload");
+    const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const stub = vi.spyOn(env.FILES, "delete").mockImplementation(async (key) => {
+      if (typeof key === "string" && keys.has(key)) throw new Error("Thử lỗi xóa");
+      return remove(key);
+    });
+    const now = Date.now();
+    const pending = () => db.select().from(mediaAssets).where(eq(mediaAssets.appId, a.owner.appId));
+    const other = () => db.select().from(mediaAssets).where(eq(mediaAssets.id, last.id)).get();
+    await sweepMediaFiles(env, db, new Date(now));
+    expect(warning).toHaveBeenCalledWith({ message: "Chưa dọn được một số tệp AI", inputs: 16, outputs: 0 });
+    expect((await pending()).filter((row) => row.state === "deleting" && !row.uploadId)).toHaveLength(16);
+    expect(await other()).toBeTruthy();
+    await sweepMediaFiles(env, db, new Date(now + 1));
+    expect(await other()).toBeUndefined();
+    stub.mockRestore();
+    await sweepMediaFiles(env, db, new Date(now + HOUR));
+    expect(await pending()).toHaveLength(0);
+    expect(resume.mock.calls.filter(([key]) => keys.has(key))).toHaveLength(16);
+  });
+
+  it("32 lỗi xóa liên tiếp không cho tải lại hoặc chặn kết quả thứ 33", async () => {
+    const { admit, deps, owner, accountId } = await setup();
+    const id = await admit();
+    await processMediaJob(env, db, id, deps);
+    const key = (await job(id))!.resultKey!;
+    const keys = [key];
+    await db
+      .update(aiJobs)
+      .set({ finishedAt: new Date(0) })
+      .where(eq(aiJobs.id, id));
+    await db
+      .update(mediaOutputs)
+      .set({ expiresAt: new Date(1) })
+      .where(eq(mediaOutputs.jobId, id));
+    for (let i = 1; i <= 32; i++) {
+      const jobId = crypto.randomUUID();
+      const output = "ai-private/outputs/" + jobId + "/0";
+      keys.push(output);
+      await db.batch([
+        db
+          .insert(aiJobs)
+          .values({
+            id: jobId,
+            accountId,
+            requestKey: crypto.randomUUID(),
+            request: { capability: "image.generate.v1", input: { prompt: "Thử" } },
+            provider: "simulated",
+            creditsPer1000: 0,
+            heldCredits: 0,
+            chargedCredits: 0,
+            status: "failed",
+            finishedAt: new Date(0),
+          }),
+        db.insert(mediaOutputs).values({ jobId, position: 0, key: output, expiresAt: new Date(i + 1) }),
+      ]);
+    }
+    const last = keys[32]!;
+    await env.FILES.put(last, "x");
+    const remove = env.FILES.delete.bind(env.FILES);
+    const stub = vi.spyOn(env.FILES, "delete").mockImplementation(async (k) => {
+      if (typeof k === "string" && keys.includes(k) && k !== last) throw new Error("R2 tạm dừng");
+      return remove(k);
+    });
+    const now = Date.now();
+    await sweepMediaFiles(env, db, new Date(now));
+    expect(stub).toHaveBeenCalledTimes(32);
+    expect(await env.FILES.head(key)).not.toBeNull();
+    await expect(serveMediaResult(env, db, { ...owner, jobId: id, index: 0 })).rejects.toThrow();
+    await sweepMediaFiles(env, db, new Date(now + 1));
+    expect(stub).toHaveBeenCalledTimes(33);
+    expect(await env.FILES.head(last)).toBeNull();
+    stub.mockRestore();
+    await sweepMediaFiles(env, db, new Date(now + HOUR));
+    expect(await env.FILES.head(key)).toBeNull();
+    expect(await db.select().from(mediaOutputs).where(eq(mediaOutputs.jobId, id))).toHaveLength(0);
   });
 });
 
@@ -257,7 +425,7 @@ describe("đảm bảo không gửi lệnh tính phí lần hai", () => {
     const s = await setup();
     const { admit, submit, poll, fetch, loadCredential, safety, deps, provider } = s;
     const id = await admit(video, { model: "old", credentialVersion: "v1" });
-    const queued = await admit();
+    const queued = await admit(undefined, { credentialVersion: "v1" });
     submit.mockResolvedValueOnce(wait);
     await processMediaJob(env, db, id, deps);
     expect((await call(id))?.externalId).toBe(wait.externalId);

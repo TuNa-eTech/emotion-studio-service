@@ -1,5 +1,5 @@
 import { AI_PART_BYTES, ErrorCode, type AiAsset, type StartAiUpload } from "@app-hub/contracts";
-import { and, asc, eq, gt, inArray, lte, ne, notExists, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, lte, ne, notExists, or, sql } from "drizzle-orm";
 import { inspectObject, InvalidMedia } from "../ai/media-metadata.ts";
 import type { Db } from "../db/client.ts";
 import { aiJobs, mediaAssets, mediaJobAssets, mediaOutputs, mediaParts } from "../db/schema/index.ts";
@@ -7,6 +7,7 @@ import { AppError, isCheckViolation, notFound } from "../lib/errors.ts";
 import type { MediaRuntime, Owner } from "./media-runtime.ts";
 
 export const HOUR = 3_600_000;
+export const DELIVERY_WINDOW = 7 * 24 * HOUR;
 const MAX_BYTES_PER_USER = 128 * 1024 * 1024;
 export const privateKey = (id: string) => `ai-private/inputs/${id}`;
 type UploadRef = Owner & { id: string };
@@ -186,9 +187,15 @@ const unused = (db: Db) =>
   );
 
 async function removeAsset(env: Env, db: Db, row: AssetRow) {
+  if (row.key !== privateKey(row.id)) throw invalidAsset();
   if (row.uploadId && !(await env.FILES.head(row.key))) {
     const multipart = env.FILES.resumeMultipartUpload(row.key, row.uploadId);
     await multipart.abort();
+    // Lỗi xóa sau khi đã hủy không được buộc lần sau hủy lại một phiên đã mất.
+    await db
+      .update(mediaAssets)
+      .set({ uploadId: null })
+      .where(and(eq(mediaAssets.id, row.id), eq(mediaAssets.state, "deleting")));
   }
   await env.FILES.delete(row.key);
   await db.delete(mediaAssets).where(and(eq(mediaAssets.id, row.id), eq(mediaAssets.state, "deleting")));
@@ -206,24 +213,78 @@ export async function cancelAsset(env: Env, db: Db, input: UploadRef) {
   await removeAsset(env, db, discarded);
 }
 
-export async function sweepMediaFiles(env: Env, db: Db, now = new Date()) {
+// Mỗi lượt chỉ thử một lần cho từng dòng. Ghi mốc thử tiếp trước khi gọi
+// R2 để cả lúc Worker bị ngắt, dòng lỗi vẫn nhường chỗ cho dòng khác.
+async function sweepInputs(env: Env, db: Db, now: Date, retryAt: Date) {
   const expired = and(lte(mediaAssets.expiresAt, now), unused(db));
   const ids = db
     .select({ id: mediaAssets.id })
     .from(mediaAssets)
     .where(expired)
-    .orderBy(mediaAssets.expiresAt)
+    .orderBy(mediaAssets.expiresAt, mediaAssets.id)
     .limit(16);
-  const stale = await db.update(mediaAssets).set({ state: "deleting" }).where(inArray(mediaAssets.id, ids)).returning();
-  for (const row of stale) await removeAsset(env, db, row);
-  const outputs = await db
+  const stale = await db
+    .update(mediaAssets)
+    .set({ state: "deleting", expiresAt: retryAt })
+    .where(inArray(mediaAssets.id, ids))
+    .returning();
+  let failed = 0;
+  for (const row of stale) {
+    try {
+      await removeAsset(env, db, row);
+    } catch {
+      failed++;
+    }
+  }
+  return failed;
+}
+
+async function sweepOutputs(env: Env, db: Db, now: Date, retryAt: Date) {
+  // Hạn tải phụ thuộc lúc ví chốt thành công, kể cả khi Worker chưa kịp
+  // đóng bước quyết toán. expiresAt chỉ sắp lịch dọn và thử lại.
+  const keys = db
     .select({ key: mediaOutputs.key })
     .from(mediaOutputs)
     .innerJoin(aiJobs, eq(aiJobs.id, mediaOutputs.jobId))
-    .where(and(lte(mediaOutputs.expiresAt, now), inArray(aiJobs.status, ["failed", "succeeded"])))
+    .where(
+      and(
+        lte(mediaOutputs.expiresAt, now),
+        or(
+          eq(aiJobs.status, "failed"),
+          and(eq(aiJobs.status, "succeeded"), lte(aiJobs.finishedAt, new Date(now.getTime() - DELIVERY_WINDOW))),
+        ),
+      ),
+    )
+    .orderBy(mediaOutputs.expiresAt, mediaOutputs.key)
     .limit(32);
-  if (!outputs.length) return;
-  const keys = outputs.map((o) => o.key);
-  await env.FILES.delete(keys);
-  await db.delete(mediaOutputs).where(inArray(mediaOutputs.key, keys));
+  const rows = await db
+    .update(mediaOutputs)
+    .set({ expiresAt: retryAt })
+    .where(inArray(mediaOutputs.key, keys))
+    .returning({ jobId: mediaOutputs.jobId, position: mediaOutputs.position, key: mediaOutputs.key });
+  let failed = 0;
+  for (const { jobId, position, key } of rows) {
+    try {
+      if (key !== `ai-private/outputs/${jobId}/${position}`) throw invalidAsset();
+      await env.FILES.delete(key);
+      await db.delete(mediaOutputs).where(and(eq(mediaOutputs.key, key), eq(mediaOutputs.expiresAt, retryAt)));
+    } catch {
+      failed++;
+    }
+  }
+  return failed;
+}
+
+export async function sweepMediaFiles(env: Env, db: Db, now = new Date()) {
+  const retryAt = new Date(now.getTime() + HOUR);
+  const [inputs, outputs] = await Promise.allSettled([
+    sweepInputs(env, db, now, retryAt),
+    sweepOutputs(env, db, now, retryAt),
+  ]);
+  if (inputs.status === "rejected" || outputs.status === "rejected") {
+    throw new Error("Không lấy được lô tư liệu AI cần dọn");
+  }
+  if (inputs.value || outputs.value) {
+    console.warn({ message: "Chưa dọn được một số tệp AI", inputs: inputs.value, outputs: outputs.value });
+  }
 }

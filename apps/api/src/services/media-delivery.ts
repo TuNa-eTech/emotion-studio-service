@@ -5,7 +5,7 @@ import { imageDimensions, parseMedia, videoDimensions, type MediaSelection } fro
 import type { Delivery } from "../ai/media-provider.ts";
 import type { Db } from "../db/client.ts";
 import { mediaJobAssets, mediaOutputs } from "../db/schema/index.ts";
-import { HOUR } from "./media-assets.ts";
+import { DELIVERY_WINDOW } from "./media-assets.ts";
 
 // Luồng HTTP không nhất thiết có Content-Length. Giữ tối đa một phần 5 MiB,
 // dừng và hủy multipart ngay khi số byte thật vượt trần.
@@ -96,7 +96,8 @@ export async function storeDelivery(env: Env, db: Db, target: Target, load?: () 
   let files: Delivery[] | undefined;
   const verified = [];
   for (const row of rows) {
-    if (row.key !== `ai-private/outputs/${jobId}/${row.position}`) throw new InvalidMedia();
+    if (row.position !== verified.length || row.key !== `ai-private/outputs/${jobId}/${row.position}`)
+      throw new InvalidMedia();
     let object = await env.FILES.head(row.key);
     if (!object) {
       if (!load) throw new InvalidMedia();
@@ -115,11 +116,11 @@ export async function storeDelivery(env: Env, db: Db, target: Target, load?: () 
     const extensionMode = verify(target, metadata, source?.ms ?? null);
     verified.push({ row, metadata, sizeBytes, mimeType, extensionMode });
   }
-  const expiresAt = new Date(Date.now() + 7 * 24 * HOUR);
+  const expiresAt = new Date(Date.now() + DELIVERY_WINDOW);
   const updates = verified.map(({ row, ...values }) =>
     db
       .update(mediaOutputs)
-      .set({ ...values, sourceDurationMs: source?.ms ?? null, expiresAt: row.metadata ? row.expiresAt : expiresAt })
+      .set({ ...values, sourceDurationMs: source?.ms ?? null, expiresAt })
       .where(
         and(
           eq(mediaOutputs.key, row.key),

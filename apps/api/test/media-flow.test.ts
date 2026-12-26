@@ -38,6 +38,15 @@ const cases = [
   ["video.generate.v1", [], "vilao"],
   ["video.generate.v1", [], "ambiguous"],
   ["video.generate.v1", [], "recover"],
+  ["image.generate.v1", [], "disableCatalog"],
+  ["image.generate.v1", [], "disableModel"],
+  ["image.generate.v1", [], "disableAccount"],
+  ["image.generate.v1", [], "reenableAccount"],
+  ["image.generate.v1", [], "restartSafety"],
+  ["image.generate.v1", [], "disableBeforeCheck"],
+  ["image.generate.v1", [], "rotateBeforeCheck"],
+  ["image.generate.v1", [], "rotateCredential"],
+  ["image.generate.v1", [], "changePriceBeforeCheck"],
   ["video.generate.v1", [], "refund"],
   ["video.generate.v1", [], "partial"],
   ["video.generate.v1", [], "freeFailure"],
@@ -175,13 +184,90 @@ it.each(cases)(
     const { quoteId } = await quote.json<{ quoteId: string }>();
     const job = await request("POST", "/jobs", { ...intent, quoteId }, 202);
     const { id } = await job.json<{ id: string }>();
+    const republish = async (value: typeof settings.value) => {
+      const state = await manage("PUT", "/settings/catalog", { revision: 2, settings: { ...settings, value }, reason });
+      const next = await state.json<{ revision: number; draft: { id: string } }>();
+      await manage("POST", "/settings/catalog/publish", { revision: next.revision, version: next.draft.id, reason });
+    };
+    if (resultType === "changePriceBeforeCheck") {
+      await republish({ ...settings.value, models: [{ ...entry, price: { ...entry.price, manualCredits: 50000 } }] });
+    }
+    if (
+      resultType === "disableCatalog" ||
+      resultType === "disableModel" ||
+      resultType === "disableAccount" ||
+      resultType === "reenableAccount" ||
+      resultType === "restartSafety" ||
+      resultType === "disableBeforeCheck" ||
+      resultType === "rotateBeforeCheck" ||
+      resultType === "rotateCredential"
+    ) {
+      const disableSelected = () =>
+        republish({
+          ...settings.value,
+          models: [
+            { ...entry, enabled: false },
+            { ...entry, quality: "Low" },
+          ],
+        });
+      if (resultType === "disableBeforeCheck") await disableSelected();
+      if (resultType === "rotateBeforeCheck") {
+        await manage("PATCH", "/connections/" + providerAccountId, { revision: 1, secret: crypto.randomUUID(), reason });
+      }
+      // Ngoại trừ trường hợp trên, đổi cấu hình sau khi core đã đồng ý nhưng trước batch submitting.
+      let switched = false;
+      const runtime: typeof mediaRuntime = {
+        ...mediaRuntime,
+        async canSubmit(...args) {
+          const enabled = await mediaRuntime.canSubmit(...args);
+          if (resultType === "rotateBeforeCheck" || resultType === "disableBeforeCheck") return enabled;
+          if (!enabled) return false;
+          if (resultType === "disableCatalog") await republish({ ...settings.value, enabled: false });
+          else if (resultType === "disableModel") await disableSelected();
+          else if (resultType === "restartSafety") {
+            await manage("PUT", "/safety", { ...safety, revision: 1, paused: true });
+            await manage("PUT", "/safety", { ...safety, revision: 2, paused: false });
+          } else {
+            const update = resultType === "rotateCredential" ? { secret: crypto.randomUUID() } : { enabled: false };
+            await manage("PATCH", "/connections/" + providerAccountId, { revision: 1, reason, ...update });
+            if (resultType === "reenableAccount") {
+              await manage("PATCH", "/connections/" + providerAccountId, { revision: 2, reason, enabled: true });
+            }
+          }
+          switched = true;
+          return enabled;
+        },
+      };
+      const transport = vi.fn<typeof fetch>(async () => Response.json({ data: [{ b64_json: samples.portrait }] }));
+      const process = () =>
+        processMediaJob(local, db, id, { runtime, provider: (_, context) => httpProvider(context, transport) });
+      await process();
+      await process();
+      expect(switched).toBe(resultType !== "disableBeforeCheck" && resultType !== "rotateBeforeCheck");
+      expect(transport.mock.calls.length).toBe(0);
+      expect(await (await request("GET", "/jobs/" + id)).json()).toMatchObject({ status: "failed", chargedCredits: 0 });
+      expect(await db.select().from(providerCalls).where(eq(providerCalls.jobId, id)).get()).toMatchObject({
+        submittedAt: null,
+        source: "unsubmitted",
+        actualMicros: 0,
+        externalId: null,
+      });
+      expect((await (await manage("POST", "/wallets/audit", {})).json<{ exceptions: unknown[] }>()).exceptions).toEqual(
+        [],
+      );
+      return;
+    }
     const complete = {
       id: "fixture",
       status: "SUCCEEDED",
       cost: { credits: 0.88 },
       output: ["https://dnznrvs05pmza.cloudfront.net/clip.mp4"],
     };
-    const success = resultType === "recover" || resultType === "ok" || resultType === "vilao";
+    const success =
+      resultType === "recover" ||
+      resultType === "ok" ||
+      resultType === "vilao" ||
+      resultType === "changePriceBeforeCheck";
     const responses =
       resultType === "ambiguous"
         ? [new Response(null, { status: 503, headers: { "x-request-id": "pending-proof" } })]
@@ -234,6 +320,7 @@ it.each(cases)(
       await manage("PATCH", "/connections/" + providerAccountId, { revision: 1, secret: crypto.randomUUID(), reason });
       await manage("PUT", "/safety", { ...safety, revision: 1, paused: true });
       if (resultType === "recover") {
+        await republish({ ...settings.value, enabled: false });
         const path = "/jobs/" + id + "/recheck";
         await db
           .update(mediaSteps)

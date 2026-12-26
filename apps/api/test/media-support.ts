@@ -1,11 +1,19 @@
 import { env } from "cloudflare:workers";
-import type { AiRequest } from "@app-hub/contracts";
+import { type AiRequest, type StudioModel, isVisual, StudioProvider } from "@app-hub/contracts";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { vi } from "vitest";
 import type { MediaRequest } from "../src/ai/media-options.ts";
 import { type MediaProvider, type Receipt } from "../src/ai/media-provider.ts";
 import { createDb, type Db } from "../src/db/client.ts";
-import { aiJobs, creditAccounts, creditEntries, mediaSteps, providerCalls } from "../src/db/schema/index.ts";
+import {
+  aiJobs,
+  creditAccounts,
+  creditEntries,
+  mediaSteps,
+  providerAccounts,
+  providerCalls,
+  studioVersions,
+} from "../src/db/schema/index.ts";
 import { requireApp } from "../src/services/apps.ts";
 import { ensureAccount } from "../src/services/credits.ts";
 import { requireUserByEmail } from "../src/services/licenses.ts";
@@ -71,6 +79,8 @@ export async function setup() {
   // cài đặt nhà cung cấp trong mã chạy thật. Sổ thử chỉ có một nguồn.
   const providerAccountId = crypto.randomUUID();
   const cost = 320_000;
+  const catalog: StudioModel[] = [];
+  const credentialVersion = crypto.randomUUID();
   async function admit(
     request: MediaRequest = fixture.request,
     values: Partial<Reservation> = {},
@@ -90,6 +100,8 @@ export async function setup() {
     };
     const { jobId } = input;
     await validateMediaAssets(db, input);
+    const provider = StudioProvider.parse(input.provider);
+    if (provider !== "simulated") input.credentialVersion ??= credentialVersion;
     const row = {
       id: jobId,
       accountId,
@@ -102,8 +114,9 @@ export async function setup() {
         version: crypto.randomUUID(),
         quality: "Standard",
         model: input.model,
-        provider: "simulated" as const,
+        provider,
         providerAccountId,
+        credentialVersion: input.credentialVersion,
         refundPercent: 75,
         refundSource: "model" as const,
         digest: "test",
@@ -121,6 +134,61 @@ export async function setup() {
         plan: "pro" as const,
       },
     };
+    // Kể cả adapter giả cũng phải qua điều kiện D1 với đúng kết nối và bản công bố.
+    const { snapshot } = row;
+    const visual = isVisual(row.request) ? row.request.input : undefined;
+    catalog.push({
+      capability: row.request.capability,
+      quality: snapshot.quality,
+      model: input.model,
+      providerAccountId,
+      isDefault: true,
+      enabled: true,
+      evidence: "Thử",
+      price: snapshot.price,
+      refundPercent: null,
+      aspectRatios: visual?.aspectRatio ? [visual.aspectRatio] : [],
+      resolutions: visual?.resolution ? [visual.resolution] : [],
+      durationsMs: visual?.durationMs ? [visual.durationMs] : [],
+      roles: visual?.assets?.map((a) => a.role) ?? [],
+      maxReferences: visual?.assets?.length ?? 0,
+      allowAudio: !!visual?.includeAudio,
+      maxCount: visual?.count ?? 1,
+    });
+    await db.batch([
+      db
+        .insert(providerAccounts)
+        .values({
+          id: providerAccountId,
+          appId: owner.appId,
+          environment: env.ENVIRONMENT,
+          provider,
+          label: "Thử",
+          enabled: true,
+          revision: 1,
+          secretVersion: input.credentialVersion,
+        })
+        .onConflictDoNothing(),
+      db.insert(studioVersions).values({
+        id: snapshot.version,
+        appId: owner.appId,
+        scope: "catalog",
+        revision: catalog.length,
+        published: true,
+        settings: {
+          scope: "catalog",
+          value: {
+            enabled: true,
+            creditsPerUsd: 200000,
+            formula: snapshot.formula,
+            providerRefunds: [],
+            models: [...catalog],
+          },
+        },
+        actor: "test",
+        reason: "Thử",
+      }),
+    ]);
     await db.batch([
       db.insert(aiJobs).values(row),
       db

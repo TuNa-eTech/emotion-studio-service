@@ -1,20 +1,24 @@
 import { guard, stale } from "./ledger.ts";
 import { AppError } from "../lib/errors.ts";
-import { MediaSafety, type UpdateMediaSafety } from "@app-hub/contracts";
+import { type AiRequest, MediaSafety, type UpdateMediaSafety } from "@app-hub/contracts";
 import { getTableColumns, and, eq, isNull, sql } from "drizzle-orm";
 import { parseMedia, supportsMedia, unsupported, type MediaSelection } from "../ai/media-options.ts";
 import type { Db } from "../db/client.ts";
 import {
   aiJobs,
+  type JobSnapshot,
   mediaJobAssets,
   mediaOutputs,
   mediaSafety,
   mediaSafetyAudit,
   mediaSteps,
+  providerAccounts,
   providerCalls,
 } from "../db/schema/index.ts";
 import { HOUR } from "./media-assets.ts";
 import type { Owner } from "./media-runtime.ts";
+import { compatible } from "./studio-config.ts";
+import { currentVersion, published } from "./studio-versions.ts";
 
 const closed: MediaSafety = {
   revision: 0,
@@ -169,6 +173,58 @@ export function reserveMediaStatements(db: Db, reservation: Reservation) {
       })),
     ),
   ] as const;
+}
+
+/** Chụp phiên bản trước khi đọc khóa và hỏi core. Bản công bố chỉ ghi nối tiếp.
+ * Cho phép đổi giá trước lần kiểm tra này, không đổi lựa chọn hay giá đã giữ.
+ * Dùng điều kiện trả về ngay trong UPDATE cấp quyền POST, tuyệt đối không dùng cho GET. */
+export async function dispatchGuard(
+  env: Env,
+  db: Db,
+  call: ProviderCall,
+  request: AiRequest,
+  snapshot: JobSnapshot | null,
+) {
+  const { appId, providerAccountId, provider, model, credentialVersion } = call;
+  if (
+    !snapshot ||
+    snapshot.providerAccountId !== providerAccountId ||
+    snapshot.provider !== provider ||
+    snapshot.model !== model ||
+    (snapshot.credentialVersion ?? null) !== credentialVersion
+  )
+    return null;
+  const catalog = await published(db, appId, "catalog");
+  if (
+    catalog?.settings.scope !== "catalog" ||
+    !catalog.settings.value.enabled ||
+    !catalog.settings.value.models.some(
+      (m) =>
+        m.enabled &&
+        m.providerAccountId === providerAccountId &&
+        m.model === model &&
+        m.quality === snapshot.quality &&
+        compatible(m, request),
+    )
+  )
+    return null;
+  const account = await db
+    .select({ revision: providerAccounts.revision })
+    .from(providerAccounts)
+    .where(
+      and(
+        eq(providerAccounts.id, providerAccountId),
+        eq(providerAccounts.appId, appId),
+        eq(providerAccounts.environment, env.ENVIRONMENT),
+        eq(providerAccounts.enabled, true),
+      ),
+    )
+    .get();
+  if (!account) return null;
+  return sql`${currentVersion(appId, "catalog", catalog.id)}
+    AND EXISTS (SELECT 1 FROM provider_accounts a WHERE a.id=${providerAccountId}
+      AND a.appId=${appId} AND a.environment=${env.ENVIRONMENT} AND a.provider=${provider}
+      AND a.enabled=1 AND a.revision=${account.revision} AND a.secretVersion IS ${credentialVersion})`;
 }
 
 /** Chốt quyền gửi ngay trước POST. Tắt khẩn cấp không ảnh hưởng quyền đọc job cũ. */

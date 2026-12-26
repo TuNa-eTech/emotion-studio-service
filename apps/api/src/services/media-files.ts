@@ -3,7 +3,7 @@ import { checkAssets, parseMedia, type MediaRequest, type VerifiedAsset } from "
 import type { Db } from "../db/client.ts";
 import { aiJobs, creditAccounts, mediaAssets, mediaJobAssets, mediaOutputs } from "../db/schema/index.ts";
 import { notFound } from "../lib/errors.ts";
-import { invalidAsset, privateKey, toAsset } from "./media-assets.ts";
+import { DELIVERY_WINDOW, invalidAsset, privateKey, toAsset } from "./media-assets.ts";
 import type { Owner } from "./media-runtime.ts";
 
 export async function validateMediaAssets(db: Db, input: Owner & { request: MediaRequest; provider?: string }) {
@@ -76,7 +76,7 @@ export async function readBoundAssets(env: Env, db: Db, ref: JobRef & { request:
 
 function outputQuery(db: Db, input: JobRef, index?: number) {
   return db
-    .select({ output: mediaOutputs })
+    .select({ output: mediaOutputs, finishedAt: aiJobs.finishedAt })
     .from(mediaOutputs)
     .innerJoin(aiJobs, eq(mediaOutputs.jobId, aiJobs.id))
     .innerJoin(creditAccounts, eq(aiJobs.accountId, creditAccounts.id))
@@ -84,7 +84,8 @@ function outputQuery(db: Db, input: JobRef, index?: number) {
       and(
         ownedJob(input),
         eq(aiJobs.status, "succeeded"),
-        gt(mediaOutputs.expiresAt, new Date()),
+        // Dùng cùng mốc quyết toán cho danh sách và tải. Hoãn dọn tệp không gia hạn quyền tải.
+        gt(aiJobs.finishedAt, new Date(Date.now() - DELIVERY_WINDOW)),
         index === undefined ? undefined : eq(mediaOutputs.position, index),
       ),
     )
@@ -96,9 +97,9 @@ function kindFor(mime: string): "video" | "image" | "audio" {
 }
 
 export async function listMediaOutputs(db: Db, input: JobRef & { resultUrl: string }) {
-  return (await outputQuery(db, input)).flatMap(({ output }) => {
+  return (await outputQuery(db, input)).flatMap(({ output, finishedAt }) => {
     const { metadata, mimeType, extensionMode, sourceDurationMs } = output;
-    if (!metadata || !mimeType) return [];
+    if (!metadata || !mimeType || !finishedAt) return [];
     const url = new URL(input.resultUrl);
     url.searchParams.set("index", String(output.position));
     return [
@@ -111,7 +112,7 @@ export async function listMediaOutputs(db: Db, input: JobRef & { resultUrl: stri
         height: metadata.height || null,
         durationMs: metadata.durationMs,
         hasAudio: metadata.hasAudio,
-        expiresAt: output.expiresAt.toISOString(),
+        expiresAt: new Date(finishedAt.getTime() + DELIVERY_WINDOW).toISOString(),
         ...(extensionMode && { extensionMode }),
         ...(sourceDurationMs && { sourceDurationMs }),
       },
