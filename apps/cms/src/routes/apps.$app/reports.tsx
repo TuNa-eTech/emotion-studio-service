@@ -1,3 +1,4 @@
+import { Activity, Comparison } from "@/components/reports/comparison";
 import "@/components/reports/reports.css";
 import { ReportFilter, ReportCsv, FinancialReport, StudioPermissions, type ReportJob } from "@app-hub/contracts";
 import { createFileRoute, Link } from "@tanstack/react-router";
@@ -102,13 +103,15 @@ function Job({ j }: { j: ReportJob }) {
           <span className="sm:text-right">
             {usd(j.profit)}
             <br />
-            {j.missing
-              ? "Thiếu vốn"
-              : j.actualMicros !== null
-                ? "Đã xác minh vốn"
-                : j.closedAt
-                  ? "Ước tính"
-                  : "Đang chạy"}
+            {j.costSource === "unsubmitted"
+              ? "Chưa gửi"
+              : j.missing
+                ? "Thiếu vốn"
+                : j.actualMicros !== null
+                  ? "Đã xác minh vốn"
+                  : j.closedAt
+                    ? "Ước tính"
+                    : "Đang chạy"}
           </span>
         </span>
       </summary>
@@ -121,6 +124,8 @@ function Job({ j }: { j: ReportJob }) {
         </p>
         <Metrics
           values={{
+            "Credit đang giữ": j.heldCredits,
+            "Credit đã trả": j.returnedCredits,
             "Doanh thu": usd(j.revenue),
             Phí: usd(j.fee),
             "Dự toán": usd(j.budgetMicros),
@@ -135,7 +140,9 @@ function Job({ j }: { j: ReportJob }) {
         />
         {j.lots.map((l) => (
           <p key={l.lotId}>
-            Lô {l.lotId} / {l.source} / Đơn {l.orderId ?? "—"}
+            Lô {l.lotId} / {l.source} / Đơn{" "}
+            {l.orderId ?? (l.source === "pro" || l.source === "topup" ? "chưa ghép" : "không áp dụng")}. Đã thu hồi{" "}
+            {l.reversed} credit.
             <br />
             Giữ {l.held}, thu {l.charged ?? "—"}, hoàn sau thu {l.adjusted} trên {l.amount} credit. Phân bổ{" "}
             {usd(l.revenue)}, phí {l.feeEstimated ? "ước tính " : ""}
@@ -309,29 +316,42 @@ function Dashboard({ app, roles }: { app: string; roles: string[] }) {
                     <>
                       <Metrics
                         values={{
-                          "Doanh thu phân bổ": usd(t.revenue),
+                          [t.unknownRevenue ? "Doanh thu đã biết" : "Doanh thu phân bổ"]: usd(t.revenue),
                           "Phí phân bổ": usd(t.fee),
                           "Vốn xác nhận": usd(t.confirmed),
                           "Vốn ước tính": usd(t.estimated),
                           "Dự toán đang chạy": usd(t.pending),
-                          "Đã xác minh": t.count
-                            ? t.verified + "/" + t.count + " (" + ((100 * t.verified) / t.count).toFixed(1) + "%)"
+                          "Đã xác minh trên lượt gửi": t.submitted
+                            ? t.verified +
+                              "/" +
+                              t.submitted +
+                              " (" +
+                              ((100 * t.verified) / t.submitted).toFixed(1) +
+                              "%)"
                             : "—",
                           "Credit thực thu": t.credits.toLocaleString("vi-VN"),
                           "Tỷ suất":
                             t.profit === null || !t.revenue ? "—" : ((100 * t.profit) / t.revenue).toFixed(2) + "%",
                         }}
                       />
+                      <Activity totals={t} />
                       <p>
-                        {t.missing} lượt thiếu vốn, {t.running} đang chạy, {t.estimatedFees} lượt ước tính phí,{" "}
-                        {t.unknownFees} chưa rõ phí. Lọc nguồn lấy toàn bộ tác vụ có dùng lô đó.
+                        {t.unknownRevenue} lượt chưa định giá, {t.missing} lượt thiếu vốn, {t.running} đang chạy,{" "}
+                        {t.estimatedFees} lượt ước tính phí, {t.unknownFees} chưa rõ phí. Lọc nguồn lấy toàn bộ tác vụ
+                        có dùng lô đó.
                       </p>
+                      {!!t.count && <Comparison groups={data.groups} filter={filter} change={change} />}
                     </>
                   ) : (
                     <>
                       <Metrics
                         values={{
                           "Tiền hoàn": usd(c.refund),
+                          "Đã phân bổ": usd(c.allocated),
+                          "Còn tại đơn": usd(c.residual),
+                          "Phí còn tại đơn": usd(c.feeResidue),
+                          "Phí đã phân bổ": usd(c.allocatedFee),
+                          "Phí hết hạn": usd(c.expiredFee),
                           Phí: usd(c.fee),
                           "Chưa phân bổ": usd(c.unused),
                           "Hết hạn": usd(c.expired),
@@ -343,14 +363,20 @@ function Dashboard({ app, roles }: { app: string; roles: string[] }) {
                         }}
                       />
                       <p>
-                        {c.estimatedFees} đơn ước tính phí, {c.unknownFees} chưa rõ phí. Số dư của các đơn tính đến cuối
-                        kỳ, có cập nhật hoàn tiền và điều chỉnh muộn.
+                        {c.unlinked} đơn chưa ghép lô, {c.estimatedFees} đơn ước tính phí, {c.unknownFees} chưa rõ phí.
+                        Số dư của các đơn tính đến cuối kỳ, có cập nhật hoàn tiền và điều chỉnh muộn.
                       </p>
                     </>
                   )}
                   <h2 className="text-lg font-semibold">
                     {count} {usage ? "tác vụ" : "đơn thanh toán"}
                   </h2>
+                  {usage && count > 25 && (
+                    <div>
+                      <h3 className="font-medium">Trang {page}</h3>
+                      <Activity totals={data.pageTotals} />
+                    </div>
+                  )}
                   {!count && <p>Không có dữ liệu phù hợp. Thử mở rộng khoảng ngày.</p>}
                   <div>
                     {usage
@@ -360,10 +386,19 @@ function Dashboard({ app, roles }: { app: string; roles: string[] }) {
                             <summary>
                               {date(o.paidAt)} / {o.kind} / {o.orderId} / {usd(o.gross - o.refund)}
                             </summary>
-                            <p>{o.userId}</p>
+                            <p>
+                              {o.userId} / {o.linked ? "Đã ghép lô" : "Chưa ghép lô"}
+                            </p>
                             <Metrics
                               values={{
                                 "Giá bán": usd(o.gross),
+                                "Đã phân bổ": usd(o.allocated),
+                                "Còn tại đơn": usd(o.residual),
+                                "Phí đã phân bổ": usd(o.allocatedFee),
+                                "Phí hết hạn": usd(o.expiredFee),
+                                "Phí còn tại đơn": usd(o.feeResidue),
+                                "Credit thu hồi": o.reversed,
+                                "Credit chưa thu hồi được": o.unrecovered,
                                 Hoàn: usd(o.refund),
                                 [o.feeEstimated ? "Phí ước tính" : "Phí"]: usd(o.fee),
                                 "Số bản ghi phí": o.feeChanges.length,

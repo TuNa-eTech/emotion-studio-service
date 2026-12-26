@@ -18,6 +18,7 @@ it("hai kỳ, lô chéo kỳ, xác nhận muộn và chi phí thiếu", () => {
         orderId: "o",
         amount: pro ? 14 : 5,
         held: 1,
+        reversed: 0,
         charged: 1,
         adjusted: 0,
         revenue: part(pro ? 999 : 500),
@@ -27,6 +28,7 @@ it("hai kỳ, lô chéo kỳ, xác nhận muộn và chi phí thiếu", () => {
     ]);
     return {
       jobId: String(i),
+      ledgerCredits: 1,
       createdAt: i,
       actualMicros: null,
       estimatedMicros: 340000,
@@ -40,7 +42,7 @@ it("hai kỳ, lô chéo kỳ, xác nhận muộn và chi phí thiếu", () => {
   expect(profit(calls)).toBe(10630000);
   for (const c of calls.slice(0, 3)) c.actualMicros = 380000;
   expect(profit(calls.slice(0, 15))).toBe(4454000);
-  const trial = { ...calls[0]!, jobId: "trial", actualMicros: null };
+  const trial = { ...calls[0]!, jobId: "trial", ledgerCredits: 0, actualMicros: null };
   expect(profit([trial])).toBe(-340000);
   expect(profit([{ ...trial, estimatedMicros: null }])).toBeNull();
   expect(profit([{ ...trial, actualMicros: 0 }])).toBe(0);
