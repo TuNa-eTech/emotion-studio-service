@@ -2,6 +2,8 @@
 
 Backend, CMS và landing page cho Emotion Studio, chạy trên Cloudflare Workers. Dữ liệu nào cũng gắn với một app, nên thêm app thứ hai không phải sửa cấu trúc.
 
+Xem [quy trình phát hành, dừng và quay lui AI](docs/ai-release.md) trước khi nâng cấp hoặc mở dịch vụ.
+
 | Thư mục | Là gì | Địa chỉ local |
 | --- | --- | --- |
 | `apps/api` | API (Hono, D1, R2, Queues) | http://localhost:8787 |
