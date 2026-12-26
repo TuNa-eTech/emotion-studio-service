@@ -4,6 +4,7 @@ import { createAdminApp } from "./routes/admin/index.ts";
 import { createDb } from "./db/client.ts";
 import { createPublicApp } from "./routes/public/index.ts";
 import { type AiJobMessage, processJob, sweepJobs } from "./services/ai-jobs.ts";
+import { sweepBilling } from "./services/billing/reconcile.ts";
 
 const publicApp = createPublicApp();
 const adminApp = createAdminApp(authenticateWithAccess);
@@ -24,5 +25,10 @@ export default {
       message.ack();
     }
   },
-  scheduled: (_controller, env) => sweepJobs(env, createDb(env.DB)),
+  async scheduled(_controller, env, ctx) {
+    const db = createDb(env.DB);
+    // Hai việc độc lập: một bên hỏng không được chặn bên kia.
+    ctx.waitUntil(sweepBilling(env, db));
+    await sweepJobs(env, db);
+  },
 } satisfies ExportedHandler<Env, AiJobMessage>;

@@ -96,6 +96,44 @@ Những điều phải giữ khi sửa phần này:
 
 Để nối một nhà cung cấp thật: viết một `AiProvider` trong `src/ai`, thêm vào `registry.ts`, rồi trỏ `PRICES` trong `pricing.ts` tới đó. Production không có nhà cung cấp giả lập, nên cho tới lúc đó mọi yêu cầu AI trên production bị từ chối.
 
+## Thanh toán
+
+Polar thu tiền, tính thuế và quản lý thuê bao. API của mình quyết định giá, quyền Pro và credit. Mã nằm trong `apps/api/src/services/billing`.
+
+1. App gọi `POST /v1/me/apps/{app}/billing/checkouts`. API chép giá và tỷ lệ credit đang công bố vào `billing_checkouts`, rồi xin Polar một địa chỉ thanh toán.
+2. Khách trả tiền trên trang của Polar. Trình duyệt quay về chưa chứng minh điều gì; app hỏi `GET .../checkouts/{id}` cho tới khi `paid`.
+3. Polar gọi `POST /v1/webhooks/polar`. API kiểm tra chữ ký, lưu nguyên văn vào `billing_events`, trả `202` rồi mới xử lý.
+4. Đơn có `paid = true` được so với phiên đã chép: người mua, tổ chức, sản phẩm, đơn vị tiền, số lượng, giá. Khớp thì ghi kỳ, đơn và lô credit trong một `db.batch`. Không khớp thì vào `review`, không cấp gì.
+
+Cứ 10 phút một lần, Worker làm tiếp sự kiện còn chờ và đọc lại đơn, thuê bao, hoàn tiền, tranh chấp từ Polar. Mục nào mới hơn bản đang giữ thì đi vào đúng hộp thư đó, nên không có đường cấp quyền thứ hai.
+
+Những điều Polar sandbox trả về khác với suy đoán ban đầu:
+
+- **Phí về muộn.** Đơn mới có phí bằng 0; số thật về vài giây sau. Vì vậy 0 trên đơn có tiền được lưu là `null`, nghĩa là chưa biết.
+- **Kỳ đã trả tiền nằm ở `items[]` của đơn.** `subscription.current_period_*` có thể đã sang kỳ sau. Đơn gia hạn về sau khi sang kỳ khoảng 15 phút và không có `checkout_id`; nó khớp nhờ `metadata.checkout_ref`.
+- **Tranh chấp thua không đổi đơn.** Đơn vẫn `paid`, hoàn 0 đồng. Số phải thu hồi tính từ chính tranh chấp.
+- **SDK 1.0.2 không biết `dispute.*`** dù Polar có gửi. Chữ ký đã được kiểm tra trước, nên sự kiện vẫn được nhận.
+
+Những điều phải giữ khi sửa phần này:
+
+- **Mỗi đơn cấp một lần, mỗi kỳ cấp một lần.** Khóa duy nhất trong D1 giữ điều này, không phải việc kiểm tra trước khi ghi.
+- **So `polarModifiedAt` trước khi ghi đè.** Sự kiện đến lộn thứ tự là bình thường.
+- **Hoàn tiền chỉ thu hồi phần chưa dùng của đúng lô đó.** Phần đã tiêu chuyển cho nhân sự. Không trừ sang lô khác, không làm ví âm. Hoàn một phần thì làm tròn xuống.
+- **Bản giá đã công bố không sửa được.** Thuê bao cũ gia hạn theo bản lúc đăng ký.
+- **Không ghi địa chỉ thanh toán, nội dung sự kiện hay lỗi thô của SDK ra log.** Các chỗ đó có email và mã phiên của khách.
+- `services/billing/ledger.ts` là chỗ nối với ví. Chưa gọi `bindLedger` thì không bán được, và đơn đã thu nằm chờ chứ không mất.
+
+Thử ở máy local: đặt `POLAR_ACCESS_TOKEN` và `POLAR_WEBHOOK_SECRET` của **sandbox** trong `apps/api/.dev.vars` (quyền cần có ghi trong `.dev.vars.example`), rồi chạy `polar webhook listen 8787/v1/webhooks/polar`. Test tự động phát lại sự kiện thật đã ghi trong `apps/api/test/fixtures/polar-events.ts` và không gọi mạng.
+
+`@polar-sh/sdk` ghim ở 1.0.2 vì các bản sau cần Node 24. Webhook endpoint phải chọn phiên bản API `2026-10`.
+
+### Trước khi mở bán
+
+- Polar duyệt tài khoản thật. Sản phẩm tạo nội dung bằng AI có thể bị xét kỹ hơn; kết quả hiện chưa rõ.
+- Tạo hai sản phẩm ở tổ chức thật: Pro theo tháng giá cố định, và nạp thêm giá 1 USD một đơn vị. Cả hai tính thuế ngoài giá.
+- Điền `organizationId` và bật `enabled` của production trong `config/environments.ts`, đặt hai khóa bí mật bằng `cf`, tạo webhook endpoint tới `/v1/webhooks/polar`.
+- Trong CMS: soạn bản giá, đối chiếu, công bố, rồi mới bật công tắc bán. Tắt công tắc chỉ chặn phiên mới; đơn đã thu vẫn được xử lý.
+
 ## Tải file lên
 
 CMS chia file thành các phần 16 MB và gửi qua Worker vào R2 multipart, vì Workers giới hạn dung lượng mỗi yêu cầu. Cách này không cần khóa S3 hay CORS cho bucket, và chạy được ở máy local. SHA-256 do trình duyệt tính, server chỉ so dung lượng, nên hash bảo vệ khỏi file hỏng chứ không khỏi nhân sự cố ý gửi sai.
@@ -109,7 +147,7 @@ CMS chia file thành các phần 16 MB và gửi qua Worker vào R2 multipart, v
 ## Chưa làm
 
 - Tự build lại landing khi công bố nội dung trong CMS.
-- Thanh toán. License và credit hiện do nhân sự cấp tay; credit mới có API, chưa có trang trong CMS.
+- Mở bán thật. Phần thanh toán đã viết và thử trên Polar sandbox nhưng đang tắt ở staging và production; xem "Trước khi mở bán".
 - Nhà cung cấp AI thật. Bảng giá trong `src/ai/pricing.ts` là giá tạm.
 - Trần chi tiêu AI mỗi ngày và nút tắt AI khẩn cấp. Cần có trước khi dùng key thật.
 - Tự xóa kết quả AI cũ trong R2 (tiền tố `ai-results/`).

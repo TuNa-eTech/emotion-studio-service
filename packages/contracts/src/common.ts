@@ -20,6 +20,10 @@ export const ErrorCode = z.enum([
   "conflict",
   "invalid_state",
   "insufficient_credit",
+  "plan_required",
+  "request_key_conflict",
+  "rate_limited",
+  "service_paused",
   "internal",
 ]);
 export type ErrorCode = z.infer<typeof ErrorCode>;

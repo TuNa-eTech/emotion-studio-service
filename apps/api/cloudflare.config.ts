@@ -48,6 +48,14 @@ export default defineConfig(({ mode }) => {
         ACCESS_AUD: bindings.text<string>(environment.access.aud),
         FIREBASE_PROJECT_ID: bindings.text<string>(environment.firebase.projectId),
         BETTER_AUTH_SECRET: bindings.secret(),
+        POLAR_ENVIRONMENT: bindings.text<"sandbox" | "production">(environment.polar.environment),
+        POLAR_ORGANIZATION_ID: bindings.text<string>(environment.polar.organizationId),
+        POLAR_ENABLED: bindings.text<"0" | "1">(environment.polar.enabled ? "1" : "0"),
+        // `bindings.secret()` bắt buộc phải có lúc deploy, nên chỉ khai báo ở nơi đã bật thanh toán.
+        ...(environment.polar.enabled && {
+          POLAR_ACCESS_TOKEN: bindings.secret(),
+          POLAR_WEBHOOK_SECRET: bindings.secret(),
+        }),
       },
     },
   };

@@ -10,6 +10,10 @@ const STATUS = {
   conflict: 409,
   invalid_state: 422,
   insufficient_credit: 402,
+  plan_required: 403,
+  request_key_conflict: 409,
+  rate_limited: 429,
+  service_paused: 503,
   internal: 500,
 } as const satisfies Record<ErrorCode, number>;
 

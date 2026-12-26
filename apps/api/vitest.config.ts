@@ -9,6 +9,8 @@ export default defineConfig({
         bindings: {
           TEST_MIGRATIONS: await readD1Migrations(`${import.meta.dirname}/migrations`),
           BETTER_AUTH_SECRET: "test-only-secret-not-used-anywhere-else",
+          POLAR_ACCESS_TOKEN: "polar_oat_test_only",
+          POLAR_WEBHOOK_SECRET: "whsec_dGVzdC1vbmx5LXBvbGFyLXdlYmhvb2stc2VjcmV0",
         },
       },
     })),
