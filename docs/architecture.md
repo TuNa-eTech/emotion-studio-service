@@ -140,6 +140,14 @@ Những điều phải giữ khi sửa phần này:
 
 Thử ở máy local: đặt `POLAR_ACCESS_TOKEN` và `POLAR_WEBHOOK_SECRET` của **sandbox** trong `apps/api/.dev.vars` (quyền cần có ghi trong `.dev.vars.example`), rồi chạy `polar webhook listen 8787/v1/webhooks/polar`. Test tự động phát lại sự kiện thật đã ghi trong `apps/api/test/fixtures/polar-events.ts` và không gọi mạng.
 
+Thử trọn luồng mua trên sandbox khi đổi phần thanh toán:
+
+1. Đặt `DEV_STATE_DIR` riêng cùng `DEV_PORT_OFFSET`, chạy `pnpm db:migrate` rồi mở API và CMS. Tạo app xong mới mở landing: chưa có app thì landing không khởi động được. Không dùng `pnpm db:seed` cho người mua, vì lệnh đó cấp sẵn Pro và credit.
+2. Trong CMS, gắn hai sản phẩm sandbox, đối chiếu, công bố và mở bán. Đăng nhập người mua bằng địa chỉ giả thuộc một tên miền nhận được thư; Polar từ chối `localhost.test` và `example.com`.
+3. Trả tiền trên trang sandbox bằng thẻ thử `4242 4242 4242 4242`; `4000 0000 0000 0002` luôn bị từ chối. Quay về trước khi trả phải giữ nguyên số dư.
+4. Tắt `polar webhook listen` rồi mua hoặc hoàn tiền để thử webhook bị bỏ lỡ. Gọi cron thật bằng `POST {API}/cdn-cgi/local/explorer/api/local/scheduled?worker=app-hub-api`, thân `{"cron":"*/10 * * * *"}`. Chạy hai lần, lần sau không được đổi gì. Không dùng `polar webhook trigger` làm bằng chứng, vì đó là sự kiện mẫu.
+5. Hoàn tiền, thu hồi thuê bao thử và tắt listener. D1 mới sẽ gặp lại đơn sandbox của các lần thử trước qua cron và ghi `unknown_checkout`; các đơn này không được cấp gì.
+
 `@polar-sh/sdk` ghim ở 1.0.2 vì các bản sau cần Node 24. Webhook endpoint phải chọn phiên bản API `2026-10`.
 
 ### Trước khi mở bán
