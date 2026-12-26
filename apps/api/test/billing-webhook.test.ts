@@ -6,6 +6,7 @@ import { processDue } from "../src/services/billing/inbox.ts";
 import { bindLedger } from "../src/services/billing/ledger.ts";
 import { sweepBilling } from "../src/services/billing/reconcile.ts";
 import {
+  api,
   buy,
   checkoutOf,
   db,
@@ -367,6 +368,22 @@ describe("Pro", () => {
       expect((await lotsOf(shop))[0]?.endsAt).toEqual(new Date("2026-12-26T08:23:34.635Z"));
       expect(await subscriptionOf(shop)).toMatchObject({ status: "canceled" });
     }
+  });
+
+  it("blocks a second subscription while one is past due, and allows a new one after it ended", async () => {
+    const { shop, event } = await pro();
+    await deliver(event(proOrder[1]));
+    await deliver(event(subscription[3], { status: "past_due" }));
+    await api(shop, "POST", "/checkouts", { requestKey: crypto.randomUUID(), kind: "pro" }, 409);
+    // Thu thất bại: đơn của kỳ mới chưa trả thì không cấp gì.
+    await deliver(event(renewalOrder[0], { paid: false, status: "pending" }));
+    expect(await lotsOf(shop)).toHaveLength(1);
+
+    await deliver(event(subscription[4]));
+    const again = await buy(shop, "pro");
+    await deliver(replay(shop, again)(proOrder[1]));
+    expect(await checkoutOf(shop, again.id)).toMatchObject({ status: "paid" });
+    expect(await lotsOf(shop)).toHaveLength(2);
   });
 
   it("flags a fully refunded period whose subscription still runs", async () => {
