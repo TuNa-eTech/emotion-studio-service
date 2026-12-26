@@ -9,7 +9,7 @@ export const APP_SLUG = "emotion-studio";
 
 export const apiOrigin = __APP_HUB_API_ORIGIN__;
 
-/** Chưa điền cấu hình thì trang /device chỉ còn cách đăng nhập bằng mã qua email. */
+/** Chưa điền cấu hình thì chỉ còn cách đăng nhập bằng mã qua email. */
 export const firebaseConfig = __APP_HUB_FIREBASE__.apiKey ? __APP_HUB_FIREBASE__ : undefined;
 
 export const PLATFORM_NAMES: Record<Platform, string> = {

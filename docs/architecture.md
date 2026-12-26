@@ -5,7 +5,7 @@ flowchart LR
   App[Emotion Studio trên máy người dùng] -->|/v1, /auth, /files| API
   Visitor[Khách xem web] --> Landing[Landing: HTML tĩnh]
   Landing -.->|lấy nội dung lúc build| API
-  Landing -->|trang /device| API
+  Landing -->|đăng nhập trên web và duyệt thiết bị| API
   Staff[Nhân sự] --> Access[Cloudflare Access] --> CMS[CMS Worker]
   CMS -->|service binding tới Admin| API[API Worker]
   API --> D1[(D1)]
@@ -13,7 +13,7 @@ flowchart LR
   API <-->|job AI| Queue[[Queue]]
   API -.->|chưa nối, đang giả lập| AI[Nhà cung cấp AI]
   API --> Email[Email Sending]
-  Landing -->|đăng nhập ở trang /device| Firebase[Firebase Auth]
+  Landing -->|Google hoặc email và mật khẩu| Firebase[Firebase Auth]
 ```
 
 ## Ba Worker
@@ -25,7 +25,7 @@ flowchart LR
 
 **CMS** là SPA. Worker của nó chỉ chuyển `/api/*` sang `Admin`, nên trình duyệt chỉ nói chuyện với một tên miền và không cần CORS.
 
-**Landing** là HTML tĩnh. Lượt xem không chạm tới API hay database. Đổi lại, nội dung mới chỉ hiện sau lần build tiếp theo.
+**Landing** là HTML tĩnh. Lượt xem thông thường không chạm tới API hay database. Nội dung mới chỉ hiện sau lần build tiếp theo.
 
 ## Bên trong API
 
@@ -48,22 +48,24 @@ Schema trong `packages/contracts` làm ba việc: kiểm tra đầu vào, sinh t
 | --- | --- | --- |
 | Đăng nhập | Cloudflare Access | Firebase (Google, Email/Password) hoặc mã 6 số qua email |
 | Nơi quản lý | Bảng điều khiển Cloudflare | Bảng `user` trong D1 |
-| API nhận | JWT của Access, tự kiểm tra chữ ký | Cookie (trang `/device`) hoặc Bearer token (app) |
+| API nhận | JWT của Access, tự kiểm tra chữ ký | Cookie (landing) hoặc Bearer token (app) |
 
 API tự kiểm tra JWT thay vì tin CMS, vì thông tin Access của nền tảng không đi qua service binding. Chưa cấu hình Access thì mọi yêu cầu quản trị bị từ chối.
+
+Trên landing, người dùng bấm **Sign in** để đăng nhập ngay trên web, không cần mã thiết bị. Nút **Account** cho xem email và đăng xuất. Trình duyệt chỉ lưu thời điểm hết hạn phiên trong `localStorage` để chọn nhãn nút. Khi mở hộp thoại, landing luôn kiểm tra cookie qua `GET /auth/get-session` trước khi hiện email.
 
 App desktop đăng nhập theo device flow (RFC 8628):
 
 1. App gọi `POST /auth/device/code` với `client_id: "emotion-studio"`, hiện `user_code` và mở `verification_uri_complete`.
-2. Người dùng đăng nhập trên trang `/device`, bằng Firebase hoặc mã qua email, rồi bấm đồng ý. Trang mở `emotionstudio://auth/done` để đưa app lên trước.
+2. Trang `/device` dùng phiên web hiện có hoặc yêu cầu đăng nhập. Người dùng kiểm tra mã rồi bấm đồng ý. Trang mở `emotionstudio://auth/done` để đưa app lên trước.
 3. App gọi `POST /auth/device/token` mỗi `interval` giây cho tới khi có `access_token`.
 4. App gọi `GET /v1/me/apps/emotion-studio/entitlement` kèm token để biết người dùng có license không.
 
 Link ở bước 2 không mang token hay mã, vì app khác có thể đăng ký trùng `emotionstudio://` và đọc được. Trình duyệt chặn link thì app vẫn nhận token ở bước 3. Tên và link của từng app nằm trong `CLIENTS` ở `device.astro`; thêm app mới thì thêm cả ở đó.
 
-Firebase chỉ chứng minh danh tính. Trang `/device` gửi ID token tới `POST /auth/sign-in/firebase`, API tự kiểm tra chữ ký rồi cấp phiên Better Auth như khi dùng mã email. App không cần biết người dùng đăng nhập bằng cách nào.
+Firebase chỉ chứng minh danh tính. Hộp thoại và trang `/device` dùng chung form đăng nhập. Form gửi ID token tới `POST /auth/sign-in/firebase`, API tự kiểm tra chữ ký rồi cấp phiên Better Auth như khi dùng mã email. App không cần biết người dùng đăng nhập bằng cách nào.
 
-- **Chỉ nhận email đã xác minh.** Tài khoản được nối theo email, nên cùng email là cùng license và credit. Nhận email chưa xác minh thì ai cũng có thể đăng ký Firebase bằng email của người khác rồi vào tài khoản của họ. Trang `/device` gửi thư xác minh khi Firebase báo email chưa xác minh.
+- **Chỉ nhận email đã xác minh.** Tài khoản được nối theo email, nên cùng email là cùng license và credit. Nhận email chưa xác minh thì ai cũng có thể đăng ký Firebase bằng email của người khác rồi vào tài khoản của họ. Form đăng nhập gửi thư xác minh khi Firebase báo email chưa xác minh.
 - Sau lần đầu, API nhận ra người dùng theo `uid` của Firebase, kể cả khi họ đổi email bên đó.
 - Mã thiết bị gắn với tài khoản đầu tiên mở nó. Đổi tài khoản thì phải lấy mã mới từ app.
 - Khóa hay xóa tài khoản trong Firebase không hủy phiên đã cấp ở API.

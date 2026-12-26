@@ -1,0 +1,179 @@
+---
+import GoogleIcon from "./GoogleIcon.astro";
+import { apiOrigin, firebaseConfig } from "../lib/hub.ts";
+
+interface Props {
+  id: string;
+}
+---
+
+<div class="auth" id={Astro.props.id} data-api={apiOrigin} data-firebase={firebaseConfig && JSON.stringify(firebaseConfig)}>
+  {firebaseConfig && (
+    <form data-step="signin" data-action="google" hidden>
+      <button class="button secondary google">
+        <GoogleIcon />
+        Continue with Google
+      </button>
+    </form>
+
+    <form data-step="signin" data-action="password" hidden>
+      <p class="divider muted">or use your email</p>
+      <label for="login-email">Email address</label>
+      <input id="login-email" name="email" type="email" autocomplete="username" required />
+      <label for="password">Password</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" required />
+      <div class="actions">
+        <button class="button" value="signin">Sign in</button>
+        <button class="button secondary" value="register">Create account</button>
+      </div>
+      <div class="actions">
+        <button class="link" value="reset" formnovalidate>Forgot password?</button>
+        <button class="link" value="code" formnovalidate>Email me a code</button>
+      </div>
+    </form>
+
+    <form data-step="verify" hidden>
+      <p>
+        We sent a verification link to <strong data-verify-email></strong>. Open it, then come back to this page.
+      </p>
+      <div class="actions">
+        <button class="button" value="check">I’ve verified my email</button>
+        <button class="button secondary" value="resend">Resend link</button>
+      </div>
+      <button class="link" value="back">Use a different account</button>
+    </form>
+  )}
+
+  <form data-step="email" hidden>
+    <label for="email">Email address</label>
+    <input id="email" name="email" type="email" autocomplete="email" required />
+    <p class="muted">We’ll email you a six-digit code. If you’re new to Emotion Studio, we’ll create an account for you.</p>
+    <button class="button">Send code</button>
+    <button class="link" value="back" formnovalidate hidden>Back to sign in</button>
+  </form>
+
+  <form data-step="otp" hidden>
+    <label for="otp">Six-digit code from your email</label>
+    <input id="otp" name="otp" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required />
+    <button class="button">Sign in</button>
+    <button class="link" value="back" formnovalidate>Change email or request a new code</button>
+  </form>
+
+  <slot />
+  <p data-notice role="status"></p>
+  <p data-error role="alert"></p>
+</div>
+
+<style>
+  .auth {
+    margin-top: 1.25rem;
+  }
+
+  .auth,
+  .auth :global([data-step]:not([hidden])) {
+    display: grid;
+    gap: 1rem;
+    width: 100%;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .auth :global(label) {
+    text-align: left;
+    font-weight: 600;
+    font-size: 0.9rem;
+  }
+
+  .auth :global(input) {
+    width: 100%;
+    min-height: 2.75rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--line);
+    border-radius: 0.625rem;
+    background: #080b10;
+    color: var(--text);
+    font: inherit;
+  }
+
+  .auth :global(label + input) {
+    margin-top: -0.6rem;
+  }
+
+  .auth :global(.actions) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+  }
+
+  .auth :global(.button) {
+    justify-content: center;
+    padding-inline: 0.75rem;
+  }
+
+  .actions .button {
+    flex: 1 1 auto;
+  }
+
+  [data-action="password"] .button {
+    flex-basis: 0;
+    white-space: nowrap;
+  }
+
+  .google {
+    gap: 0.625rem;
+  }
+
+  .divider {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    width: 100%;
+  }
+
+  .divider::before,
+  .divider::after {
+    content: "";
+    flex: 1;
+    border-top: 1px solid var(--line);
+  }
+
+  .auth :global(.link) {
+    min-height: 2rem;
+    color: var(--muted);
+    text-decoration: underline;
+    text-underline-offset: 0.25em;
+    font-size: 0.875rem;
+  }
+
+  @media (max-width: 23rem) {
+    .actions {
+      gap: 0.5rem;
+    }
+
+    .actions .link {
+      font-size: 0.8rem;
+    }
+  }
+
+  .link + .link {
+    margin-left: auto;
+  }
+
+  .auth :global(.link:hover) {
+    color: var(--text);
+  }
+
+  .auth :global(.link:disabled) {
+    opacity: 0.55;
+    cursor: default;
+  }
+
+  [data-notice]:empty,
+  [data-error]:empty {
+    display: none;
+  }
+
+  [data-error] {
+    color: #ffa198;
+  }
+</style>

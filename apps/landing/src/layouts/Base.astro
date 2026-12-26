@@ -1,5 +1,6 @@
 ---
 import Icon from "../components/Icon.astro";
+import Account from "../components/Account.astro";
 import Downloads from "../components/Downloads.astro";
 import "../styles/global.css";
 
@@ -8,9 +9,10 @@ interface Props {
   description: string;
   noindex?: boolean;
   home?: boolean;
+  device?: boolean;
 }
 
-const { title, description, noindex = false, home = false } = Astro.props;
+const { title, description, noindex = false, home = false, device = false } = Astro.props;
 const canonical = new URL(Astro.url.pathname, Astro.site);
 const links = [
   { href: "/#studio", text: "Studio" },
@@ -52,9 +54,16 @@ const links = [
       <nav id="navigation" aria-label="Main">
         {links.map(({ href, text }) => <a href={href}>{text}</a>)}
       </nav>
-      <button class="download" data-download aria-haspopup="dialog">
-        <Icon name="download" />Download
-      </button>
+      <div class="tools">
+        {!device && (
+          <button class="account" data-account-trigger aria-haspopup="dialog" aria-controls="account">
+            <Icon name="user" /><span>Sign in</span>
+          </button>
+        )}
+        <button class="download" data-download aria-label="Download" aria-haspopup="dialog">
+          <Icon name="download" /><span>Download</span>
+        </button>
+      </div>
     </header>
 
     <main class:list={{ wrap: !home }}><slot /></main>
@@ -69,12 +78,13 @@ const links = [
       </nav>
       <a class="top" aria-label="Back to top" href="#top"><Icon name="up" /></a>
     </footer>
+    {!device && <Account />}
     <Downloads />
   </body>
 </html>
 
 <style>
-  header, footer, nav, .brand, .download, .top, .menu {
+  header, footer, nav, .brand, .tools, .account, .download, .top, .menu {
     display: flex;
     align-items: center;
   }
@@ -179,6 +189,23 @@ const links = [
     opacity: 0.8;
   }
 
+  .tools {
+    gap: clamp(1rem, 1.8vw, 2rem);
+    white-space: nowrap;
+  }
+
+  .account {
+    min-height: 2.75rem;
+    gap: 0.4em;
+    letter-spacing: inherit;
+    text-shadow: 0 1px 10px #0006;
+    transition: opacity 160ms ease;
+  }
+
+  .account:hover {
+    opacity: 0.8;
+  }
+
   .download {
     gap: 0.55em;
     line-height: 1.2;
@@ -235,13 +262,16 @@ const links = [
     padding: 0;
   }
 
-  @media (max-width: 55rem) {
+  @media (max-width: 60rem) {
     header {
       gap: 0.65rem;
     }
 
-    header .download {
+    .tools {
       margin-left: auto;
+    }
+
+    header .download {
       padding: 0.7rem 1rem;
     }
 
@@ -291,6 +321,14 @@ const links = [
       padding-block: 0.8rem;
     }
 
+    .tools {
+      gap: 0.8rem;
+    }
+
+    .account :global(svg) {
+      display: none;
+    }
+
     header .download {
       min-height: 2.3rem;
       font-size: 0.78rem;
@@ -313,16 +351,36 @@ const links = [
     }
   }
 
-  @media (max-width: 22rem) {
+  @media (max-width: 27rem) {
+    .tools {
+      gap: 0.65rem;
+      font-size: 0.8rem;
+    }
+
+    header .download {
+      padding-inline: 0.6rem;
+    }
+
+    header .download :global(svg) {
+      display: none;
+    }
+  }
+
+  @media (max-width: 23rem) {
     header {
       gap: 0.18rem;
     }
 
-    header .download {
-      padding-inline: 0.53rem;
+    .account + .download {
+      width: 2.3rem;
+      padding: 0;
     }
 
-    header .download :global(svg) {
+    .account + .download :global(svg) {
+      display: block;
+    }
+
+    .account + .download span {
       display: none;
     }
   }

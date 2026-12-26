@@ -1,199 +1,64 @@
 ---
 import Base from "../layouts/Base.astro";
-import GoogleIcon from "../components/GoogleIcon.astro";
-import { apiOrigin, firebaseConfig } from "../lib/hub.ts";
+import SignIn from "../components/SignIn.astro";
 ---
 
-<Base title="Desktop sign-in | Emotion Studio" description="Confirm your sign-in to the Emotion Studio desktop app." noindex>
-  <div class="panel" id="device" data-api={apiOrigin} data-firebase={firebaseConfig && JSON.stringify(firebaseConfig)}>
+<Base title="Desktop sign-in | Emotion Studio" description="Confirm your sign-in to the Emotion Studio desktop app." noindex device>
+  <div class="panel">
     <h1>Sign in to the desktop app</h1>
-
-    <form data-step="code">
-      <label for="code">Code shown in the app</label>
-      <input id="code" name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" required />
-      <button class="button">Continue</button>
-    </form>
-
-    {firebaseConfig && (
-      <form data-step="signin" data-action="google" hidden>
-        <button class="button secondary google">
-          <GoogleIcon />
-          Continue with Google
-        </button>
+    <SignIn id="device">
+      <form data-step="code">
+        <label for="code">Code shown in the app</label>
+        <input id="code" name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" required />
+        <button class="button">Continue</button>
       </form>
 
-      <form data-step="signin" data-action="password" hidden>
-        <p class="divider muted">or use your email</p>
-        <label for="login-email">Email address</label>
-        <input id="login-email" name="email" type="email" autocomplete="username" required />
-        <label for="password">Password</label>
-        <input id="password" name="password" type="password" autocomplete="current-password" required />
-        <div class="actions">
-          <button class="button" value="signin">Sign in</button>
-          <button class="button secondary" value="register">Create account</button>
-        </div>
-        <div class="actions">
-          <button class="link" value="reset" formnovalidate>Forgot password?</button>
-          <button class="link" value="code" formnovalidate>Email me a code instead</button>
-        </div>
-      </form>
-
-      <form data-step="verify" hidden>
+      <form data-step="confirm" hidden>
         <p>
-          We sent a verification link to <strong data-verify-email></strong>. Open it, then come back to this page.
+          <strong data-client></strong> is requesting permission to sign in as <strong data-account></strong>.
+        </p>
+        <p>Make sure the code in the app matches <code data-code></code>.</p>
+        <p class="muted">
+          Only approve if you started this sign-in on your own computer. If someone sent you this link or code, deny the request.
         </p>
         <div class="actions">
-          <button class="button" value="check">I’ve verified my email</button>
-          <button class="button secondary" value="resend">Resend link</button>
+          <button class="button" value="approve">Approve</button>
+          <button class="button secondary" value="deny">Deny</button>
         </div>
-        <button class="link" value="back">Use a different account</button>
+        <button class="link" value="switch">Use a different account</button>
       </form>
-    )}
 
-    <form data-step="email" hidden>
-      <label for="email">Email address</label>
-      <input id="email" name="email" type="email" autocomplete="email" required />
-      <p class="muted">We’ll email you a six-digit code. If you’re new to Emotion Studio, we’ll create an account for you.</p>
-      <button class="button">Send code</button>
-    </form>
-
-    <form data-step="otp" hidden>
-      <label for="otp">Six-digit code from your email</label>
-      <input id="otp" name="otp" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" required />
-      <button class="button">Sign in</button>
-    </form>
-
-    <form data-step="confirm" hidden>
-      <p>
-        <strong data-client></strong> is requesting permission to sign in as <strong data-account></strong>.
-      </p>
-      <p>Make sure the code in the app matches <code data-code></code>.</p>
-      <p class="muted">
-        Only approve if you started this sign-in on your own computer. If someone sent you this link or code, deny the request.
-      </p>
-      <div class="actions">
-        <button class="button" value="approve">Approve</button>
-        <button class="button secondary" value="deny">Deny</button>
+      <div data-step="approved" hidden>
+        <p>You’re signed in. We’re taking you back to <strong data-client></strong>.</p>
+        <p class="muted">If the app doesn’t open, use the button below. You can close this page afterwards.</p>
+        <a class="button" data-open>Open the app</a>
       </div>
-      <button class="link" value="switch">Use a different account</button>
-    </form>
-
-    <div data-step="approved" hidden>
-      <p>You’re signed in. We’re taking you back to <strong data-client></strong>.</p>
-      <p class="muted">If the app doesn’t open, use the button below. You can close this page afterwards.</p>
-      <a class="button" data-open>Open the app</a>
-    </div>
-    <p data-step="denied" hidden>Sign-in denied. The app can no longer use this code to sign in.</p>
-
-    <p data-notice role="status"></p>
-    <p data-error role="alert"></p>
+      <p data-step="denied" hidden>Sign-in denied. The app can no longer use this code to sign in.</p>
+    </SignIn>
   </div>
 </Base>
 
 <style>
-  .panel,
-  form,
-  div[data-step]:not([hidden]) {
-    display: grid;
-    justify-items: start;
-    gap: 1rem;
-    width: 100%;
-    max-width: 30rem;
-  }
-
   .panel {
-    gap: 1.5rem;
-  }
-
-  [hidden] {
-    display: none;
+    max-width: 30rem;
   }
 
   h1 {
     font-size: 1.75rem;
   }
 
-  label {
-    font-weight: 600;
-  }
-
-  input {
-    width: 100%;
-    min-height: 2.75rem;
-    padding: 0.5rem 0.75rem;
-    border: 1px solid var(--line);
-    border-radius: 0.625rem;
-    background: var(--surface);
-    color: var(--text);
-    font: inherit;
+  [data-step] {
+    justify-items: start;
   }
 
   code {
     font-size: 1.125rem;
     letter-spacing: 0.08em;
   }
-
-  .actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.75rem;
-  }
-
-  .google {
-    justify-content: center;
-    gap: 0.625rem;
-    width: 100%;
-  }
-
-  .divider {
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-    width: 100%;
-  }
-
-  .divider::before,
-  .divider::after {
-    content: "";
-    flex: 1;
-    border-top: 1px solid var(--line);
-  }
-
-  .link {
-    min-height: 2rem;
-    color: var(--muted);
-    text-decoration: underline;
-    text-underline-offset: 0.25em;
-  }
-
-  .link + .link {
-    margin-left: auto;
-  }
-
-  .link:hover {
-    color: var(--text);
-  }
-
-  .link:disabled {
-    opacity: 0.55;
-    cursor: default;
-  }
-
-  [data-notice]:empty,
-  [data-error]:empty {
-    display: none;
-  }
-
-  [data-error] {
-    color: #ffa198;
-  }
 </style>
 
 <script>
-  import { createFirebase, type FirebaseSession } from "../lib/firebase.ts";
-
-  /** Trang duyệt của device flow (RFC 8628): nhập mã, đăng nhập, rồi đồng ý hoặc từ chối. */
-  type Step = "code" | "signin" | "verify" | "email" | "otp" | "confirm" | "approved" | "denied";
+  import { setupAuth } from "../lib/auth.ts";
 
   /**
    * Chỉ hiện tên của app đã biết, không hiện chuỗi do thiết bị tự khai. `link` gọi app dậy sau khi
@@ -204,168 +69,54 @@ import { apiOrigin, firebaseConfig } from "../lib/hub.ts";
     "emotion-studio": { name: "Emotion Studio", link: "emotionstudio://auth/done" },
   };
 
-  const MESSAGES: Record<string, string> = {
-    INVALID_OTP: "That code is incorrect. Check the latest email we sent you.",
-    OTP_EXPIRED: "That code has expired. Refresh this page to request a new one.",
-    TOO_MANY_ATTEMPTS: "Too many incorrect attempts. Refresh this page to request a new code.",
-    INVALID_FIREBASE_TOKEN: "We couldn’t confirm your sign-in. Please try again.",
-    EMAIL_NOT_VERIFIED: "Your account needs a verified email address. Try another method.",
-    invalid_request: "That code is incorrect. Check the code shown in the app.",
-    expired_token: "That code has expired. Get a new one in the app.",
-    device_code_already_processed: "That code has already been used. Get a new one in the app.",
-  };
-
   const root = document.querySelector<HTMLElement>("#device")!;
-  const errorText = root.querySelector<HTMLElement>("[data-error]")!;
-  const noticeText = root.querySelector<HTMLElement>("[data-notice]")!;
-  const firebase = root.dataset["firebase"] ? createFirebase(JSON.parse(root.dataset["firebase"])) : undefined;
   const codeInput = root.querySelector<HTMLInputElement>("#code")!;
   const openLink = root.querySelector<HTMLAnchorElement>("[data-open]")!;
-  const steps = [...root.querySelectorAll<HTMLElement>("[data-step]")];
-
   let userCode = "";
-  let email = "";
-  /** Đã đăng nhập Firebase nhưng còn chờ xác minh email. */
-  let pending: FirebaseSession | undefined;
 
-  function show(step: Step) {
-    for (const element of steps) element.hidden = element.dataset["step"] !== step;
-    root.querySelector<HTMLInputElement>(`[data-step="${step}"] input`)?.focus();
-  }
-
-  function setText(selector: string, text: string) {
-    for (const element of root.querySelectorAll<HTMLElement>(selector)) element.textContent = text;
-  }
-
-  async function call<T>(path: string, body?: unknown): Promise<T> {
-    const response = await fetch(`${root.dataset["api"]}/auth${path}`, {
-      credentials: "include",
-      ...(body !== undefined && {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      }),
-    }).catch(() => {
-      throw new Error("Couldn’t reach the server. Check your connection and try again.");
-    });
-    const data = await response.json().catch(() => null);
-    if (response.ok) return data as T;
-    if (response.status === 429) throw new Error("Too many attempts. Wait a minute and try again.");
-    throw new Error(MESSAGES[data?.code ?? data?.error] ?? "We couldn’t complete your request. Please try again.");
-  }
-
-  /** Đã đăng nhập và mã hợp lệ thì tới bước xác nhận; chưa đăng nhập thì hỏi cách đăng nhập. */
-  async function proceed() {
-    const session = await call<{ user: { email: string } } | null>("/get-session");
-    if (!session) return show(firebase ? "signin" : "email");
-    const device = await call<{ client_id?: string; status: string }>(
+  async function deviceClient() {
+    const device = await auth.call<{ client_id?: string; status: string }>(
       `/device?user_code=${encodeURIComponent(userCode)}`,
     );
-    if (device.status !== "pending") throw new Error(MESSAGES["device_code_already_processed"]);
+    if (device.status !== "pending") throw new Error("That code has already been used. Get a new one in the app.");
     const client = CLIENTS[device.client_id ?? ""];
     if (!client) throw new Error("This app isn’t authorized to sign in.");
-    setText("[data-client]", client.name);
+    return client;
+  }
+
+  const auth = setupAuth(root, async (email) => {
+    const client = await deviceClient().catch((error) => {
+      // Có thể mã đã hết hạn trong lúc đăng nhập. Cho nhập lại mã thiết bị, không hỏi lại mật khẩu.
+      auth.show("code");
+      throw error;
+    });
+    auth.setText("[data-client]", client.name);
     openLink.href = client.link;
     openLink.textContent = `Open ${client.name}`;
-    setText("[data-account]", session.user.email);
-    setText("[data-code]", userCode);
-    show("confirm");
-  }
+    auth.setText("[data-account]", email);
+    auth.setText("[data-code]", userCode);
+    auth.show("confirm");
+  });
 
-  /** Đổi phiên Firebase lấy cookie của API. API chỉ nhận email đã xác minh, nên chưa thì gửi thư trước. */
-  async function finish(user: FirebaseSession) {
-    if (!user.email) throw new Error("This account didn’t share an email address. Try another method.");
-    if (!user.emailVerified) {
-      pending = user;
-      setText("[data-verify-email]", user.email);
-      show("verify");
-      return firebase!.sendVerification(user);
+  auth.onSubmit("code", async (data) => {
+    userCode = String(data.get("code")).replace(/[\s-]/g, "").toUpperCase();
+    await auth.proceed();
+  });
+
+  auth.onSubmit("confirm", async (_data, action) => {
+    if (action === "switch") {
+      // Mã đã gắn với tài khoản đầu tiên mở nó, tài khoản khác không duyệt được, nên phải lấy mã mới.
+      await auth.call("/device/deny", { userCode });
+      await auth.signOut();
+      codeInput.value = "";
+      auth.show("code");
+      auth.setText("[data-notice]", "You’re signed out. Start sign-in again in the app, then enter the new code here.");
+      return;
     }
-    pending = undefined;
-    await call("/sign-in/firebase", { idToken: await firebase!.idToken(user) });
-    await proceed();
-  }
-
-  const handlers: Record<string, (data: FormData, submitter: HTMLElement | null) => Promise<void>> = {
-    code: async (data) => {
-      userCode = String(data.get("code")).replace(/[\s-]/g, "").toUpperCase();
-      await proceed();
-    },
-    google: async () => finish(await firebase!.withGoogle()),
-    password: async (data, submitter) => {
-      const address = String(data.get("email")).trim();
-      const password = String(data.get("password"));
-      switch (submitter?.getAttribute("value")) {
-        case "code":
-          root.querySelector<HTMLInputElement>("#email")!.value = address;
-          return show("email");
-        case "reset":
-          if (!address) throw new Error("Enter your email address first.");
-          await firebase!.resetPassword(address);
-          noticeText.textContent = `If ${address} has an account, we’ve sent a link to reset the password.`;
-          return;
-        case "register":
-          return finish(await firebase!.register(address, password));
-        default:
-          return finish(await firebase!.withPassword(address, password));
-      }
-    },
-    verify: async (_data, submitter) => {
-      const action = submitter?.getAttribute("value");
-      if (action === "back" || !pending) {
-        pending = undefined;
-        return show("signin");
-      }
-      if (action === "resend") {
-        await firebase!.sendVerification(pending);
-        noticeText.textContent = "We sent a new link.";
-        return;
-      }
-      if (!(await firebase!.isVerified(pending))) {
-        throw new Error("Your email isn’t verified yet. Open the link we sent, then try again.");
-      }
-      await finish(pending);
-    },
-    email: async (data) => {
-      email = String(data.get("email")).trim();
-      await call("/email-otp/send-verification-otp", { email, type: "sign-in" });
-      show("otp");
-    },
-    otp: async (data) => {
-      await call("/sign-in/email-otp", { email, otp: String(data.get("otp")).trim() });
-      await proceed();
-    },
-    confirm: async (_data, submitter) => {
-      if (submitter?.getAttribute("value") === "switch") {
-        // Mã đã gắn với tài khoản đầu tiên mở nó, tài khoản khác không duyệt được, nên phải lấy mã mới.
-        await call("/device/deny", { userCode });
-        await call("/sign-out", {});
-        codeInput.value = "";
-        show("code");
-        noticeText.textContent = "You’re signed out. Start sign-in again in the app, then enter the new code here.";
-        return;
-      }
-      const action = submitter?.getAttribute("value") === "approve" ? "approve" : "deny";
-      await call(`/device/${action}`, { userCode });
-      show(action === "approve" ? "approved" : "denied");
-      if (action === "approve") location.assign(openLink.href);
-    },
-  };
-
-  root.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const form = event.target as HTMLFormElement;
-    const buttons = form.querySelectorAll("button");
-    errorText.textContent = "";
-    noticeText.textContent = "";
-    for (const button of buttons) button.disabled = true;
-    try {
-      await handlers[form.dataset["action"] ?? form.dataset["step"] ?? ""]?.(new FormData(form), event.submitter);
-    } catch (error) {
-      errorText.textContent = error instanceof Error ? error.message : "We couldn’t complete your request. Please try again.";
-    } finally {
-      for (const button of buttons) button.disabled = false;
-    }
+    const approve = action === "approve";
+    await auth.call(approve ? "/device/approve" : "/device/deny", { userCode });
+    auth.show(approve ? "approved" : "denied");
+    if (approve) location.assign(openLink.href);
   });
 
   // App mở trang kèm mã thì khỏi bấm Continue. Vẫn phải tự bấm Approve, vì ai cũng gửi được link này.

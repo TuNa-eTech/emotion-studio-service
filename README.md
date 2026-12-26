@@ -6,7 +6,7 @@ Backend, CMS và landing page cho Emotion Studio, chạy trên Cloudflare Worker
 | --- | --- | --- |
 | `apps/api` | API (Hono, D1, R2, Queues) | http://localhost:8787 |
 | `apps/cms` | Trang quản trị (React, TanStack Router + Query, shadcn/ui) | http://localhost:5173 |
-| `apps/landing` | Trang giới thiệu, blog, changelog, trang duyệt đăng nhập (Astro) | http://localhost:4321 |
+| `apps/landing` | Trang giới thiệu, blog, changelog, đăng nhập web và duyệt thiết bị (Astro) | http://localhost:4321 |
 | `packages/contracts` | Schema Zod dùng chung cho cả ba app | |
 | `config/environments.ts` | Tên miền và tài nguyên của từng môi trường | |
 
@@ -72,7 +72,7 @@ Làm từng môi trường một. Ví dụ dưới đây là `staging`; với pr
 1. Kiểm tra tên miền trong `config/environments.ts`. Tên miền phải nằm trong tài khoản Cloudflare của bạn. Với tài khoản mới, bật R2 và Zero Trust, rồi mở trang Workers trong bảng điều khiển một lần để có subdomain `workers.dev`. Thiếu subdomain này thì lịch chạy và hàng đợi không gắn được.
 2. Bật Email Sending cho tên miền của `emailFrom`. Gói Workers Free chỉ gửi được tới địa chỉ đã xác minh trong tài khoản; gửi cho mọi người dùng cần gói Workers Paid.
 3. Tạo ứng dụng Cloudflare Access (self-hosted) cho tên miền CMS và chọn ai được vào. Điền `teamDomain` và `aud` vào `config/environments.ts`. Bỏ trống thì API quản trị từ chối mọi yêu cầu.
-   Bật đăng nhập Firebase cho trang `/device` theo [phần bên dưới](#đăng-nhập-firebase). Bỏ qua thì người dùng chỉ có mã qua email.
+   Bật đăng nhập Firebase cho landing và trang `/device` theo [phần bên dưới](#đăng-nhập-firebase). Bỏ qua thì người dùng chỉ có mã qua email.
 4. Đăng nhập, tạo database và hàng đợi cho job AI. R2 bucket được tạo tự động khi deploy.
 
    ```bash
@@ -99,7 +99,7 @@ Làm từng môi trường một. Ví dụ dưới đây là `staging`; với pr
 
 Làm trong [Firebase Console](https://console.firebase.google.com):
 
-1. **Authentication > Sign-in method**: bật Google và Email/Password. Trang `/device` chỉ dùng hai cách này.
+1. **Authentication > Sign-in method**: bật Google và Email/Password. Landing chỉ dùng hai cách này của Firebase.
 2. **Authentication > Settings > Authorized domains**: thêm tên miền landing của môi trường, và `localhost` nếu muốn thử ở máy local.
 3. **Authentication > Settings > User account linking**: giữ mỗi email một tài khoản.
 4. **Project settings > Your apps**: tạo ứng dụng web, chép `projectId`, `apiKey`, `authDomain` vào `firebase` trong `config/environments.ts`. Ba giá trị này không phải bí mật và được commit. Không cần service account.

@@ -61,7 +61,17 @@ try {
       assert.match(page(""), /Câu hỏi mẫu\?/);
       assert.match(page("changelog"), /Bản mẫu đầu tiên/);
       assert.match(page("blog/bai-mau"), /Bài viết mẫu/);
+      for (const path of ["", "blog", "blog/bai-mau", "changelog"]) {
+        const html = page(path);
+        assert.match(html, /data-account-trigger/);
+        assert.match(html, /data-step="account"/);
+        assert.match(html, /data-step="email"/);
+        assert.doesNotMatch(html, /data-step="code"/);
+      }
       assert.ok(page("device").includes(`data-api="${apiOrigin}"`));
+      assert.match(page("device"), /data-step="code"/);
+      assert.match(page("device"), /data-step="confirm"/);
+      assert.doesNotMatch(page("device"), /data-account-trigger/);
     });
 
     await check("trình duyệt ở landing được phép gọi API đăng nhập", async () => {

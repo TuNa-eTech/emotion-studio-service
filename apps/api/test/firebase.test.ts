@@ -50,6 +50,19 @@ const me = async (token: string) =>
 const sessionOf = (response: Response) => response.headers.get("set-auth-token") ?? "";
 
 describe("đăng nhập qua Firebase", () => {
+  it("landing đọc và kết thúc phiên web bằng cookie mà không cần mã thiết bị", async () => {
+    const email = "landing@example.com";
+    const response = await exchange(idToken("uid-landing", email));
+    const headers = { Cookie: (response.headers.get("set-cookie") ?? "").split(";")[0] ?? "" };
+    const session = async () => (await publicFetch("/auth/get-session", { headers })).json();
+    expect(await session()).toMatchObject({
+      user: { email },
+      session: { expiresAt: expect.any(String) },
+    });
+    expect((await postAuth("/sign-out", {}, headers)).status).toBe(200);
+    expect(await session()).toBeNull();
+  });
+
   it("tạo tài khoản, đặt cookie và duyệt được app desktop", async () => {
     const response = await exchange(idToken("uid-moi", "Moi@Example.com"));
     expect(response.status).toBe(200);
