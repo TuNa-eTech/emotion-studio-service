@@ -43,6 +43,7 @@ export const CreditEntryKind = z.enum(["grant", "hold", "settle", "expire", "adj
 export type CreditEntryKind = z.infer<typeof CreditEntryKind>;
 
 export const CreditSource = z.enum(["manual", "topup", "trial", "pro"]);
+export type CreditSource = z.infer<typeof CreditSource>;
 export const CreditAllocation = z.object({
   source: CreditSource,
   expiresAt: Timestamp.nullable(),
@@ -79,3 +80,21 @@ export const GrantCredits = z
   })
   .meta({ id: "GrantCredits" });
 export type GrantCredits = z.infer<typeof GrantCredits>;
+
+// Chỉ API quản trị trả mã và số dư lô, không trả mã đơn hoặc khóa nghiệp vụ.
+const AdminLot = z.object({
+  id: Id,
+  amount: Credits,
+  remaining: Credits,
+  held: Credits,
+  spent: Credits,
+  frozen: z.boolean(),
+  expired: Credits,
+  reversed: Credits,
+});
+export const AdminCreditEntry = CreditEntry.extend({
+  lot: AdminLot.nullable(),
+  allocations: z.array(CreditAllocation.extend({ lot: AdminLot })).optional(),
+});
+export type AdminCreditEntry = z.infer<typeof AdminCreditEntry>;
+export const AdminLedgerPage = z.object({ items: z.array(AdminCreditEntry), next: Id.nullable() });

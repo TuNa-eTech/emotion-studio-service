@@ -76,8 +76,8 @@ async function test() {
         .manualCredits,
       20000,
     );
-    // Bản nháp có model bật nhưng thiếu bộ xử lý media phải bị chặn trên nhánh core.
-    if (process.env.CMS_CORE_ONLY === "1") {
+    // Chỉ dùng model mô phỏng trong ứng dụng thử mới.
+    {
       await input("Cho phép sử dụng dịch vụ AI").check();
       await input("Bật mức này").check();
       await reason();
@@ -85,8 +85,14 @@ async function test() {
       await btn("Công bố bản 3").waitFor();
       await reason();
       await btn("Công bố bản 3").click();
-      await p.locator("main [role=alert]").waitFor();
-      assert.equal((await (await p.request.get(api + "/settings/catalog")).json()).published.revision, 2);
+      if (process.env.CMS_CORE_ONLY === "1") {
+        await p.locator("main [role=alert]").waitFor();
+        assert.equal((await (await p.request.get(api + "/settings/catalog")).json()).published.revision, 2);
+      } else {
+        await see("Bản 4 đang bật");
+        const live = (await (await p.request.get(api + "/settings/catalog")).json()).published.settings.value;
+        assert(live.enabled && live.models[0].enabled && live.models[0].model === "fixture");
+      }
     }
     await tab("Trial");
     await fill("Credit mỗi tháng", "450000");
@@ -126,6 +132,26 @@ async function test() {
     await see("Số ví");
     await p.getByRole("combobox", { name: "Tài khoản" }).selectOption({ index: 1 });
     await see("Khả dụng");
+    await see("Chưa có bút toán");
+    const user = await p.getByRole("combobox", { name: "Tài khoản" }).inputValue();
+    const email = (await (await p.request.get(root + "/api/users")).json()).find((x) => x.id === user).email;
+    assert(email.endsWith("@localhost.test"));
+    for (let i = 0; i < 21; i++)
+      assert.equal(
+        (
+          await p.request.post(root + "/api/apps/" + slug + "/credits/grants", {
+            data: { email, requestKey: crypto.randomUUID(), amount: 100, note: "Thử phân trang" },
+          })
+        ).status(),
+        200,
+      );
+    await p.reload();
+    await p.getByRole("combobox", { name: "Tài khoản" }).selectOption(user);
+    await btn("Cũ hơn").click();
+    await see("Trang 2");
+    await p.locator("main summary").first().click();
+    await see("Số dư sau giao dịch");
+    await see("Còn lại");
     await shot("wallet");
     await tab("Tác vụ");
     await see("Không có tác vụ");
@@ -134,33 +160,31 @@ async function test() {
     await see("connection.create");
     await shot("audit");
     console.log("Core OK");
-    let current = { paused: true, dailyMicros: 0, maxConcurrent: 1, maxPerMinute: 1, unknownCostLimitMicros: null };
-    await p.route("**/ai/safety", async (r) => {
-      if (r.request().method() === "PUT") {
-        const { reason, ...next } = r.request().postDataJSON();
-        assert(reason.length >= 3);
-        current = next;
-      }
-      await r.fulfill({ json: current });
-    });
+    const safety = async () => (await p.request.get(api + "/safety")).json();
+    assert.equal((await safety()).revision, 0);
     await tab("An toàn");
     await fill("Trần ngày (USD)", "3.5");
     await input("Tạm dừng yêu cầu mới").uncheck();
     await reason();
     await btn("Lưu giới hạn").click();
     await btn("Dừng khẩn cấp").waitFor();
-    assert.equal(current.dailyMicros, 3500000);
+    assert.equal((await safety()).dailyMicros, 3500000);
     await reason();
     await btn("Dừng khẩn cấp").click();
     await see("Đang tạm dừng");
-    assert.equal(current.paused, true);
+    assert.equal((await safety()).paused, true);
+    assert.equal((await safety()).revision, 2);
     await shot("safety");
+    await p.goto(root + "/apps/" + slug + "/billing");
+    await see("Đang đóng bán");
+    await shot("billing");
+    await p.goto(path);
     // Giao dịch kiểm tra trên hợp đồng AdminAiJob, không tạo tác vụ thật.
     const now = new Date().toISOString();
     const job = {
       id: crypto.randomUUID(),
       status: "needs_review",
-      capability: "image.generate.v1",
+      capability: "video.generate.v1",
       provider: "simulated",
       version: crypto.randomUUID(),
       model: "fixture",
@@ -171,10 +195,16 @@ async function test() {
       createdAt: now,
       finishedAt: null,
       resultUrl: null,
-      providerRequestId: null,
+      providerRequestId: "fixture",
+      canRecheck: true,
       error: null,
     };
     await p.route("**/ai/jobs*", (r) => r.fulfill({ json: [job] }));
+    await p.route("**/ai/jobs/*/recheck", async (r) => {
+      assert.deepEqual(Object.keys(r.request().postDataJSON()), ["reason"]);
+      job.error = "Chưa có bằng chứng mới";
+      await r.fulfill({ json: job });
+    });
     await p.route("**/ai/jobs/*/resolve", async (r) => {
       assert.equal(r.request().postDataJSON().outcome, "billed_failure");
       Object.assign(job, { status: "failed", chargedCredits: 25, refundedCredits: 75, finishedAt: now });
@@ -194,6 +224,19 @@ async function test() {
     });
     await tab("Tác vụ");
     await p.locator("main summary").first().click();
+    const trace = new URL(await p.getByRole("link", { name: "Lịch sử chi phí tác vụ" }).getAttribute("href"), root);
+    assert.equal(trace.pathname, "/apps/" + slug + "/reports");
+    assert.equal(trace.searchParams.get("tab"), "usage");
+    assert.deepEqual(JSON.parse(trace.searchParams.get("filter")), {
+      jobId: job.id,
+      from: "1970-01-01",
+      to: "9999-12-31",
+    });
+    await p.getByText("Tra cứu video đã gửi").click();
+    await p.locator("details details input[name=reason]").fill("Tra cứu theo mã video");
+    await btn("Yêu cầu tra cứu").click();
+    await see("Chưa có bằng chứng mới");
+    assert.equal(job.chargedCredits, null);
     await p.getByRole("combobox", { name: "Kết luận theo bằng chứng" }).selectOption("billed_failure");
     await reason();
     await btn("Ghi kết luận").click();

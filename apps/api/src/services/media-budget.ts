@@ -1,5 +1,7 @@
+import { guard, stale } from "./ledger.ts";
+import { AppError } from "../lib/errors.ts";
 import { MediaSafety, type UpdateMediaSafety } from "@app-hub/contracts";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { getTableColumns, and, eq, isNull, sql } from "drizzle-orm";
 import { parseMedia, supportsMedia, unsupported, type MediaSelection } from "../ai/media-options.ts";
 import type { Db } from "../db/client.ts";
 import {
@@ -15,34 +17,47 @@ import { HOUR } from "./media-assets.ts";
 import type { Owner } from "./media-runtime.ts";
 
 const closed: MediaSafety = {
+  revision: 0,
   paused: true,
   dailyMicros: 0,
   unknownCostLimitMicros: null,
   maxConcurrent: 1,
   maxPerMinute: 1,
 };
+// Nhật ký chỉ thêm, tăng đúng một lần trong cùng giao dịch với cấu hình.
+const safetyRevision = (appId: string) => sql<number>`(SELECT COUNT(*) FROM media_safety_audit WHERE appId=${appId})`;
 export async function readSafety(db: Db, appId: string) {
-  const row = await db.select().from(mediaSafety).where(eq(mediaSafety.appId, appId)).get();
+  const row = await db
+    .select({ ...getTableColumns(mediaSafety), revision: safetyRevision(appId) })
+    .from(mediaSafety)
+    .where(eq(mediaSafety.appId, appId))
+    .get();
   if (!row) return closed;
   const { paused, dailyMicros, maxConcurrent, maxPerMinute, unknownCostLimitMicros } = row;
-  return { paused, dailyMicros, maxConcurrent, maxPerMinute, unknownCostLimitMicros };
+  return { revision: row.revision, paused, dailyMicros, maxConcurrent, maxPerMinute, unknownCostLimitMicros };
 }
 
 export async function updateSafety(db: Db, appId: string, actor: string, change: UpdateMediaSafety) {
-  const { reason, ...settings } = change;
-  const value = MediaSafety.parse(settings);
+  const { reason, revision, ...value } = change;
+  const saved = MediaSafety.parse({ ...value, revision: revision + 1 });
   // Mỗi lần tắt tạo một thế hệ khác. Bật lại không hồi sinh lệnh chưa gửi trước khi tắt.
-  await db.batch([
-    db.insert(mediaSafetyAudit).values({ appId, actor, settings: value, reason }),
-    db
-      .insert(mediaSafety)
-      .values({ appId, ...value, epoch: value.paused ? 1 : 0 })
-      .onConflictDoUpdate({
-        target: mediaSafety.appId,
-        set: { ...value, epoch: sql`${mediaSafety.epoch} + ${Number(value.paused)}` },
-      }),
-  ]);
-  return value;
+  try {
+    await db.batch([
+      guard(db, sql`${safetyRevision(appId)}=${revision}`),
+      db.insert(mediaSafetyAudit).values({ appId, actor, settings: saved, reason }),
+      db
+        .insert(mediaSafety)
+        .values({ appId, ...value, epoch: value.paused ? 1 : 0 })
+        .onConflictDoUpdate({
+          target: mediaSafety.appId,
+          set: { ...value, epoch: sql`${mediaSafety.epoch} + ${Number(value.paused)}` },
+        }),
+    ]);
+  } catch (e) {
+    if (stale(e)) throw new AppError("conflict", "Giới hạn đã thay đổi, hãy tải lại");
+    throw e;
+  }
+  return saved;
 }
 
 export type ProviderCall = typeof providerCalls.$inferSelect;

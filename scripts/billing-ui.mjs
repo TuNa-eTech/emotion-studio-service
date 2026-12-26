@@ -1,6 +1,9 @@
 // Chạy với Playwright cục bộ và pnpm dev ở DEV_PORT_OFFSET=500. Không gửi yêu cầu đến Polar.
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
+const offset = Number(process.env.DEV_PORT_OFFSET ?? 500);
+const landing = "http://localhost:" + (4321 + offset),
+  cms = "http://localhost:" + (5173 + offset);
 const { chromium } = createRequire(import.meta.url)("playwright");
 const browser = await chromium.launch({ channel: "chrome" });
 const id = "12345678-1234-4123-a123-123456789012",
@@ -119,7 +122,7 @@ try {
       }
       if (path.startsWith("/v1/")) {
         const headers = {
-          "access-control-allow-origin": "http://localhost:4821",
+          "access-control-allow-origin": landing,
           "access-control-allow-credentials": "true",
           "access-control-allow-headers": "content-type",
           "access-control-allow-methods": "POST,GET,OPTIONS",
@@ -192,7 +195,7 @@ try {
       }
       return r.continue();
     });
-    const profile = "http://localhost:4821/profile/";
+    const profile = landing + "/profile/";
     await page.goto(profile + "?customer_session_token=test&status=paid&checkout=" + id + "#test");
     await has("Confirming payment");
     assert.equal(page.url(), profile);
@@ -242,8 +245,9 @@ try {
     failed = false;
     await btn("Try again").click();
     await has("New purchases are paused");
-    await page.goto("http://localhost:5673/apps/emotion-studio/billing");
+    await page.goto(cms + "/apps/emotion-studio/billing");
     await has("Chưa công bố");
+    assert(await btn("Bật bán trong ứng dụng").isDisabled());
     await shot("overview");
     await btn("Bảng giá").click();
     await page.getByText("Sửa giá và sản phẩm").click();
@@ -271,7 +275,7 @@ try {
     await page.reload();
     await has("Bạn cần quyền");
     assert.equal(await btn("Đối soát").count(), 0);
-    await page.goto("http://localhost:5673/apps/second/billing");
+    await page.goto(cms + "/apps/second/billing");
     await has("Bạn không có quyền");
     assert.equal(await btn("Bảng giá").count(), 0);
     await page.close();

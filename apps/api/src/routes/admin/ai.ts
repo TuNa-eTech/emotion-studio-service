@@ -1,8 +1,18 @@
 import { requireStudioRole } from "../../auth/studio.ts";
-import { AdminAiJob, AiJobStatus, CreditBalance, GrantCredits, Id, ResolveAiJob, Slug } from "@app-hub/contracts";
+import { recheckMedia } from "../../services/media-worker.ts";
+import {
+  RecheckAiJob,
+  AdminAiJob,
+  AiJobStatus,
+  CreditBalance,
+  GrantCredits,
+  Id,
+  ResolveAiJob,
+  Slug,
+} from "@app-hub/contracts";
 import { createRoute, z } from "@hono/zod-openapi";
 import { createRouter, errorResponses, jsonBody, jsonResponse } from "../../lib/http.ts";
-import { listJobs, resolveJob } from "../../services/ai-jobs.ts";
+import { adminJob, listJobs, resolveJob } from "../../services/ai-jobs.ts";
 import { requireApp } from "../../services/apps.ts";
 import { grantCredits } from "../../services/credits.ts";
 
@@ -34,6 +44,23 @@ export const aiRoutes = createRouter()
       const app = await requireApp(c.var.db, c.req.valid("param").app);
       requireStudioRole(c.env, c.var.admin.email, app.id, "view");
       return c.json(await listJobs(c.env, c.var.db, app, c.req.valid("query").status), 200);
+    },
+  )
+  .openapi(
+    createRoute({
+      method: "post",
+      path: "/apps/{app}/ai/jobs/{id}/recheck",
+      request: { params: params.extend({ id: Id }), body: jsonBody(RecheckAiJob) },
+      responses: { 200: jsonResponse(AdminAiJob, "Đã yêu cầu kiểm tra video"), ...errorResponses },
+    }),
+    async (c) => {
+      const { app: slug, id } = c.req.valid("param");
+      const app = await requireApp(c.var.db, slug);
+      const actor = c.var.admin.email;
+      requireStudioRole(c.env, actor, app.id, "review");
+      requireStudioRole(c.env, actor, app.id, "view");
+      await recheckMedia(c.env, c.var.db, app.id, id, actor, c.req.valid("json").reason);
+      return c.json(await adminJob(c.env, c.var.db, app, id), 200);
     },
   )
   .openapi(

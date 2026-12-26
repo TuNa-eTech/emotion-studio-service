@@ -1,5 +1,8 @@
 import {
+  RecheckAiJob,
   AdminAiJob,
+  MediaSafety as policy,
+  UpdateMediaSafety,
   StudioAuditEntry,
   AdjustAiJob,
   AiAccess,
@@ -13,7 +16,7 @@ import { z } from "zod";
 import { Section } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { request, ApiRequestError } from "@/lib/api";
+import { request } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 import { usersQuery } from "@/lib/queries";
 import {
@@ -31,16 +34,9 @@ import {
   row,
   useAction,
 } from "./shared";
+import { Ledger } from "./ledger";
 import { operations } from "./catalog";
 
-// Đồng bộ với MediaSafety của nhánh media, chuyển sang import khi tích hợp.
-const policy = z.strictObject({
-  paused: z.boolean(),
-  dailyMicros: z.int().min(0).max(1e12),
-  maxConcurrent: z.int().positive().max(1000),
-  maxPerMinute: z.int().positive().max(1000),
-  unknownCostLimitMicros: z.int().positive().max(1e12).nullable(),
-});
 type Policy = z.infer<typeof policy>;
 function Budget({ initial }: { initial: Policy }) {
   const { app, roles } = useContext(Studio);
@@ -58,9 +54,7 @@ function Budget({ initial }: { initial: Policy }) {
         const next = emergency ? { ...initial, paused: true } : v;
         void action.run(
           async () => {
-            const input = policy.extend({ reason: z.string().trim().min(3).max(500) }).parse({ ...next, reason });
-            const current = await request(policy, "GET", path);
-            if (JSON.stringify(current) !== JSON.stringify(initial)) throw new ApiRequestError(409, "");
+            const input = UpdateMediaSafety.parse({ ...next, reason });
             await request(policy, "PUT", path, input);
           },
           "Đã lưu giới hạn",
@@ -198,6 +192,7 @@ export function Wallet() {
         </Result>
         {user && <Access id={user} />}
       </Section>
+      {user && <Ledger key={user} user={user} />}
       <Section title="Đối chiếu sổ theo từng nhóm ví">
         <Result query={audit}>
           {(a) => (
@@ -297,6 +292,45 @@ function Review({ j }: { j: AdminAiJob }) {
     </form>
   );
 }
+function Trace({ j }: { j: AdminAiJob }) {
+  const { app, roles } = useContext(Studio);
+  const action = useAction();
+  const filter = encodeURIComponent(JSON.stringify({ jobId: j.id, from: "1970-01-01", to: "9999-12-31" }));
+  return (
+    <div className="space-y-3">
+      <a
+        className="font-medium text-accent-foreground underline"
+        href={"/apps/" + encodeURIComponent(app) + "/reports?tab=usage&filter=" + filter}
+      >
+        Lịch sử chi phí tác vụ
+      </a>
+      {j.status === "succeeded" && <p>Tác vụ đã hoàn tất. Chỉ chủ tài khoản có thể yêu cầu tải kết quả còn hạn.</p>}
+      {j.canRecheck && j.providerRequestId && j.status === "needs_review" && roles.includes("review") && (
+        <details>
+          <summary>Tra cứu video đã gửi</summary>
+          <form
+            className="space-y-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const reason = new FormData(e.currentTarget).get("reason");
+              void action.run(
+                () =>
+                  request(AdminAiJob, "POST", base(app) + "jobs/" + j.id + "/recheck", RecheckAiJob.parse({ reason })),
+                "Đã yêu cầu tra cứu. Làm mới để xem kết quả.",
+                "Tra cứu mã " + j.providerRequestId + " và nhận lại tệp nếu có? Máy chủ sẽ quyết toán theo bằng chứng.",
+              );
+            }}
+          >
+            <p>Chỉ tra cứu mã cũ. Nếu có kết quả, máy chủ lưu vào vùng riêng của người dùng.</p>
+            <Reason />
+            <Button disabled={action.busy}>Yêu cầu tra cứu</Button>
+            {action.feedback}
+          </form>
+        </details>
+      )}
+    </div>
+  );
+}
 export function Jobs() {
   const { app, roles } = useContext(Studio);
   const [status, select] = useState<AiJobStatus | "">("needs_review");
@@ -349,6 +383,7 @@ export function Jobs() {
                       Lỗi: j.error ?? "Chưa có",
                     }}
                   />
+                  <Trace j={j} />
                   <Result query={audit}>
                     {(events) =>
                       events

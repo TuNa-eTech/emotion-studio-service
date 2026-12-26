@@ -17,3 +17,13 @@
 .billing :is(summary, input, select, button) {
   scroll-margin-block: 5rem;
 }
+
+@media (min-width: 64rem) {
+  header.sticky:has(+ main .billing) {
+    position: relative;
+  }
+}
+
+.billing :is(input, select, textarea) {
+  border-color: var(--muted-foreground);
+}

@@ -5,7 +5,8 @@ import { creditsFor } from "../ai/pricing.ts";
 import { type AiOutput, ProviderRejected } from "../ai/provider.ts";
 import { type Providers, providersFor } from "../ai/registry.ts";
 import type { Db } from "../db/client.ts";
-import { aiJobs, creditAccounts, user } from "../db/schema/index.ts";
+import { pollable } from "./media-worker.ts";
+import { aiJobs, creditAccounts, user, mediaSteps } from "../db/schema/index.ts";
 import { AppError, notFound } from "../lib/errors.ts";
 import { admit, lookupJob } from "./admission.ts";
 import { media } from "./media-port.ts";
@@ -176,9 +177,10 @@ export async function sweepJobs(env: Env, db: Db, now = new Date()): Promise<voi
 
 const joined = (db: Db) =>
   db
-    .select({ job: aiJobs, user })
+    .select({ job: aiJobs, user, stepReason: mediaSteps.reason })
     .from(aiJobs)
     .innerJoin(creditAccounts, eq(creditAccounts.id, aiJobs.accountId))
+    .leftJoin(mediaSteps, eq(mediaSteps.jobId, aiJobs.id))
     .innerJoin(user, eq(user.id, creditAccounts.userId))
     .$dynamic();
 
@@ -218,10 +220,13 @@ export async function serveResult(
   });
 }
 
-type Joined = { job: JobRow; user: typeof user.$inferSelect };
+type Joined = { stepReason: string | null; job: JobRow; user: typeof user.$inferSelect };
 
 const toAdminJob = (row: Joined, app: AppRef, env: Env): AdminAiJob => ({
   ...toAiJob(row.job, app.slug, env.API_ORIGIN),
+  resultUrl: null,
+  canRecheck:
+    row.job.status === "needs_review" && !!row.job.providerRequestId && !!row.stepReason?.startsWith(pollable),
   user: toUser(row.user),
   provider: row.job.provider,
   ...(row.job.snapshot && {

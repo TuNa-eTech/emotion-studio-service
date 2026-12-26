@@ -62,8 +62,9 @@ export async function setup() {
     note: "Thử",
   });
   const { id: accountId } = await ensureAccount(db, owner.appId, owner.userId);
+  let revision = 0;
   const safety = (changes: Partial<typeof policy> = {}) =>
-    admin("PUT", `/apps/${slug}/ai/safety`, { ...policy, ...changes });
+    admin("PUT", `/apps/${slug}/ai/safety`, { ...policy, ...changes, revision: revision++ });
   await safety();
 
   // Mô phỏng hai cổng của core bằng cùng giao dịch D1. Không cấp quyền hay

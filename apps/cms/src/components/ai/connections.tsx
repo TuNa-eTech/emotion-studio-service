@@ -172,6 +172,7 @@ const actions: Record<string, string> = {
   "connection.rotate": "Thay khóa",
   "connection.enable": "Bật kết nối",
   "connection.disable": "Tắt kết nối",
+  "job.recheck": "Tra cứu video",
   "job.resolve.unbilled": "Không tính phí",
   "job.resolve.billed_failure": "Thất bại có phí",
 };

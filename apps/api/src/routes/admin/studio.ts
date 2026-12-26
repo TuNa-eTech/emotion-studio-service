@@ -1,4 +1,7 @@
+import { adminLedger } from "../../services/credits.ts";
 import {
+  AdminLedgerPage,
+  CreditPage,
   AdjustAiJob,
   AdminAiJob,
   AiAccess,
@@ -274,5 +277,21 @@ studioRoutes.openapi(
     const { app: slug, userId } = c.req.valid("param");
     const app = await authorize(c, slug, "view");
     return c.json(await inspectAccess(c.var.db, app.id, userId), 200);
+  },
+);
+
+studioRoutes.openapi(
+  createRoute({
+    method: "get",
+    path: `${root}/users/{userId}/entries`,
+    request: { params: params.extend({ userId: z.string().min(1).max(200) }), query: CreditPage },
+    responses: { 200: jsonResponse(AdminLedgerPage, "Sổ credit theo tài khoản và ứng dụng"), ...errorResponses },
+  }),
+  async (c) => {
+    const { app: slug, userId } = c.req.valid("param");
+    const app = await authorize(c, slug, "view");
+    return c.json(await adminLedger(c.var.db, app.id, userId, c.req.valid("query")), 200, {
+      "Cache-Control": "private, no-store",
+    });
   },
 );

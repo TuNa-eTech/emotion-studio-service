@@ -6,7 +6,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { httpProvider } from "../src/ai/media-provider.ts";
 import { simulated } from "../src/ai/simulated.ts";
 import { createDb } from "../src/db/client.ts";
-import { mediaSteps, providerCalls } from "../src/db/schema/index.ts";
+import { mediaSteps, providerCalls, studioAudit } from "../src/db/schema/index.ts";
 import { createAdminApp } from "../src/routes/admin/index.ts";
 import { createPublicApp } from "../src/routes/public/index.ts";
 import { requireApp } from "../src/services/apps.ts";
@@ -37,6 +37,7 @@ const cases = [
   ["speech.generate.v1", [], "ok"],
   ["video.generate.v1", [], "vilao"],
   ["video.generate.v1", [], "ambiguous"],
+  ["video.generate.v1", [], "recover"],
   ["video.generate.v1", [], "refund"],
   ["video.generate.v1", [], "partial"],
   ["video.generate.v1", [], "freeFailure"],
@@ -136,6 +137,7 @@ it.each(cases)(
     const draft = await saved.json<{ revision: number; draft: { id: string } }>();
     await manage("POST", "/settings/catalog/publish", { revision: draft.revision, version: draft.draft.id, reason });
     const safety = {
+      revision: 0,
       paused: false,
       reason,
       dailyMicros: 10000,
@@ -179,7 +181,7 @@ it.each(cases)(
       cost: { credits: 0.88 },
       output: ["https://dnznrvs05pmza.cloudfront.net/clip.mp4"],
     };
-    const success = resultType === "ok" || resultType === "vilao";
+    const success = resultType === "recover" || resultType === "ok" || resultType === "vilao";
     const responses =
       resultType === "ambiguous"
         ? [new Response(null, { status: 503, headers: { "x-request-id": "pending-proof" } })]
@@ -230,7 +232,29 @@ it.each(cases)(
     await process();
     if (video) {
       await manage("PATCH", "/connections/" + providerAccountId, { revision: 1, secret: crypto.randomUUID(), reason });
-      await manage("PUT", "/safety", { ...safety, paused: true });
+      await manage("PUT", "/safety", { ...safety, revision: 1, paused: true });
+      if (resultType === "recover") {
+        const path = "/jobs/" + id + "/recheck";
+        await db
+          .update(mediaSteps)
+          .set({ nextAt: new Date(0), deadline: new Date(0) })
+          .where(eq(mediaSteps.jobId, id));
+        await process();
+        expect(await (await request("GET", "/jobs/" + id)).json()).toMatchObject({ status: "needs_review" });
+        await manage("POST", path, { reason });
+        await manage("POST", path, { reason }, 409);
+        responses.unshift(Response.json({ id: "fixture", status: "RUNNING" }));
+        await process();
+        expect(await (await request("GET", "/jobs/" + id)).json()).toMatchObject({
+          status: "needs_review",
+          chargedCredits: null,
+        });
+        await manage("POST", path, { reason });
+        expect(await db.select().from(studioAudit).where(eq(studioAudit.subject, id))).toMatchObject([
+          { action: "job.recheck", reason },
+          { action: "job.recheck", reason },
+        ]);
+      }
       for (let i = 0; i < (resultType === "vilao" ? 2 : 1); ++i) {
         await db
           .update(mediaSteps)
@@ -239,6 +263,7 @@ it.each(cases)(
         await process();
       }
       if (resultType === "ambiguous") {
+        await manage("POST", "/jobs/" + id + "/recheck", { reason }, 409);
         const status = await request("GET", "/jobs/" + id);
         expect(await status.json()).toMatchObject({ status: "needs_review", chargedCredits: null });
         const call = await db.select().from(providerCalls).where(eq(providerCalls.jobId, id)).get();
@@ -273,14 +298,18 @@ it.each(cases)(
       status: success ? "succeeded" : "failed",
       chargedCredits: success ? 20000 : resultType === "partial" ? 5000 : 0,
     });
+    if (resultType === "recover") {
+      await manage("POST", "/jobs/" + id + "/recheck", { reason }, 409);
+      const jobs = await request("GET", "/jobs", undefined, 200, true);
+      expect(await jobs.json()).toMatchObject([{ id, status: "succeeded", resultUrl: null, canRecheck: false }]);
+    }
     const file = await request("GET", "/jobs/" + id + "/result", undefined, success ? 200 : 404);
     if (success) expect(file.headers.get("cache-control")).toContain("no-store");
     const calls = await db.select().from(providerCalls).where(eq(providerCalls.jobId, id));
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({
       estimatedMicros: 10000,
-      actualMicros:
-        resultType === "freeFailure" || resultType === "ambiguous" ? 0 : provider === "runway" ? 8800 : null,
+      actualMicros: resultType === "freeFailure" || resultType === "ambiguous" ? 0 : provider === "runway" ? 8800 : null,
     });
     expect(calls[0]!.closedAt).toBeTruthy();
     expect(transport.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1);

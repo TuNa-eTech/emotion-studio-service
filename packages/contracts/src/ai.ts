@@ -130,6 +130,7 @@ export type AiJob = z.infer<typeof AiJob>;
 
 /** Thêm chi tiết để đối chiếu với nhà cung cấp. Không trả cho người dùng app. */
 export const AdminAiJob = AiJob.extend({
+  canRecheck: z.boolean().optional(),
   user: User,
   provider: z.string(),
   providerAccountId: Id.optional(),
@@ -151,3 +152,5 @@ export const ResolveAiJob = z
 export type ResolveAiJob = z.infer<typeof ResolveAiJob>;
 export const AdjustAiJob = z.strictObject({ requestKey: Id, amount: z.int().positive(), reason: Reason });
 export type AdjustAiJob = z.infer<typeof AdjustAiJob>;
+
+export const RecheckAiJob = z.strictObject({ reason: Reason });

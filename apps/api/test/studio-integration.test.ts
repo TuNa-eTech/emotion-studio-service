@@ -14,6 +14,7 @@ import { createAdminApp } from "../src/routes/admin/index.ts";
 import { readWallet } from "../src/services/studio-access.ts";
 import { buy, db, envelope, newBuyer, openWorkerShop, replay, sign } from "./billing-helpers.ts";
 import { proOrder, type Recorded, subscription } from "./fixtures/polar-events.ts";
+import { admin, createTestApp } from "./helpers.ts";
 import samples from "./fixtures/media-samples.json";
 
 afterEach(() => vi.restoreAllMocks());
@@ -24,6 +25,7 @@ const provider = "vilao";
 const model = "gpt-image-2";
 const request = { capability, input: { prompt: "Bầu trời sáng", aspectRatio: "2:3" } };
 const safety = {
+  revision: 0,
   paused: false,
   reason,
   dailyMicros: 100_000,
@@ -239,6 +241,35 @@ it("đơn Pro ký thật → giữ tiền → Queue → HTTP mô phỏng → t�
     chargedCredits: 20_000,
     outputs: [{ index: 0, mimeType: "image/png" }],
   });
+  const path = "/ai/users/" + shop.user.id + "/entries?limit=1";
+  await manage(path, "GET", undefined, 403, grants("review"));
+  const first = await (await manage(path, "GET")).json<{ next: string; items: { id: string }[] }>();
+  expect(first.items).toMatchObject([
+    {
+      kind: "settle",
+      jobId: id,
+      allocations: [{ source: "pro", held: 20000, charged: 20000, lot: { amount: 2800000, spent: 20000 } }],
+    },
+  ]);
+  expect(first.next).toBe(first.items[0]?.id);
+  const other = await createTestApp();
+  expect(await admin("GET", "/apps/" + other + path)).toEqual({ items: [], next: null });
+  await admin("POST", "/apps/" + other + "/ai/jobs/" + id + "/recheck", { reason }, 404);
+  const wrongGrant = JSON.stringify({ "editor@example.org": { [crypto.randomUUID()]: ["view"] } });
+  await manage(path, "GET", undefined, 403, wrongGrant);
+  await manage("/billing/overview", "GET", undefined, 403, wrongGrant);
+  const personal = await fetchRoute("/v1/me/apps/" + shop.slug + "/credits/entries", "GET", {
+    Authorization: "Bearer " + shop.token,
+  });
+  expect(personal.status).toBe(200);
+  expect(await personal.text()).not.toContain('"lot":');
+  expect(await (await manage(path + "&before=" + first.next, "GET")).json()).toMatchObject({
+    items: [{ kind: "hold", jobId: id }],
+  });
+  expect(await (await manage("/ai/users/" + trial.user.id + "/entries?before=" + first.next, "GET")).json()).toEqual({
+    items: [],
+    next: null,
+  });
   const url = done.outputs![0]!.resultUrl;
   expect(new URL(url, env.API_ORIGIN).origin).toBe(env.API_ORIGIN);
   const download = (bearer?: string) => fetchRoute(url, "GET", bearer ? { Authorization: "Bearer " + bearer } : {});
@@ -248,7 +279,7 @@ it("đơn Pro ký thật → giữ tiền → Queue → HTTP mô phỏng → t�
   expect(result.status).toBe(200);
   expect(result.headers.get("Cache-Control")).toContain("no-store");
   expect(new Uint8Array(await result.arrayBuffer()).toBase64()).toBe(samples.portrait);
-  await manage("/ai/safety", "PUT", { ...safety, paused: true });
+  await manage("/ai/safety", "PUT", { ...safety, revision: 1, paused: true });
   expect(await client("/jobs", job, 202)).toMatchObject({ id, status: "succeeded" });
   await queue(id);
   expect(providerHttp).toHaveBeenCalledTimes(1);
@@ -264,7 +295,7 @@ it("đơn Pro ký thật → giữ tiền → Queue → HTTP mô phỏng → t�
   await manage("/licenses", "POST", { email: trial.user.email, plan: "trial", expiresAt: null }, 201);
   await client("/quotes", intent, 403, trial.token);
   await configure("trial", { enabled: true, credits: 400_000, limits: { image: 1, video: 0, audio: 0 } });
-  await manage("/ai/safety", "PUT", safety);
+  await manage("/ai/safety", "PUT", { ...safety, revision: 2 });
   const trialQuote = await client<AiQuote>("/quotes", intent, 200, trial.token);
   const trialJob = await client<AiJob>("/jobs", { ...intent, quoteId: trialQuote.quoteId }, 202, trial.token);
   expect(trialJob.id).not.toBe(id);
@@ -289,6 +320,8 @@ it("mất phản hồi giữ nguyên khoản chờ cho người được phân q
   expect((await access()).heldCredits).toBe(20_000);
   const review = "/ai/jobs/" + id + "/resolve";
   const decision = { outcome: "billed_failure", reason: "Đã xác nhận phí" };
+  await manage("/ai/jobs/" + id + "/recheck", "POST", { reason }, 403, grants("view"));
+  await manage("/ai/jobs/" + id + "/recheck", "POST", { reason }, 422);
   await manage(review, "POST", decision, 403, grants("view"));
   await manage(review, "POST", { outcome: "refund" }, 422);
   await manage(review, "POST", decision);
@@ -332,4 +365,34 @@ it("rút quyền model trước gửi khóa tải lên và trả đủ khoản g
   expect(await db.select().from(providerCalls).where(eq(providerCalls.jobId, id))).toMatchObject([
     { submittedAt: null, actualMicros: 0, source: "unsubmitted" },
   ]);
+});
+
+it("hai quản trị viên cùng lưu giới hạn chỉ ghi một bản, phân quyền theo ứng dụng", async () => {
+  const { shop, manage, grants, fetchRoute, bindings } = await setup();
+  await manage("/billing/overview", "GET", undefined, 403, grants("review"));
+  await manage("/billing/overview", "GET", undefined, 200, grants("view"));
+  await manage("/billing/events", "GET", undefined, 403, grants("view"));
+  await manage("/billing/events", "GET", undefined, 200, grants("review"));
+  const path = "/api/apps/" + shop.slug + "/ai/safety";
+  const writes = await Promise.all(
+    ["a", "b"].map((name) => {
+      const email = name + "@example.test";
+      const app = createAdminApp(async () => ({ email }));
+      const local = { ...bindings, AI_ADMIN_GRANTS: JSON.stringify({ [email]: { [shop.appId]: ["publish"] } }) };
+      return app.request(
+        path,
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...safety, reason: name + reason }),
+        },
+        local,
+      );
+    }),
+  );
+  expect(writes.map((r) => r.status).sort()).toEqual([200, 409]);
+  expect(await (await fetchRoute(path, "GET", {})).json()).toMatchObject({ revision: 1 });
+  await manage("/ai/safety", "PUT", safety, 409);
+  await manage("/ai/safety", "PUT", { ...safety, revision: 1, paused: true });
+  expect(await (await manage("/ai/safety", "GET")).json()).toMatchObject({ revision: 2, paused: true });
 });

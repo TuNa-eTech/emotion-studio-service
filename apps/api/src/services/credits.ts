@@ -1,4 +1,4 @@
-import type { CreditAllocation, CreditBalance, CreditEntry, GrantCredits } from "@app-hub/contracts";
+import { type AdminCreditEntry, type CreditBalance, CreditEntry, type GrantCredits } from "@app-hub/contracts";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { creditAccounts, creditEntries, creditLots, jobAllocations } from "../db/schema/index.ts";
@@ -47,8 +47,33 @@ export async function listEntries(
   userId: string,
   page: { before?: string; limit?: number } = {},
 ): Promise<CreditEntry[]> {
+  return CreditEntry.array().parse(await readEntries(db, appId, userId, page));
+}
+
+export async function adminLedger(db: Db, appId: string, userId: string, page: { before?: string; limit?: number }) {
+  const limit = page.limit ?? 25;
+  const rows = await readEntries(db, appId, userId, { ...page, limit: limit + 1 });
+  const items = rows.slice(0, limit);
+  return { items, next: rows.length > limit ? items.at(-1)!.id : null };
+}
+const lotFields = {
+  id: creditLots.id,
+  amount: creditLots.amount,
+  remaining: creditLots.remaining,
+  held: creditLots.held,
+  spent: creditLots.spent,
+  expired: creditLots.expired,
+  reversed: creditLots.reversed,
+  frozen: creditLots.frozen,
+};
+async function readEntries(
+  db: Db,
+  appId: string,
+  userId: string,
+  page: { before?: string; limit?: number },
+): Promise<AdminCreditEntry[]> {
   const rows = await db
-    .select({ entry: creditEntries, source: creditLots.source, expiresAt: creditLots.expiresAt })
+    .select({ entry: creditEntries, lot: lotFields, source: creditLots.source, expiresAt: creditLots.expiresAt })
     .from(creditEntries)
     .innerJoin(creditAccounts, eq(creditAccounts.id, creditEntries.accountId))
     .leftJoin(
@@ -68,18 +93,19 @@ export async function listEntries(
     .limit(page.limit ?? 200);
   // Giới hạn tham số mỗi truy vấn khi một trang chứa nhiều job.
   const jobs = [...new Set(rows.flatMap(({ entry }) => (entry.jobId ? [entry.jobId] : [])))];
-  const allocations = new Map<string, CreditAllocation[]>();
+  const allocations = new Map<string, NonNullable<AdminCreditEntry["allocations"]>>();
   for (let i = 0; i < jobs.length; i += 75) {
     const parts = await db
-      .select({ part: jobAllocations, source: creditLots.source, expiresAt: creditLots.expiresAt })
+      .select({ part: jobAllocations, lot: lotFields, source: creditLots.source, expiresAt: creditLots.expiresAt })
       .from(jobAllocations)
       .innerJoin(creditLots, eq(creditLots.id, jobAllocations.lotId))
       .innerJoin(creditAccounts, eq(creditAccounts.id, creditLots.accountId))
       .where(and(ownedBy(appId, userId), inArray(jobAllocations.jobId, jobs.slice(i, i + 75))))
       .orderBy(asc(jobAllocations.ordinal));
-    for (const { part, source, expiresAt } of parts) {
+    for (const { part, source, expiresAt, lot } of parts) {
       const list = allocations.get(part.jobId) ?? [];
       list.push({
+        lot,
         source,
         expiresAt: expiresAt?.toISOString() ?? null,
         held: part.held,
@@ -89,7 +115,8 @@ export async function listEntries(
       allocations.set(part.jobId, list);
     }
   }
-  return rows.map(({ entry, source, expiresAt }) => ({
+  return rows.map(({ entry, source, expiresAt, lot }) => ({
+    lot,
     ...(entry.jobId && { allocations: allocations.get(entry.jobId) }),
     source,
     expiresAt: expiresAt?.toISOString() ?? null,

@@ -1,8 +1,7 @@
 import "./billing.css";
-import { BillingOverview, SetSales } from "@app-hub/contracts";
+import { BillingOverview, SetSales, StudioPermissions } from "@app-hub/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useContext, useState } from "react";
-import { z } from "zod";
 import { PageHeader } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { request } from "@/lib/api";
@@ -10,12 +9,10 @@ import { Context, Loading, useBilling, Action, row, grid, date, money } from "./
 import { Offers } from "./offers";
 import { Orders, Issues, Events, Subscriptions } from "./operations";
 
-// Cùng cấu trúc StudioPermissions của nhánh core.
-const roles = z.array(z.enum(["view", "edit", "publish", "review", "secrets"]));
 export function Billing({ app }: { app: string }) {
   const query = useQuery({
-    queryKey: ["studio", app, "/ai/permissions"],
-    queryFn: () => request(roles, "GET", "/apps/" + app + "/ai/permissions"),
+    queryKey: ["studio", app, "permissions"],
+    queryFn: () => request(StudioPermissions, "GET", "/apps/" + app + "/ai/permissions"),
     retry: false,
     staleTime: 0,
     gcTime: 0,
@@ -95,8 +92,10 @@ function Dashboard() {
                 ))}
               </dl>
               <p>
-                Đã đặt khóa chưa xác nhận quyền truy cập Polar. Hãy đối chiếu sản phẩm ở Bảng giá. Tạm dừng chỉ chặn
-                phiên mới, đơn đã thu vẫn được xử lý.
+                {o.apiTokenSet && o.webhookSecretSet
+                  ? "Hãy đối chiếu sản phẩm ở Bảng giá để kiểm tra quyền truy cập Polar."
+                  : "Cần cấu hình cả khóa API và khóa webhook trước khi mở bán."}{" "}
+                Tạm dừng chỉ chặn phiên mới, đơn đã thu vẫn được xử lý.
               </p>
               {publish ? (
                 <Action
@@ -104,6 +103,10 @@ function Dashboard() {
                   schema={BillingOverview}
                   method="PUT"
                   path="sales"
+                  disabled={
+                    !o.salesEnabled &&
+                    (!o.allowedByConfig || !o.apiTokenSet || !o.webhookSecretSet || !o.ledgerReady || !o.published)
+                  }
                   label={o.salesEnabled ? "Tạm dừng bán" : "Bật bán trong ứng dụng"}
                   body={(_, reason) => SetSales.parse({ reason, enabled: !o.salesEnabled })}
                 />

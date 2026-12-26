@@ -26,6 +26,7 @@ async function context(speech = false) {
   const { id: accountId } = await ensureAccount(db, appId, user.id);
   await publishFixture(slug, speech);
   await admin("PUT", "/apps/" + slug + "/ai/safety", {
+    revision: 0,
     paused: false,
     dailyMicros: 120000,
     unknownCostLimitMicros: null,

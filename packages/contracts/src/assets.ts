@@ -51,6 +51,7 @@ export type AiAsset = z.infer<typeof AiAsset>;
 
 export const MediaSafety = z
   .strictObject({
+    revision: z.int().nonnegative(),
     paused: z.boolean(),
     dailyMicros: z.int().nonnegative().max(1_000_000_000_000),
     unknownCostLimitMicros: z.int().positive().max(1_000_000_000_000).nullable(),

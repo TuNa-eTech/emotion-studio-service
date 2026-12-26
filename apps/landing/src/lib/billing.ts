@@ -5,44 +5,14 @@ import {
   CreateCheckout,
   Id,
   PortalSession,
-  Timestamp,
+  AiAccess as Access,
+  CreditEntry,
 } from "@app-hub/contracts";
 import { z } from "zod";
 import { apiOrigin, APP_SLUG } from "./hub.ts";
 import { polarDestination } from "./payment.ts";
 
-// Cấu trúc AiAccess của core. API cũ thiếu dữ liệu thì giữ phần gói và số dư cũ.
-const count = z.int().nonnegative();
-const Access = z.object({
-  plan: z.enum(["free", "trial", "pro"]),
-  enabled: z.boolean(),
-  availableCredits: count,
-  periodCredits: count,
-  topUpCredits: count,
-  manualCredits: count,
-  expiredCredits: count,
-  heldCredits: count,
-  lockedCredits: count,
-  periodEnd: Timestamp.nullable(),
-  quotas: z.array(
-    z.object({
-      kind: z.enum(["image", "video", "audio"]),
-      used: count,
-      held: count,
-      limit: count,
-      resetsAt: Timestamp.nullable(),
-    }),
-  ),
-});
-const entries = z.array(
-  z.object({
-    id: Id,
-    createdAt: Timestamp,
-    kind: z.string(),
-    source: z.string().nullable().optional(),
-    amount: z.int(),
-  }),
-);
+const entries = CreditEntry.array();
 const pending = z.object({ body: CreateCheckout, id: Id.optional() });
 const base = apiOrigin + "/v1/me/apps/" + APP_SLUG;
 const fmt = (n: number) => n.toLocaleString("en-US");

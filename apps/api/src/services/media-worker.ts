@@ -12,12 +12,15 @@ import { mediaProvider } from "../ai/media-registry.ts";
 import type { Db } from "../db/client.ts";
 import {
   aiJobs,
+  studioAudit,
   creditAccounts,
   type MediaOutcome,
   type MediaPhase,
   mediaSteps,
   providerCalls,
 } from "../db/schema/index.ts";
+import { AppError, notFound } from "../lib/errors.ts";
+import { guard, stale } from "./ledger.ts";
 import { maySubmit, type ProviderCall } from "./media-budget.ts";
 import { storeDelivery } from "./media-delivery.ts";
 import { readBoundAssets } from "./media-files.ts";
@@ -95,7 +98,15 @@ class MediaRun {
         .update(aiJobs)
         .set({ status: "needs_review", error: reason, ...(evidence && { providerRequestId: evidence }) })
         .where(and(activeJob(jobId), leased(jobId, lease))),
-      db.update(mediaSteps).set({ phase: "review", reason, lease: null, nextAt: null }).where(owns(jobId, lease)),
+      db
+        .update(mediaSteps)
+        .set({
+          phase: "review",
+          reason: this.call.externalId && this.request.capability.startsWith("video.") ? pollable + reason : reason,
+          lease: null,
+          nextAt: null,
+        })
+        .where(owns(jobId, lease)),
     ]);
   }
 
@@ -368,4 +379,61 @@ export async function sweepMediaJobs(env: Env, db: Db, now = new Date()) {
     .orderBy(asc(mediaSteps.nextAt))
     .limit(100);
   for (const { jobId } of due) await enqueue(env, jobId, 0);
+}
+
+// Chỉ tiếp tục tra cứu mã video đã nhận từ biên nhận. Mã HTTP khi mất phản hồi
+// không chứng minh đó là mã tài nguyên của nhà cung cấp.
+export const pollable = "pollable:";
+export async function recheckMedia(env: Env, db: Db, appId: string, jobId: string, actor: string, reason: string) {
+  const row = await db
+    .select({
+      externalId: providerCalls.externalId,
+      request: aiJobs.request,
+      snapshot: aiJobs.snapshot,
+      call: providerCalls,
+    })
+    .from(providerCalls)
+    .innerJoin(aiJobs, eq(aiJobs.id, providerCalls.jobId))
+    .innerJoin(creditAccounts, eq(creditAccounts.id, aiJobs.accountId))
+    .where(and(eq(providerCalls.jobId, jobId), eq(providerCalls.appId, appId), eq(creditAccounts.appId, appId)))
+    .get();
+  if (!row) throw notFound("tác vụ");
+  const { externalId, snapshot, call } = row;
+  if (
+    !validExternalId(externalId) ||
+    !row.request.capability.startsWith("video.") ||
+    !snapshot ||
+    snapshot.providerAccountId !== call.providerAccountId ||
+    snapshot.model !== call.model ||
+    snapshot.provider !== call.provider
+  )
+    throw new AppError("invalid_state", "Thiếu mã video đã xác minh");
+  try {
+    await db.batch([
+      guard(
+        db,
+        sql`EXISTS (SELECT 1 FROM ai_jobs j JOIN media_steps s ON j.id=s.jobId JOIN provider_calls p ON p.jobId=j.id
+ WHERE j.id=${jobId} AND j.status='needs_review' AND j.chargedCredits IS NULL AND j.providerRequestId=${externalId}
+ AND p.appId=${appId} AND p.externalId=${externalId} AND p.submittedAt IS NOT NULL AND p.closedAt IS NULL
+ AND s.phase='review' AND s.lease IS NULL AND substr(s.reason,1,${pollable.length})=${pollable})`,
+      ),
+      db.update(aiJobs).set({ status: "running", error: null }).where(eq(aiJobs.id, jobId)),
+      db
+        .update(mediaSteps)
+        .set({
+          phase: "polling",
+          reason: null,
+          outcome: null,
+          attempts: READ_LIMIT,
+          nextAt: new Date(),
+          deadline: new Date(Date.now() + LEASE_MS),
+        })
+        .where(eq(mediaSteps.jobId, jobId)),
+      db.insert(studioAudit).values({ actor, reason, appId, subject: jobId, action: "job.recheck" }),
+    ]);
+  } catch (error) {
+    if (stale(error)) throw new AppError("conflict", "Tác vụ đã đổi hoặc chưa đủ bằng chứng tra cứu");
+    throw error;
+  }
+  await enqueue(env, jobId, 0);
 }
