@@ -18,10 +18,12 @@
     "@app-hub/contracts": "workspace:*",
     "@better-auth/drizzle-adapter": "^1.7.32",
     "@hono/zod-openapi": "^1.7.0",
+    "@polar-sh/sdk": "1.0.2",
     "better-auth": "^1.7.32",
     "drizzle-orm": "^0.45.4",
     "hono": "^5.0.5",
     "jose": "^6.0.0",
+    "jpeg-js": "0.4.4",
     "zod": "catalog:"
   },
   "devDependencies": {

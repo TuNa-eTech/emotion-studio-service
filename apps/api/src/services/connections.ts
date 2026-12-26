@@ -33,7 +33,7 @@ export function allowed(env: Env, appId: string, provider: StudioProvider, model
 
 async function masterKey(env: Env) {
   try {
-    const bytes = Uint8Array.fromBase64(env.AI_MASTER_KEY);
+    const bytes = Uint8Array.fromBase64(env.AI_MASTER_KEY ?? "");
     if (bytes.byteLength !== 32) throw paused();
     return await crypto.subtle.importKey("raw", bytes, "AES-GCM", false, ["encrypt", "decrypt"]);
   } catch {

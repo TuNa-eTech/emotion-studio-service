@@ -14,6 +14,7 @@ import {
 } from "../db/schema/index.ts";
 import { AppError, notFound } from "../lib/errors.ts";
 import { guard, move, walletGuard, writeConsistently } from "./ledger.ts";
+import type { MediaSettlement } from "./media-runtime.ts";
 import { expireStatements } from "./studio-access.ts";
 
 type Job = typeof aiJobs.$inferSelect;
@@ -26,13 +27,6 @@ type Conclusion = Partial<Pick<Job, "units" | "providerRequestId" | "resultKey" 
   reason?: string;
   outcome?: MediaSettlement["outcome"];
 };
-export interface MediaSettlement {
-  jobId: string;
-  outcome: "success" | "unsubmitted" | "unbilled" | "billed_failure";
-  resultKey?: string;
-  units?: number;
-  providerRequestId?: string;
-}
 
 async function context(db: Db, jobId: string, appId?: string) {
   const row = await db

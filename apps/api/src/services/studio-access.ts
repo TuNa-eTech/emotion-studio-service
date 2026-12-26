@@ -42,8 +42,10 @@ export function expireStatements(db: Db, lot: Lot, amount: number, key: string, 
 }
 
 /** Nguồn cấp duy nhất theo tháng. Tắt tính năng không sửa kỳ và không làm mới lượt. */
-async function syncPeriods(db: Db, appId: string, userId: string, now: Date) {
+async function syncPeriods(db: Db, appId: string, userId: string, asOf?: Date) {
   const account = await ensureAccount(db, appId, userId);
+  // Đọc mốc thời gian sau phiên bản ví, tránh bỏ qua lô vừa nạp khi chờ D1.
+  const now = asOf ?? new Date();
   const { active, plan: kind, expiresAt } = await getEntitlement(db, appId, userId, now);
   const plan = active && kind ? kind : "free";
   const trial = await published(db, appId, "trial");
@@ -192,7 +194,7 @@ async function syncPeriods(db: Db, appId: string, userId: string, now: Date) {
 export async function readWallet(db: Db, appId: string, userId: string, now?: Date) {
   return writeConsistently(async () => {
     for (let i = 0; i < 4; i++) {
-      const wallet = await syncPeriods(db, appId, userId, now ?? new Date());
+      const wallet = await syncPeriods(db, appId, userId, now);
       if (!wallet) continue;
       const current = await db
         .select({ revision: creditAccounts.revision })

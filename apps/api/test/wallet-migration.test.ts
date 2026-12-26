@@ -6,7 +6,17 @@ import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import { expect, it } from "vitest";
 import { createDb } from "../src/db/client.ts";
 import { createdAt, id, updatedAt } from "../src/db/schema/columns.ts";
-import { apps, creditEntries, creditLots, licenses, user } from "../src/db/schema/index.ts";
+import {
+  apps,
+  billingOrders,
+  billingSettings,
+  creditEntries,
+  creditLots,
+  licenses,
+  mediaSafety,
+  providerCalls,
+  user,
+} from "../src/db/schema/index.ts";
 import { resolveJob } from "../src/services/ai-jobs.ts";
 import { readWallet } from "../src/services/studio-access.ts";
 import { inspectWallets } from "../src/services/wallet-audit.ts";
@@ -60,33 +70,29 @@ it("kiểm kê chỉ đọc, liên kết theo trang, chạy lại sau gián đo�
       db.insert(user).values({ id: userId, email: userId + "@example.com", name: "Thử" }),
       db.insert(licenses).values({ appId, userId, plan: "pro" }),
       db.insert(wallets).values({ id: accountId, appId, userId, balance: i === 1 ? 80 : i === 3 ? 90 : 100 }),
-      db
-        .insert(ledger)
-        .values({
-          accountId,
-          kind: "grant",
-          amount: 100,
-          key: "grant:" + crypto.randomUUID(),
-          createdBy: i === 4 ? null : actor,
-        }),
+      db.insert(ledger).values({
+        accountId,
+        kind: "grant",
+        amount: 100,
+        key: "grant:" + crypto.randomUUID(),
+        createdBy: i === 4 ? null : actor,
+      }),
     ]);
   }
   await db.batch([
-    db
-      .insert(jobs)
-      .values({
-        id: jobId,
-        accountId: makeId(1),
-        requestKey: crypto.randomUUID(),
-        creditsPer1000: 1000,
-        heldCredits: 20,
-        status: "needs_review",
-        provider: "simulated",
-        request: { capability: "speech.generate.v1", input: { voice: "test", text: "Thử" } },
-      }),
+    db.insert(jobs).values({
+      id: jobId,
+      accountId: makeId(1),
+      requestKey: crypto.randomUUID(),
+      creditsPer1000: 1000,
+      heldCredits: 20,
+      status: "needs_review",
+      provider: "simulated",
+      request: { capability: "speech.generate.v1", input: { voice: "test", text: "Thử" } },
+    }),
     db.insert(ledger).values({ accountId: makeId(1), jobId, amount: -20, kind: "hold", key: "hold:" + jobId }),
   ]);
-  await applyD1Migrations(LEGACY_DB, TEST_MIGRATIONS);
+  await applyD1Migrations(LEGACY_DB, TEST_MIGRATIONS.slice(0, 3));
   db = createDb(LEGACY_DB);
   const before = await inspectWallets(db, appId, {});
   expect(before).toMatchObject({
@@ -115,6 +121,26 @@ it("kiểm kê chỉ đọc, liên kết theo trang, chạy lại sau gián đo�
     heldCredits: 20,
     periodEnd: null,
   });
+  // 0003 chỉ thêm dữ liệu Polar, không viết lại ví, license hay công việc đang giữ tiền.
+  const totals = await inspectWallets(db, appId, {});
+  const lots = await db.select().from(creditLots);
+  await applyD1Migrations(LEGACY_DB, TEST_MIGRATIONS.slice(0, 4));
+  db = createDb(LEGACY_DB);
+  expect(await inspectWallets(db, appId, {})).toEqual(totals);
+  expect(await db.select().from(creditLots)).toEqual(lots);
+  expect(await db.select().from(billingOrders)).toHaveLength(0);
+  expect(await db.select().from(billingSettings)).toHaveLength(0);
+  // Kiểm tra nâng tiếp 0004 trên bản đã có cấu hình Polar và quét lại không đổi dữ liệu.
+  await db.insert(billingSettings).values({ appId, environment: "sandbox", updatedBy: actor, salesEnabled: false });
+  const settings = await db.select().from(billingSettings);
+  await applyD1Migrations(LEGACY_DB, TEST_MIGRATIONS);
+  await applyD1Migrations(LEGACY_DB, TEST_MIGRATIONS);
+  db = createDb(LEGACY_DB);
+  expect(await db.select().from(billingSettings)).toEqual(settings);
+  expect(await db.select().from(providerCalls)).toHaveLength(0);
+  expect(await db.select().from(mediaSafety)).toHaveLength(0);
+  expect(await inspectWallets(db, appId, {})).toEqual(totals);
+  expect(await db.select().from(creditLots)).toEqual(lots);
   await resolveJob(env, db, { app: { id: appId, slug }, jobId, resolvedBy: actor, outcome: "refund" });
   expect((await readWallet(db, appId, "owner-1")).access.availableCredits).toBe(100);
   expect((await readWallet(db, appId, "owner-3")).access.availableCredits).toBe(0);

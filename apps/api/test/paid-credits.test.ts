@@ -37,18 +37,23 @@ beforeEach(async () => {
 });
 
 it("gia hạn sớm chỉ mở đúng kỳ và bảo lưu tiền nạp", async () => {
-  const now = Date.now();
+  const now = Date.UTC(2026, 11, 26, 12);
   const one = grant(2_200_000, now - 1_000, now + 60_000);
   const two = grant(2_800_000, now + 60_000, now + 120_000);
   await db.batch([
-    ...paidGrantStatements(db, one),
-    ...paidGrantStatements(db, grant(500_000)),
-    ...paidGrantStatements(db, two),
+    ...paidGrantStatements(db, one, new Date(now)),
+    ...paidGrantStatements(db, grant(500_000), new Date(now + 1)),
+    ...paidGrantStatements(db, two, new Date(now + 2)),
   ]);
-  await expect(db.batch(paidGrantStatements(db, one))).rejects.toThrow();
-  await expect(db.batch(paidGrantStatements(db, { ...one, orderKey: crypto.randomUUID() }))).rejects.toThrow();
+  await expect(db.batch(paidGrantStatements(db, one, new Date(now)))).rejects.toThrow();
+  await expect(
+    db.batch(paidGrantStatements(db, { ...one, orderKey: crypto.randomUUID() }, new Date(now))),
+  ).rejects.toThrow();
   const read = async (delta: number) => (await readWallet(db, appId, userId, new Date(now + delta))).access;
-  expect((await readWallet(db, appId, userId)).access).toMatchObject({ availableCredits: 2_700_000, plan: "pro" });
+  // Đọc ở mốc trước khi nạp 1 ms tái hiện sai lệch của bài kiểm thử cũ.
+  expect(await read(0)).toMatchObject({ availableCredits: 2_200_000, plan: "pro" });
+  expect(await read(2)).toMatchObject({ availableCredits: 2_700_000, plan: "pro" });
+  expect(await read(59_999)).toMatchObject({ periodCredits: 2_200_000, topUpCredits: 500_000 });
   for (let i = 0; i < 2; i++)
     expect(await read(60_000)).toMatchObject({
       periodCredits: 2_800_000,
