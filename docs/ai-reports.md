@@ -24,7 +24,7 @@ Chạy `pnpm --filter @app-hub/api exec vitest run test/reports.test.ts test/rep
 export DEV_PORT_OFFSET=600 DEV_STATE_DIR="$(mktemp -d /tmp/p8.XXXXXXXX)"
 pnpm db:migrate
 node --input-type=module <<'JS'
-import { reportFixture } from "./apps/api/test/fixtures/report.ts"
+import { reportFixture, reviewTraceFixture } from "./apps/api/test/fixtures/report.ts"
 import { environmentFor } from "./config/environments.ts"
 import { globSync } from "node:fs"
 import { DatabaseSync } from "node:sqlite"
@@ -32,7 +32,7 @@ const files = globSync(process.env.DEV_STATE_DIR + "/v3/d1/*/*.sqlite").filter(p
 if (files.length !== 1) throw Error("Kiểm tra D1 local")
 const db = new DatabaseSync(files[0])
 const { environment, organizationId } = environmentFor("development").polar
-for (const statement of reportFixture(environment, organizationId)) db.exec(statement)
+for (const statement of [...reportFixture(environment, organizationId), ...reviewTraceFixture]) db.exec(statement)
 db.close()
 JS
 ```

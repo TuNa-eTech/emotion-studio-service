@@ -3,7 +3,8 @@ const { chromium } = require("playwright");
 const fs = require("node:fs");
 const assert = require("node:assert/strict");
 const dir = process.env.CMS_SHOTS;
-const root = "http://localhost:5773/apps/p8-report/reports";
+const origin = "http://localhost:" + (5173 + Number(process.env.DEV_PORT_OFFSET ?? 600));
+const root = origin + "/apps/p8-report/reports";
 const url = (filter) =>
   root + "?tab=usage&filter=" + encodeURIComponent(JSON.stringify({ from: "2026-01-01", to: "2026-02-28", ...filter }));
 async function run() {
@@ -33,6 +34,21 @@ async function run() {
     }
   };
   try {
+    await p.goto(origin + "/apps/review-trace/ai?tab=jobs");
+    await p.getByRole("combobox", { name: "Trạng thái" }).selectOption("failed");
+    await p.locator("main summary").first().press("Enter");
+    await tab("Lịch sử chi phí tác vụ");
+    await see("Tác vụ 70700000-0000-4000-8000-000000000010 / failed");
+    await see("Thiếu vốn");
+    assert.equal(new URL(p.url()).pathname, "/apps/review-trace/reports");
+    await shot("missing");
+    await tab("Dịch vụ AI");
+    await tab("Ví credit");
+    await see("Tra cứu ví");
+    await tab("Thanh toán");
+    await see("Đang đóng bán");
+    await tab("Báo cáo AI");
+    await see("Chi phí và lợi nhuận");
     await p.goto(url({}));
     await see("10,630 USD");
     await see("238 tác vụ");

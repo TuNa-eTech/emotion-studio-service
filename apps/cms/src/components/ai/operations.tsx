@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import {
   RecheckAiJob,
   AdminAiJob,
@@ -295,15 +296,17 @@ function Review({ j }: { j: AdminAiJob }) {
 function Trace({ j }: { j: AdminAiJob }) {
   const { app, roles } = useContext(Studio);
   const action = useAction();
-  const filter = encodeURIComponent(JSON.stringify({ jobId: j.id, from: "1970-01-01", to: "9999-12-31" }));
+  const filter = { jobId: j.id, from: "1970-01-01", to: "9999-12-31" };
   return (
     <div className="space-y-3">
-      <a
+      <Link
         className="font-medium text-accent-foreground underline"
-        href={"/apps/" + encodeURIComponent(app) + "/reports?tab=usage&filter=" + filter}
+        to="/apps/$app/reports"
+        params={{ app }}
+        search={{ tab: "usage", filter }}
       >
         Lịch sử chi phí tác vụ
-      </a>
+      </Link>
       {j.status === "succeeded" && <p>Tác vụ đã hoàn tất. Chỉ chủ tài khoản có thể yêu cầu tải kết quả còn hạn.</p>}
       {j.canRecheck && j.providerRequestId && j.status === "needs_review" && roles.includes("review") && (
         <details>

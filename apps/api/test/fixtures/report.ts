@@ -33,3 +33,13 @@ select 'call-'||i,'job-'||i,'70700000-0000-4000-8000-000000000008','mock','acc',
   );
   return sql;
 }
+
+// Tách khỏi 238 tác vụ mẫu để kiểm tra liên kết từ CMS với UUID đúng hợp đồng.
+export const reviewTraceFixture = [
+  "insert into apps values ('70700000-0000-4000-8000-000000000009','review-trace','Đối soát','',1,1)",
+  "insert into credit_accounts(id,appId,userId,createdAt,updatedAt) values('trace-wallet','70700000-0000-4000-8000-000000000009','u8',1,1)",
+  `insert into ai_jobs(id,accountId,requestKey,request,snapshot,provider,status,creditsPer1000,heldCredits,chargedCredits,createdAt,finishedAt)
+   values('70700000-0000-4000-8000-000000000010','trace-wallet','trace-job','{"capability":"video.generate.v1"}',
+   '{"quality":"HD","model":"clip","providerAccountId":"70700000-0000-4000-8000-000000000011","version":"70700000-0000-4000-8000-000000000012","refundPercent":100}',
+   'simulated','failed',1,100,0,1767600000000,1767600001000)`,
+];

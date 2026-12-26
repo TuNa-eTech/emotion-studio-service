@@ -7,10 +7,11 @@ import {
   type StudioCatalog,
   type StudioModel,
 } from "@app-hub/contracts";
-import { useContext, useState, useRef } from "react";
+import { useContext, useState, useRef, useId } from "react";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { formatUsd, parseUsd } from "./usd";
 import { request } from "@/lib/api";
 import { base, Studio, useRead, Result, Num, Field, Choice, Check, Facts, grid, row, useAction } from "./shared";
 
@@ -87,6 +88,39 @@ function Formula({ v, set }: { v: PriceFormula; set: (v: PriceFormula) => void }
     </>
   );
 }
+function Cost({ value, set }: { value: number | null; set: (n: number | null) => void }) {
+  const [raw, write] = useState(() => formatUsd(value));
+  const text = Object.is(parseUsd(raw), value) ? raw : formatUsd(value);
+  const invalid = Number.isNaN(value);
+  const hint = useId();
+  return (
+    <div className="space-y-2">
+      <Field title="Giá vốn (USD)">
+        <Input
+          aria-describedby={hint}
+          inputMode="decimal"
+          value={text}
+          placeholder="0,027"
+          aria-invalid={invalid}
+          onChange={(e) => {
+            const next = e.target.value;
+            write(next);
+            set(parseUsd(next));
+          }}
+        />
+      </Field>
+      <div id={hint}>
+        {invalid ? (
+          <span role="alert" className="text-destructive">
+            Nhập USD không âm, tối đa 6 chữ số thập phân. Không phân nhóm hàng nghìn.
+          </span>
+        ) : (
+          <span className="text-muted-foreground font-normal">Để trống nếu chưa rõ. Nhập 0 nếu miễn phí.</span>
+        )}
+      </div>
+    </div>
+  );
+}
 function Optional({
   title,
   value,
@@ -136,7 +170,7 @@ function Preview({ catalog, index }: { catalog: StudioCatalog; index: number }) 
         />
         <Button
           type="button"
-          disabled={busy}
+          disabled={busy || Number.isNaN(price.costMicros)}
           onClick={() =>
             void run(async () => {
               const result = await request(
@@ -153,13 +187,13 @@ function Preview({ catalog, index }: { catalog: StudioCatalog; index: number }) 
         </Button>
         {feedback}
       </div>
-      {p && (
+      {p && !Number.isNaN(price.costMicros) && (
         <Facts
           items={{
             ["Giá bán (" + sources[p.priceSource] + ")"]: p.credits,
             "Giá gợi ý": p.suggestedCredits,
-            "Vốn dự kiến (µUSD)": p.estimatedMicros,
-            "Lãi dự kiến (µUSD)": p.profitMicros,
+            "Vốn dự kiến (USD)": formatUsd(p.estimatedMicros) || "Chưa rõ",
+            "Lãi dự kiến (USD)": formatUsd(p.profitMicros) || "Chưa rõ",
             ["Hoàn " + p.refundPercent + "% (" + sources[p.refundSource] + ")"]: p.refundCredits,
             "Credit chịu rủi ro": p.riskCredits,
           }}
@@ -323,11 +357,7 @@ function ModelFields({
           value={price.per}
           set={(per) => update({ per })}
         />
-        <Optional
-          title="Vốn (µUSD, để trống nếu chưa rõ)"
-          value={price.costMicros}
-          set={(costMicros) => update({ costMicros })}
-        />
+        <Cost value={price.costMicros} set={(costMicros) => update({ costMicros })} />
         <Optional
           title="Giá tay (credit, ưu tiên nếu có)"
           min={1}
@@ -397,8 +427,8 @@ export function Catalog({ v, set, edit }: { edit: boolean; v: StudioCatalog; set
             </fieldset>
             <h3 className="section-title">Công cụ và chất lượng</h3>
             <p className="text-muted-foreground">
-              Mỗi tổ hợp tùy chọn cần đúng một mức mặc định. Máy chủ kiểm tra tính tương thích khi công bố. 1 USD bằng
-              1.000.000 µUSD.
+              Mỗi tổ hợp tùy chọn cần đúng một mức mặc định. Máy chủ kiểm tra tính tương thích khi công bố. Nhập giá vốn
+              bằng USD, ví dụ 0,027 hoặc 0.027.
             </p>
             {v.models.map((m, i) => (
               <details key={i} open={i === v.models.length - 1} className="space-y-4 border-t">

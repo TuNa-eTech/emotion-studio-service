@@ -50,11 +50,26 @@ async function test() {
     await shot("connections");
     await tab("Model và giá");
     await btn("Thêm mức chất lượng").click();
-    await fill("Vốn (µUSD, để trống nếu chưa rõ)", "27000");
+    const cost = "Giá vốn (USD)";
+    await fill(cost, "0,0000001");
+    assert(await btn("Xem trước giá").isDisabled());
     await fill("Giá tay (credit, ưu tiên nếu có)", "20000");
     await fill("Hoàn % (để trống dùng 100%)", "75");
     await fill("Bằng chứng tương thích", "Mô phỏng");
-    await btn("Xem trước giá").click();
+    const preview = async (text, expected) => {
+      await fill(cost, text);
+      const received = p.waitForRequest((r) => r.url() === api + "/preview-price");
+      await btn("Xem trước giá").click();
+      assert.equal((await received).postDataJSON().catalog.models[0].price.costMicros, expected);
+      await see("Giá bán (nhập tay)");
+    };
+    await preview("", null);
+    await preview("0", 0);
+    await preview("0.000001", 1);
+    await preview("0.027", 27000);
+    await preview("0,027", 27000);
+    await p.locator("dd").getByText("0,027", { exact: true }).waitFor();
+    await p.locator("dd").getByText("0,073", { exact: true }).waitFor();
     await see("Giá bán (nhập tay)");
     for (const n of ["20.000", "6.750", "15.000", "5.000"])
       await p.locator("dd").getByText(n, { exact: true }).waitFor();
@@ -68,9 +83,18 @@ async function test() {
     await reason();
     await btn("Lưu nháp").click();
     await btn("Công bố bản 1").waitFor();
+    const toast = p.locator("[data-sonner-toast][data-visible=true]").filter({ hasText: "Đã lưu nháp" }).first();
+    await toast.waitFor();
+    const rect = await toast.boundingBox();
+    assert(rect && rect.x >= 0 && rect.x + rect.width <= 375);
+    await toast.evaluate(async (node) => {
+      await Promise.allSettled(node.getAnimations().map((animation) => animation.finished));
+    });
+    if (shots) await p.screenshot({ path: shots + "/toast-375.png" });
     await reason();
     await btn("Công bố bản 1").click();
     await see("Bản 2 đang tắt");
+    assert.equal(await input(cost).inputValue(), "0,027");
     assert.equal(
       (await (await p.request.get(api + "/settings/catalog")).json()).published.settings.value.models[0].price
         .manualCredits,

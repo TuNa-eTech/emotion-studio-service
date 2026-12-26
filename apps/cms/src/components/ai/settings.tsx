@@ -1,3 +1,4 @@
+import { formatUsd } from "./usd";
 import {
   StudioState,
   StudioVersion,
@@ -55,7 +56,7 @@ const labels: Record<string, string> = {
   method: "Cách tính",
   price: "Giá",
   manualCredits: "Giá tay",
-  costMicros: "Vốn µUSD",
+  costMicros: "Vốn USD",
   per: "Mỗi",
   unit: "Đơn vị",
   isDefault: "Mặc định",
@@ -76,7 +77,11 @@ const labels: Record<string, string> = {
 function flatten(value: unknown, path = "", output: Record<string, string> = {}) {
   if (value && typeof value === "object")
     for (const [k, v] of Object.entries(value))
-      flatten(v, path + " " + (labels[k] ?? (/^\d+$/.test(k) ? Number(k) + 1 : k)), output);
+      flatten(
+        k === "costMicros" && typeof v === "number" ? formatUsd(v) : v,
+        path + " " + (labels[k] ?? (/^\d+$/.test(k) ? Number(k) + 1 : k)),
+        output,
+      );
   else output[path] = typeof value === "boolean" ? (value ? "Có" : "Không") : String(value ?? "Kế thừa / chưa đặt");
   return output;
 }
