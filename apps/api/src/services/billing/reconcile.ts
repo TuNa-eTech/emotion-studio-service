@@ -1,8 +1,9 @@
 import type { ReconcileResult } from "@app-hub/contracts";
-import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, notInArray, or } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, notInArray, or, sql } from "drizzle-orm";
 import type { Db } from "../../db/client.ts";
 import { billingAdjustments, billingCheckouts, billingOrders, billingSubscriptions, billingSync } from "../../db/schema/index.ts";
-import { syncReversal } from "./apply.ts";
+import { PolarSubscription } from "./payloads.ts";
+import { findCheckout, syncReversal } from "./apply.ts";
 import { refreshCheckout } from "./checkouts.ts";
 import { eventOwner, processDue, processEvent, storeEvent } from "./inbox.ts";
 import { ledgerReady } from "./ledger.ts";
@@ -198,7 +199,7 @@ async function recheck(env: Env, db: Db, client: PolarClient, config: PolarConfi
   }
 
   const subscriptions = await db
-    .select({ id: billingSubscriptions.id, polarId: billingSubscriptions.polarSubscriptionId })
+    .select()
     .from(billingSubscriptions)
     .where(
       and(
@@ -213,11 +214,65 @@ async function recheck(env: Env, db: Db, client: PolarClient, config: PolarConfi
         ),
       ),
     )
-    .orderBy(asc(billingSubscriptions.checkedAt))
+    .orderBy(asc(billingSubscriptions.checkedAt), asc(billingSubscriptions.id))
     .limit(10);
-  for (const { id, polarId } of subscriptions) {
-    await one("subscriptions", () => client.subscriptions.get(polarId));
-    await db.update(billingSubscriptions).set({ checkedAt: new Date() }).where(eq(billingSubscriptions.id, id));
+  // checkedAt chỉ xoay lịch hỏi, kể cả khi mạng lỗi hoặc Worker dừng giữa lượt.
+  if (subscriptions.length) {
+    // Giữ nguyên bằng chứng trong DB, tránh cả $onUpdateFn của Drizzle và ghi đè webhook đồng thời.
+    await db
+      .update(billingSubscriptions)
+      .set({ checkedAt: new Date(), updatedAt: sql`${billingSubscriptions.updatedAt}` })
+      .where(
+        inArray(
+          billingSubscriptions.id,
+          subscriptions.map((row) => row.id),
+        ),
+      );
+  }
+  for (const row of subscriptions) {
+    try {
+      const item = await client.subscriptions.get(row.polarSubscriptionId);
+      const sub = PolarSubscription.parse(item);
+      if (sub.id !== row.polarSubscriptionId || stamp(sub) < row.polarModifiedAt) continue;
+      const checkout = await findCheckout(db, config, [sub.checkout_id], [sub.metadata["checkout_ref"]]);
+      if (!checkout || checkout.id !== row.checkoutId || checkout.appId !== row.appId || checkout.userId !== row.userId) continue;
+      if (stamp(sub) > row.polarModifiedAt) {
+        // Bản mới chỉ được ghi nhận qua đường xử lý sự kiện, kể cả khi cần cách ly vì sai chủ.
+        await ingest(env, db, config, "subscriptions", [item]);
+        continue;
+      }
+      // Hộp thư bỏ qua bản cùng mốc sửa. Chỉ xác nhận nếu đúng toàn bộ ảnh đang giữ.
+      if (
+        sub.customer_id !== row.polarCustomerId ||
+        sub.customer.external_id !== row.userId ||
+        sub.customer.organization_id !== config.organizationId ||
+        checkout.kind !== "pro" ||
+        sub.product_id !== checkout.productId ||
+        sub.ended_at !== null
+      )
+        continue;
+      const s = billingSubscriptions;
+      const observed = new Date();
+      await db
+        .update(s)
+        .set({ updatedAt: observed })
+        .where(
+          and(
+            eq(s.id, row.id),
+            eq(s.polarModifiedAt, row.polarModifiedAt),
+            eq(s.checkoutId, checkout.id),
+            eq(s.polarCustomerId, sub.customer_id),
+            eq(s.status, sub.status),
+            eq(s.cancelAtPeriodEnd, sub.cancel_at_period_end),
+            isNull(s.endedAt),
+            eq(s.periodStart, new Date(sub.current_period_start)),
+            eq(s.periodEnd, new Date(sub.current_period_end)),
+            lt(s.updatedAt, observed),
+          ),
+        );
+    } catch (error) {
+      console.error({ message: "billing recheck failed", resource: "subscriptions", error: describePolarError(error) });
+    }
   }
 
   // Hoàn tiền và tranh chấp chưa xong được hỏi theo mã tới khi có kết quả, dù đã tạo từ bao giờ.

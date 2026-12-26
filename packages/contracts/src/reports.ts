@@ -102,7 +102,7 @@ export const ReportJob = z.object({
 export type ReportJob = z.infer<typeof ReportJob>;
 const order = z.object({
   orderId: key,
-  userId: key,
+  userId: key.nullable(),
   kind: key,
   paidAt: n,
   gross: money,
@@ -185,6 +185,7 @@ export const FinancialReport = z.object({
     count: money,
     net: n,
     unlinked: money,
+    unattributed: money,
     allocated: money,
     residual: money,
     allocatedFee: money,

@@ -372,6 +372,7 @@ function Dashboard({ app, roles }: { app: string; roles: string[] }) {
                       />
                       <p>
                         {c.unlinked} đơn chưa ghép lô, {c.estimatedFees} đơn ước tính phí, {c.unknownFees} chưa rõ phí.
+                        {c.unattributed > 0 && ` Trong tổng thu có ${usd(c.unattributed)} chưa xác minh người mua. `}
                         Số dư của các đơn tính đến cuối kỳ, có cập nhật hoàn tiền và điều chỉnh muộn.
                       </p>
                     </>
@@ -395,7 +396,7 @@ function Dashboard({ app, roles }: { app: string; roles: string[] }) {
                               {date(o.paidAt)} / {o.kind} / {o.orderId} / {usd(o.gross - o.refund)}
                             </summary>
                             <p>
-                              {o.userId} / {o.linked ? "Đã ghép lô" : "Chưa ghép lô"}
+                              {o.userId ?? "Chưa xác minh người mua"} / {o.linked ? "Đã ghép lô" : "Chưa ghép lô"}
                             </p>
                             <Metrics
                               values={{
