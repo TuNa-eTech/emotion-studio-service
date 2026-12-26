@@ -1,5 +1,7 @@
 import type { AdminAiJob, AiJob, AiJobStatus, CreateAiJob, ResolveAiJob } from "@app-hub/contracts";
-import { and, desc, eq, exists, inArray, lt } from "drizzle-orm";
+import { and, desc, eq, exists, inArray, lt, not } from "drizzle-orm";
+import { isMediaJob } from "./media-budget.ts";
+import { serveMediaResult } from "./media-files.ts";
 import { creditsFor, countUnits, priceOf } from "../ai/pricing.ts";
 import { type AiOutput, ProviderRejected } from "../ai/provider.ts";
 import { type Providers, providersFor } from "../ai/registry.ts";
@@ -100,7 +102,7 @@ export async function processJob(env: Env, db: Db, jobId: string, providers: Pro
   const job = await db
     .update(aiJobs)
     .set({ status: "running", startedAt: new Date() })
-    .where(and(eq(aiJobs.id, jobId), eq(aiJobs.status, "queued")))
+    .where(and(eq(aiJobs.id, jobId), eq(aiJobs.status, "queued"), not(isMediaJob)))
     .returning()
     .get();
   if (!job) return;
@@ -187,14 +189,14 @@ export async function sweepJobs(env: Env, db: Db, now = new Date()): Promise<voi
   const lost = await db
     .select({ id: aiJobs.id })
     .from(aiJobs)
-    .where(and(eq(aiJobs.status, "queued"), lt(aiJobs.createdAt, before(REQUEUE_AFTER_MS))))
+    .where(and(eq(aiJobs.status, "queued"), lt(aiJobs.createdAt, before(REQUEUE_AFTER_MS)), not(isMediaJob)))
     .limit(100);
   for (const { id } of lost) await enqueue(env, id);
 
   await db
     .update(aiJobs)
     .set({ status: "needs_review", error: "Tiến trình xử lý dừng giữa chừng" })
-    .where(and(eq(aiJobs.status, "running"), lt(aiJobs.startedAt, before(ABANDONED_AFTER_MS))));
+    .where(and(eq(aiJobs.status, "running"), lt(aiJobs.startedAt, before(ABANDONED_AFTER_MS)), not(isMediaJob)));
 }
 
 const joined = (db: Db) =>
@@ -219,6 +221,9 @@ export async function getJob(env: Env, db: Db, app: AppRef, userId: string, jobI
 
 export async function serveResult(env: Env, db: Db, app: AppRef, userId: string, jobId: string): Promise<Response> {
   const job = await requireOwnJob(db, app.id, userId, jobId);
+  if (job.resultKey?.startsWith("ai-private/")) {
+    return serveMediaResult(env, db, { appId: app.id, userId, jobId, index: 0 });
+  }
   const object = job.status === "succeeded" && job.resultKey ? await env.FILES.get(job.resultKey) : null;
   if (!object) throw notFound("kết quả");
   return new Response(object.body, {
@@ -257,7 +262,7 @@ export async function resolveJob(
 ): Promise<AdminAiJob> {
   const find = () =>
     joined(db)
-      .where(and(eq(aiJobs.id, input.jobId), eq(creditAccounts.appId, input.app.id)))
+      .where(and(eq(aiJobs.id, input.jobId), eq(creditAccounts.appId, input.app.id), not(isMediaJob)))
       .get();
   const row = await find();
   if (!row) throw notFound("job");

@@ -21,8 +21,7 @@ export function byteLimit(mime: string): number {
   throw new InvalidMedia();
 }
 
-const ascii = (data: Uint8Array, start: number, size = 4) =>
-  String.fromCharCode(...data.subarray(start, start + size));
+const ascii = (data: Uint8Array, start: number, size = 4) => String.fromCharCode(...data.subarray(start, start + size));
 const view = (data: Uint8Array) => new DataView(data.buffer, data.byteOffset, data.byteLength);
 
 function imageSize(width: number, height: number) {
@@ -61,7 +60,10 @@ function png(bytes: Uint8Array) {
 function jpeg(bytes: Uint8Array) {
   check(bytes[0] === 255 && bytes[1] === 216 && bytes.at(-2) === 255 && bytes.at(-1) === 217);
   const { width, height } = decode(bytes, {
-    useTArray: true, tolerantDecoding: false, maxResolutionInMP: 4.2, maxMemoryUsageInMB: 48,
+    useTArray: true,
+    tolerantDecoding: false,
+    maxResolutionInMP: 4.2,
+    maxMemoryUsageInMB: 48,
   });
   return { ...imageSize(width, height), codec: "jpeg" as const };
 }
@@ -83,7 +85,7 @@ function wav(bytes: Uint8Array) {
     }
     if (tag === "data") {
       check(rate > 0 && size > 0 && size % frameSize === 0 && pos + 8 + size === bytes.length);
-      const durationMs = Math.ceil(size * 1000 / (frameSize * rate));
+      const durationMs = Math.ceil((size * 1000) / (frameSize * rate));
       check(durationMs <= 600_000);
       return { width: 0, height: 0, hasAudio: true, durationMs, codec: "pcm" as const };
     }
@@ -116,7 +118,7 @@ function duration(header: Uint8Array) {
   const scale = view(header).getUint32(12);
   const ticks = view(header).getUint32(16);
   check(scale > 0 && ticks > 0);
-  return { ms: Math.round(ticks * 1000 / scale), ticks, scale };
+  return { ms: Math.round((ticks * 1000) / scale), ticks, scale };
 }
 
 function verifySamples(table: Uint8Array, ticks: number, start: number, end: number) {
@@ -152,9 +154,25 @@ function verifySamples(table: Uint8Array, ticks: number, start: number, end: num
     last = offset;
   }
   check(sample === count && group + 1 === mapping.getUint32(4));
+  return { offset: chunks.getUint32(8), length: sizes.getUint32(4) || sizes.getUint32(12) };
 }
 
 type RangeReader = (offset: number, length: number) => Promise<Uint8Array>;
+
+// Yêu cầu cấu hình AVC có SPS và khung đầu giải mã độc lập. Không chỉ
+// dựa vào nhãn avc1, vì mdat rỗng hoặc giả vẫn có thể có bảng mẫu hợp lệ.
+async function verifyFirstFrame(range: RangeReader, first: { offset: number; length: number }, config: Uint8Array) {
+  check((config[4]! & 3) === 3 && (config[5]! & 31) > 0 && (config[8]! & 31) === 7);
+  const bytes = await range(first.offset, Math.min(first.length, 65_536));
+  for (let pos = 0; pos + 5 <= bytes.length;) {
+    const length = view(bytes).getUint32(pos);
+    const type = bytes[pos + 4]!;
+    check(length > 0 && pos + 4 + length <= first.length && (type & 128) === 0);
+    if ((type & 31) === 5) return;
+    pos += length + 4;
+  }
+  throw new InvalidMedia();
+}
 
 async function mp4(size: number, range: RangeReader, maxMs: number) {
   let movie: Uint8Array | undefined;
@@ -166,7 +184,11 @@ async function mp4(size: number, range: RangeReader, maxMs: number) {
     const length = view(header).getUint32(0);
     const type = ascii(header, 4);
     check(length >= 8 && pos + length <= size && (pos > 0 || type === "ftyp"));
-    if (type === "moov") {
+    if (type === "ftyp") {
+      check(pos === 0 && length >= 16);
+      const brand = ascii(await range(8, 4), 0);
+      check(["isom", "iso2", "mp41", "mp42", "avc1", "M4V "].includes(brand));
+    } else if (type === "moov") {
       check(!movie && length <= 1024 * 1024);
       movie = await range(pos + 8, length - 8);
     } else if (type === "mdat") {
@@ -174,7 +196,7 @@ async function mp4(size: number, range: RangeReader, maxMs: number) {
       start = pos + 8;
       end = pos + length;
     } else {
-      check(["ftyp", "free", "skip", "wide"].includes(type));
+      check(["free", "skip", "wide"].includes(type));
     }
     pos += length;
   }
@@ -194,13 +216,14 @@ async function mp4(size: number, range: RangeReader, maxMs: number) {
     const padding = type === "soun" && scale >= 8000 ? Math.ceil(2048_000 / scale) : 1;
     check(ms > 0 && Math.abs(ms - durationMs) <= padding);
     const table = child(child(media, "minf"), "stbl");
-    verifySamples(table, ticks, start, end);
+    const first = verifySamples(table, ticks, start, end);
     const desc = child(table, "stsd");
     check(view(desc).getUint32(4) === 1);
     if (type === "vide") {
       const avc = child(desc.subarray(8), "avc1");
       const config = child(avc.subarray(78), "avcC");
       check(!width && config[0] === 1 && config.length >= 12);
+      await verifyFirstFrame(range, first, config);
       width = view(avc).getUint16(24);
       height = view(avc).getUint16(26);
       check(width && height && width <= 4096 && height <= 4096 && width * height <= 8_847_360);
@@ -245,8 +268,13 @@ export async function inspectObject(bucket: R2Bucket, key: string, mime: string,
     return new Uint8Array(await part.arrayBuffer());
   };
   try {
-    const info = video ? await mp4(object.size, range, maxMs)
-      : mime === "image/jpeg" ? jpeg(bytes) : mime === "image/png" ? png(bytes) : wav(bytes);
+    const info = video
+      ? await mp4(object.size, range, maxMs)
+      : mime === "image/jpeg"
+        ? jpeg(bytes)
+        : mime === "image/png"
+          ? png(bytes)
+          : wav(bytes);
     const metadata: MediaMetadata = { ...info, sha256: hash.digest("hex") };
     return { metadata, sizeBytes: offset };
   } catch (error) {

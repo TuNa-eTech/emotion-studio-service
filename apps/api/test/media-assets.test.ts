@@ -1,13 +1,15 @@
 import { env } from "cloudflare:workers";
+import "../src/index.ts";
 import { AI_PART_BYTES, type AiAsset } from "@app-hub/contracts";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createDb } from "../src/db/client.ts";
-import { mediaAssets } from "../src/db/schema/index.ts";
+import { aiJobs, mediaAssets } from "../src/db/schema/index.ts";
 import { privateKey, sweepMediaFiles } from "../src/services/media-assets.ts";
 import { admin, createTestApp, publicFetch, signIn } from "./helpers.ts";
 import fixture from "./fixtures/media.json";
 import samples from "./fixtures/media-samples.json";
+import { publishFixture } from "./media-catalog.ts";
 
 const db = createDb(env.DB);
 const png = Uint8Array.fromBase64(fixture.data[0]!.b64_json);
@@ -17,18 +19,22 @@ let auth: string;
 beforeEach(async () => {
   app = await createTestApp();
   const email = crypto.randomUUID() + "@example.com";
-  auth = "Bearer " + await signIn(email);
+  auth = "Bearer " + (await signIn(email));
   await admin("POST", `/apps/${app}/licenses`, { email, plan: "pro", expiresAt: null }, 201);
+  if ("snapshot" in aiJobs) await publishFixture(app);
 });
 
 function api(path: string, method = "POST", data?: object, authorization = auth, slug = app) {
   const bytes = data instanceof Uint8Array;
   const headers = {
-    Authorization: authorization, "Content-Type": bytes ? "application/octet-stream" : "application/json",
+    Authorization: authorization,
+    "Content-Type": bytes ? "application/octet-stream" : "application/json",
     ...(bytes && { "Content-Length": String(data.length) }),
   };
   return publicFetch(`/v1/me/apps/${slug}/ai/uploads${path}`, {
-    method, headers, body: bytes ? data : JSON.stringify(data),
+    method,
+    headers,
+    body: bytes ? data : JSON.stringify(data),
   });
 }
 const input = { fileName: "scene.png", mimeType: "image/png", sizeBytes: png.length };
@@ -43,11 +49,13 @@ async function start(values = input) {
 
 describe("tư liệu AI riêng", () => {
   it("chặn người khác, sai ứng dụng, mã dùng cho CMS và tải công khai", async () => {
-    const other = "Bearer " + await signIn(crypto.randomUUID() + "@example.com");
+    const other = "Bearer " + (await signIn(crypto.randomUUID() + "@example.com"));
     expect((await api("", "POST", input, other)).status).toBe(403);
     const id = await start();
     for (const [path, method, data] of [
-      ["/parts/1", "PUT", png], ["/complete", "POST"], ["", "DELETE"],
+      ["/parts/1", "PUT", png],
+      ["/complete", "POST"],
+      ["", "DELETE"],
     ] as const) {
       expect((await api("/" + id + path, method, data, other)).status).toBe(404);
       expect((await api("/" + id + path, method, data, auth, await createTestApp())).status).toBe(404);
@@ -78,7 +86,10 @@ describe("tư liệu AI riêng", () => {
     expect((await api("/" + id + "/complete")).status).toBe(422);
     expect(await env.FILES.head(privateKey(id))).toBeNull();
     const expired = await start();
-    await db.update(mediaAssets).set({ expiresAt: new Date(0) }).where(eq(mediaAssets.id, expired));
+    await db
+      .update(mediaAssets)
+      .set({ expiresAt: new Date(0) })
+      .where(eq(mediaAssets.id, expired));
     expect((await api("/" + expired + "/parts/1", "PUT", png)).status).toBe(404);
     await sweepMediaFiles(env, db);
     expect(await db.select().from(mediaAssets).where(eq(mediaAssets.id, expired)).get()).toBeUndefined();
@@ -91,15 +102,36 @@ describe("tư liệu AI riêng", () => {
     const bytes = Uint8Array.fromBase64(samples[name]);
     const image = name === "frame";
     const id = await start({
-      fileName: image ? "shot.jpg" : "shot.mp4", mimeType: image ? "image/jpeg" : "video/mp4",
+      fileName: image ? "shot.jpg" : "shot.mp4",
+      mimeType: image ? "image/jpeg" : "video/mp4",
       sizeBytes: bytes.length,
     });
     await api("/" + id + "/parts/1", "PUT", bytes);
     const response = await api("/" + id + "/complete");
     expect(await response.json()).toMatchObject({
-      codec: image ? "jpeg" : "h264", width: 1280, height: 720, hasAudio: name === "audio",
+      codec: image ? "jpeg" : "h264",
+      width: 1280,
+      height: 720,
+      hasAudio: name === "audio",
       durationMs: image ? null : 5000,
     });
+  });
+
+  it("từ chối MP4 bị cắt, khai sai codec, thời lượng hoặc phần hình rỗng", async () => {
+    const clip = Buffer.from(samples.silent, "base64");
+    const blank = Uint8Array.from(clip);
+    blank.fill(0, clip.indexOf("mdat") + 4, clip.indexOf("moov") - 4);
+    for (const bytes of [
+      Uint8Array.from(clip.subarray(0, -5)),
+      blank,
+      Uint8Array.from(clip).with(clip.indexOf("avc1", clip.indexOf("stsd")), 120),
+      Uint8Array.from(clip).with(clip.indexOf("mvhd") + 20, 255),
+    ]) {
+      const id = await start({ fileName: "clip.mp4", mimeType: "video/mp4", sizeBytes: bytes.length });
+      await api("/" + id + "/parts/1", "PUT", bytes);
+      expect((await api("/" + id + "/complete")).status).toBe(422);
+      expect(await env.FILES.head(privateKey(id))).toBeNull();
+    }
   });
 
   it("giới hạn đồng thời, đọc MP4 nhiều phần đến 64 MiB mà không gom 64 MiB", async () => {
