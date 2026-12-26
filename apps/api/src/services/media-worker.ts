@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, isNull, lte, ne, sql } from "drizzle-orm";
 import { InvalidMedia } from "../ai/media-metadata.ts";
-import { parseMedia, supportsMedia, type MediaRequest } from "../ai/media-options.ts";
+import { parseMedia, supportsMedia } from "../ai/media-options.ts";
 import {
   type Delivery,
   type MediaProvider,
@@ -21,7 +21,7 @@ import {
 } from "../db/schema/index.ts";
 import { AppError, notFound } from "../lib/errors.ts";
 import { guard, stale } from "./ledger.ts";
-import { maySubmit, type ProviderCall } from "./media-budget.ts";
+import { dispatchGuard, maySubmit, type ProviderCall } from "./media-budget.ts";
 import { storeDelivery } from "./media-delivery.ts";
 import { readBoundAssets } from "./media-files.ts";
 import { mediaRuntime, type MediaRuntime } from "./media-runtime.ts";
@@ -29,6 +29,7 @@ import { mediaRuntime, type MediaRuntime } from "./media-runtime.ts";
 const LEASE_MS = 8 * 60_000;
 const READ_LIMIT = 100;
 type Step = typeof mediaSteps.$inferSelect;
+type Job = typeof aiJobs.$inferSelect;
 type Dependencies = { runtime: MediaRuntime; provider: typeof mediaProvider };
 const defaults: Dependencies = { runtime: mediaRuntime, provider: mediaProvider };
 
@@ -69,7 +70,8 @@ class MediaRun {
     private readonly deps: Dependencies,
     private readonly step: Step,
     private readonly call: ProviderCall,
-    private readonly request: MediaRequest,
+    private readonly request: Job["request"],
+    private readonly snapshot: Job["snapshot"],
     private readonly userId: string,
     private readonly lease: string,
   ) {}
@@ -242,11 +244,14 @@ class MediaRun {
     const { appId, model, jobId, provider, providerAccountId } = call;
     let adapter: MediaProvider;
     let files;
+    let configuration;
     try {
       if (this.step.deadline.getTime() <= Date.now() || !supportsMedia({ provider, model, request })) {
         return this.settle("unsubmitted");
       }
       files = await readBoundAssets(env, db, { appId, userId, jobId, request, provider });
+      configuration = await dispatchGuard(env, db, call, request, this.snapshot);
+      if (!configuration) return this.settle("unsubmitted");
       adapter = await this.provider();
       if (
         !(await this.deps.runtime.canSubmit(env, db, {
@@ -275,6 +280,7 @@ class MediaRun {
             isNull(providerCalls.closedAt),
             leased(jobId, lease),
             maySubmit(call, now),
+            configuration,
             sql`EXISTS (SELECT 1 FROM ai_jobs WHERE id = ${jobId} AND status = 'queued')`,
           ),
         ),
@@ -343,6 +349,7 @@ export async function processMediaJob(
     .select({
       call: providerCalls,
       request: aiJobs.request,
+      snapshot: aiJobs.snapshot,
       status: aiJobs.status,
       userId: creditAccounts.userId,
     })
@@ -359,7 +366,7 @@ export async function processMediaJob(
   else if (row.status === "needs_review") {
     await db.update(mediaSteps).set({ phase: "review", nextAt: null, lease: null }).where(owns(jobId, lease));
   } else {
-    await new MediaRun(env, db, deps, step, row.call, row.request, row.userId, lease).run();
+    await new MediaRun(env, db, deps, step, row.call, row.request, row.snapshot, row.userId, lease).run();
   }
   return true;
 }
