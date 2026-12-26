@@ -1,11 +1,12 @@
 import type { License } from "@app-hub/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useParams, useSearch } from "@tanstack/react-router";
-import { Cpu, FileText, KeyRound, LayoutTemplate, Package } from "lucide-react";
+import { Cpu, CreditCard, FileText, KeyRound, LayoutTemplate, Package } from "lucide-react";
 import { appsQuery } from "./queries";
 
 export const sections = {
   ai: { label: "Dịch vụ AI", to: "/apps/$app/ai", icon: Cpu, color: "bg-accent text-accent-foreground" },
+  billing: { label: "Thanh toán", to: "/apps/$app/billing", icon: CreditCard, color: "bg-accent text-accent-foreground" },
   releases: {
     label: "Bản phát hành",
     to: "/apps/$app/releases",
