@@ -1,2 +1,9 @@
 # Sao chép thành .dev.vars. Giá trị này chỉ dùng trên máy local.
 BETTER_AUTH_SECRET=local-development-only-not-a-real-secret
+# Thanh toán, chỉ dùng Polar Sandbox. Bỏ trống thì mua Pro và nạp credit bị tắt trên máy local.
+# Tạo token ở https://sandbox.polar.sh/dashboard/emotion-studio/settings (Access Tokens) với các quyền:
+# checkouts:read, checkouts:write, customer_sessions:write, products:read, orders:read,
+# subscriptions:read, refunds:read, disputes:read.
+POLAR_ACCESS_TOKEN=
+# Lấy bằng `polar webhook listen --print-secret`, rồi chạy `polar webhook listen 8787/v1/webhooks/polar`.
+POLAR_WEBHOOK_SECRET=

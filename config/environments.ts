@@ -25,6 +25,21 @@ export interface Environment {
    * mã qua email. Đây không phải bí mật: trình duyệt nào mở trang đăng nhập cũng nhận được.
    */
   firebase: FirebaseConfig;
+  /** Chỉ yêu cầu bộ khóa AI khi chủ động cấu hình ở môi trường đó. */
+  studioSecretsEnabled: boolean;
+  polar: PolarConfig;
+}
+
+export interface PolarConfig {
+  /** Sandbox và production của Polar là hai hệ thống riêng: khác tổ chức, token và dữ liệu. */
+  environment: "sandbox" | "production";
+  /** ID tổ chức, không phải bí mật. Sự kiện của tổ chức khác không bao giờ cấp quyền. */
+  organizationId: string;
+  /**
+   * Bật thì Worker bắt buộc có POLAR_ACCESS_TOKEN và POLAR_WEBHOOK_SECRET lúc deploy.
+   * Đây chỉ là khóa ngoài: vẫn phải công bố giá và mở bán trong CMS thì khách mới mua được.
+   */
+  enabled: boolean;
 }
 
 export interface FirebaseConfig {
@@ -40,6 +55,12 @@ const firebase: FirebaseConfig = {
   authDomain: "emotion-studio-a2d26.firebaseapp.com",
 };
 
+const polarSandbox: PolarConfig = {
+  environment: "sandbox",
+  organizationId: "d1121e64-f215-4cc4-a977-d3cebdd592d6",
+  enabled: false,
+};
+
 const local = {
   suffix: "" as const,
   siteOrigin: `http://localhost:${devPorts.landing}`,
@@ -48,6 +69,8 @@ const local = {
   emailFrom: "login@emotionstudio.dev",
   access: { teamDomain: "", aud: "" },
   firebase,
+  studioSecretsEnabled: true,
+  polar: { ...polarSandbox, enabled: true },
 } satisfies Partial<Environment>;
 
 // TODO: điền `access` của từng môi trường trước khi mở CMS. Còn trống thì CMS bị từ chối.
@@ -64,6 +87,8 @@ const environments: Record<EnvironmentName, Environment> = {
     emailFrom: "login@emotionstudio.dev",
     access: { teamDomain: "", aud: "" },
     firebase,
+    studioSecretsEnabled: false,
+    polar: polarSandbox,
   },
   production: {
     name: "production",
@@ -77,6 +102,10 @@ const environments: Record<EnvironmentName, Environment> = {
       aud: "bcf02f47ac1b913063affcb5fa5b17908908a70af2917caa60304f824d73b6a3",
     },
     firebase,
+    // Cấp quyền quản trị và mã hóa kết nối. Giữ AI_ALLOWED_MODELS là [] trước khi duyệt model.
+    studioSecretsEnabled: true,
+    // Chờ Polar xét duyệt tài khoản thật rồi mới điền tổ chức và bật.
+    polar: { environment: "production", organizationId: "", enabled: false },
   },
 };
 
@@ -84,6 +113,10 @@ const environments: Record<EnvironmentName, Environment> = {
 export function environmentFor(mode: string | undefined): Environment {
   const environment = environments[(mode ?? "production") as EnvironmentName];
   if (!environment) throw new Error(`Không có môi trường "${mode}" trong config/environments.ts`);
+  // Tiền thật chỉ được đi qua production, và production không được nhận đơn thử.
+  if ((environment.name === "production") !== (environment.polar.environment === "production")) {
+    throw new Error(`Môi trường "${environment.name}" đang trỏ nhầm sang Polar ${environment.polar.environment}`);
+  }
   return environment;
 }
 

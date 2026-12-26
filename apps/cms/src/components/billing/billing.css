@@ -1,0 +1,29 @@
+/* Hallmark · shape: app screen · genre: modern-minimal · theme: App Hub · nav: workspace · signature: đối chiếu bản giá · states: loading, empty, error, ready · v2.0.0 */
+/* Hallmark · pre-emit critique: P4 H4 E4 S4 R4 V4 · weakest: S, giữ nguyên thanh điều hướng của CMS. */
+.billing :is(summary, button, input, select):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.billing :is(summary, button):active {
+  opacity: 0.8;
+}
+.billing :is(input, select, button):disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+.billing summary:hover {
+  text-decoration: underline;
+}
+.billing :is(summary, input, select, button) {
+  scroll-margin-block: 5rem;
+}
+
+@media (min-width: 64rem) {
+  header.sticky:has(+ main .billing) {
+    position: relative;
+  }
+}
+
+.billing :is(input, select, textarea) {
+  border-color: var(--muted-foreground);
+}

@@ -169,3 +169,19 @@
       url("./assets/horizon.svg") 81% bottom / auto 9rem no-repeat;
   }
 }
+
+/* Khi thu hẹp cửa sổ, bỏ dịch chuyển ngang của khay thông báo ngay lập tức. */
+.toaster[data-sonner-toaster][data-x-position="center"] {
+  transition: none;
+}
+@media (max-width: 600px) {
+  .toaster[data-sonner-toaster][data-x-position="center"] {
+    width: auto;
+    left: var(--mobile-offset-left);
+    right: var(--mobile-offset-right);
+    transform: none;
+  }
+  .toaster[data-sonner-toaster] [data-sonner-toast] {
+    width: 100%;
+  }
+}

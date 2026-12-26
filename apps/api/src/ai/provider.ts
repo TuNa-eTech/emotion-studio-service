@@ -1,4 +1,4 @@
-import type { AiRequest } from "@app-hub/contracts";
+import type { AudioRequest } from "@app-hub/contracts";
 
 export interface AiOutput {
   body: Uint8Array;
@@ -13,7 +13,7 @@ export interface AiProvider {
    * Gọi nhà cung cấp đúng một lần, không tự thử lại.
    * Chỉ ném `ProviderRejected` khi chắc chắn chưa bị tính tiền; mọi lỗi khác được coi là chưa rõ.
    */
-  generate(request: AiRequest, signal: AbortSignal): Promise<AiOutput>;
+  generate(request: AudioRequest, signal: AbortSignal): Promise<AiOutput>;
 }
 
 /** Nhà cung cấp từ chối trước khi xử lý (sai đầu vào, hết hạn mức...), nên hoàn credit được ngay. */

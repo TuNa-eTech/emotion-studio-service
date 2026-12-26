@@ -80,6 +80,10 @@ Firebase chỉ chứng minh danh tính. Hộp thoại và trang `/device` dùng 
 
 ## Credit và job AI
 
+[Quyền, ví và tiếp nhận tác vụ AI](studio-core.md) mô tả quy trình dùng danh mục có phiên bản, báo giá, giữ credit theo lô, hạn mức Trial, đối soát, kiểm kê và các cổng tích hợp. Khi chưa cấu hình, dịch vụ tạo nội dung quản lý và Trial đều tắt. Audio giả lập chỉ nhận đơn không báo giá ở môi trường phát triển hoặc kiểm thử khi chưa có danh mục.
+
+### Luồng audio cũ
+
 App không giữ API key của nhà cung cấp. App gửi yêu cầu tới API, API trừ credit và gọi nhà cung cấp.
 
 1. App gọi `POST /v1/me/apps/{app}/ai/jobs` với `requestKey` tự tạo. API giữ credit rồi đưa job vào Queue. Mất phản hồi thì gửi lại cùng `requestKey`, không bị trừ thêm.
@@ -94,7 +98,56 @@ Những điều phải giữ khi sửa phần này:
 - **Chỉ ném `ProviderRejected` khi chắc chắn chưa bị tính tiền.** Lỗi này hoàn credit ngay.
 - Cứ 10 phút một lần, Worker gửi lại job kẹt ở `queued` và chuyển job bị bỏ dở sang `needs_review`.
 
-Để nối một nhà cung cấp thật: viết một `AiProvider` trong `src/ai`, thêm vào `registry.ts`, rồi trỏ `PRICES` trong `pricing.ts` tới đó. Production không có nhà cung cấp giả lập, nên cho tới lúc đó mọi yêu cầu AI trên production bị từ chối.
+Bảng giá `PRICES` và `registry.ts` dành cho audio giả lập. Nhà cung cấp thật cần đi qua bước báo giá, giữ ngân sách và xác minh tư liệu của luồng quản lý.
+
+## Thanh toán
+
+Polar thu tiền, tính thuế và quản lý thuê bao. API của mình quyết định giá, quyền Pro và credit. Mã nằm trong `apps/api/src/services/billing`.
+
+1. App gọi `POST /v1/me/apps/{app}/billing/checkouts`. API chép giá và tỷ lệ credit đang công bố vào `billing_checkouts`, rồi xin Polar một địa chỉ thanh toán.
+2. Khách trả tiền trên trang của Polar. Trình duyệt quay về chưa chứng minh điều gì; app hỏi `GET .../checkouts/{id}` cho tới khi `paid`.
+3. Polar gọi `POST /v1/webhooks/polar`. API kiểm tra chữ ký, lưu nguyên văn vào `billing_events`, trả `202` rồi mới xử lý.
+4. Đơn có `paid = true` được so với phiên đã chép: người mua, tổ chức, sản phẩm, đơn vị tiền, số lượng, giá. Khớp thì ghi kỳ, đơn và lô credit trong một `db.batch`. Không khớp thì vào `review`, không cấp gì.
+
+Cứ 10 phút một lần, Worker làm tiếp sự kiện còn chờ và đọc lại đơn, thuê bao, hoàn tiền, tranh chấp từ Polar. Mục nào mới hơn bản đang giữ thì đi vào đúng hộp thư đó, nên không có đường cấp quyền thứ hai. Hoàn tiền và tranh chấp chưa xong được hỏi theo mã cho tới khi có kết quả. Phiên mua kẹt cũng được hỏi lại, nhưng chỉ cập nhật trạng thái và không lưu phản hồi của Polar.
+
+Worker nối ví thật trước khi tạo router. Sau Cloudflare Access, mọi thao tác quản trị thanh toán được kiểm tra thêm bằng `requireStudioRole` cho đúng ứng dụng. Đối soát thủ công chỉ xử lý đơn của ứng dụng đó và có mốc đọc riêng trong `billing_sync`. Cron vẫn đối soát toàn tổ chức. Đơn chưa xác định được ứng dụng, sự kiện và lỗi chưa đối chiếu được giữ trong D1 với `appId` rỗng. Nhân sự theo ứng dụng không thể đọc hay xử lý các dòng này. Cần đối chiếu ở cấp vận hành tổ chức với Polar trước khi xác định chủ đơn.
+
+Những điều Polar sandbox trả về khác với suy đoán ban đầu:
+
+- **Phí về muộn.** Đơn mới có phí bằng 0; số thật về vài giây sau. Vì vậy 0 trên đơn có tiền được lưu là `null`, nghĩa là chưa biết.
+- **Kỳ đã trả tiền nằm ở `items[]` của đơn.** `subscription.current_period_*` có thể đã sang kỳ sau. Đơn gia hạn về sau khi sang kỳ khoảng 15 phút và không có `checkout_id`; khớp nhờ phiên gốc trong thuê bao hoặc `metadata.checkout_ref` khi thiếu mã Polar.
+- **Tranh chấp thua không đổi đơn.** Đơn vẫn `paid`, hoàn 0 đồng. Số phải thu hồi tính từ chính tranh chấp.
+- **SDK 1.0.2 không biết `dispute.*`** dù Polar có gửi. Chữ ký đã được kiểm tra trước, nên sự kiện vẫn được nhận.
+
+Những điều phải giữ khi sửa phần này:
+
+- **Mỗi đơn cấp một lần, mỗi kỳ cấp một lần.** Khóa duy nhất trong D1 giữ điều này, không phải việc kiểm tra trước khi ghi.
+- **So `polarModifiedAt` trước khi ghi đè.** Sự kiện đến lộn thứ tự là bình thường.
+- **Hoàn tiền chỉ thu hồi phần chưa dùng của đúng lô đó.** Phần đã tiêu chuyển cho nhân sự. Không trừ sang lô khác, không làm ví âm. Hoàn một phần thì làm tròn xuống.
+- **Credit trả về lô còn nợ thì bị thu hồi ngay.** Job hỏng hoặc được điều chỉnh sau khi đơn đã hoàn tiền: `settlement.ts` thu phần nợ trong cùng `db.batch`, chỉ phần còn lại mới dùng được. Cron là lưới đỡ và đọc từ đơn, nên bỏ qua lời nhắc không bỏ khoản phải thu.
+- **Điều kiện cấp được kiểm tra lại trong giao dịch cấp.** Phiên bản đơn, chủ sở hữu, các lần hoàn và trạng thái thuê bao đổi giữa chừng thì cả batch hỏng với `studio_stale` rồi tính lại. Không thêm lệnh đổi `fulfillment` nằm ngoài các điều kiện này.
+- **Hoàn tiền hoặc tranh chấp được ghi cùng lúc với hậu quả của nó.** `planReversal` tính phần thu hồi và đóng băng, rồi ghép vào cùng `db.batch` với đơn hay lần hoàn đó. Không ghi `billing_adjustments` hoặc `refundedCents` riêng: Worker chết ở giữa thì credit đã hoàn vẫn dùng được.
+- **Thuê bao bị ngừng ngay được ghi cùng lúc với việc cắt kỳ.** `planEnd` cắt mọi kỳ còn dở và kỳ tương lai trong cùng `db.batch` với trạng thái thuê bao. Kỳ vừa được cấp ở giữa thì cả batch tính lại.
+- **Webhook chưa áp vẫn chặn được đúng lô của nó.** Lúc lưu vào `billing_events`, sự kiện hoàn tiền, tranh chấp hoặc ngừng thuê bao còn hiệu lực khóa tạm lô liên quan (`services/billing/pending.ts`). Chưa trừ credit, chưa đổi quyền, và không khóa lô khác. Áp xong thì khóa được tính lại trong cùng batch. Sự kiện đã hỏng vẫn giữ khóa cho tới khi được chạy lại, hoặc nhân sự bỏ qua lời nhắc và lượt quét kế tiếp mở ra. Vì vậy `lotFrozen` không chỉ có nghĩa là đang tranh chấp.
+- **Mỗi đơn có nhiều nhất một lời nhắc `credits_unrecovered` đang mở.** Chỉ `owedNotice` ghi lời nhắc này, trong batch đổi số đã thu hồi, đã dùng hoặc đang giữ, nên con số luôn khớp với lô. Lời nhắc nhân sự đã bỏ qua chỉ được báo lại khi số tiền hoàn đổi.
+- **Đơn đổi khách hàng, thuê bao, sản phẩm hoặc phiên mua thì bị khóa.** Việc `identity_conflict` còn mở thì đơn không được cấp và không mở được trang quản lý thuê bao.
+- **Không cấp Pro khi chưa biết trạng thái thuê bao.** Đơn chờ, API hỏi Polar đúng thuê bao đó. Thuê bao đã ngừng thì lô bị cắt ngay trong giao dịch cấp.
+- **Chỉ Polar mới mở khóa được phiên mua Pro.** Phiên đang xác nhận hoặc có vẻ quá hạn được hỏi lại Polar trước khi tạo phiên mới; không hỏi được thì vẫn khóa, để không ai trả tiền hai lần.
+- **Bản giá đã công bố không sửa được.** Thuê bao cũ gia hạn theo bản lúc đăng ký.
+- **Không ghi địa chỉ thanh toán, nội dung sự kiện hay lỗi thô của SDK ra log.** Các chỗ đó có email và mã phiên của khách.
+- `services/billing/ledger.ts` là chỗ nối với ví. Chưa gọi `bindLedger` thì không bán được, và đơn đã thu nằm chờ chứ không mất.
+
+Thử ở máy local: đặt `POLAR_ACCESS_TOKEN` và `POLAR_WEBHOOK_SECRET` của **sandbox** trong `apps/api/.dev.vars` (quyền cần có ghi trong `.dev.vars.example`), rồi chạy `polar webhook listen 8787/v1/webhooks/polar`. Test tự động phát lại sự kiện thật đã ghi trong `apps/api/test/fixtures/polar-events.ts` và không gọi mạng.
+
+`@polar-sh/sdk` ghim ở 1.0.2 vì các bản sau cần Node 24. Webhook endpoint phải chọn phiên bản API `2026-10`.
+
+### Trước khi mở bán
+
+- Polar duyệt tài khoản thật. Sản phẩm tạo nội dung bằng AI có thể bị xét kỹ hơn; kết quả hiện chưa rõ.
+- Tạo hai sản phẩm ở tổ chức thật: Pro theo tháng giá cố định, và nạp thêm giá 1 USD một đơn vị. Cả hai tính thuế ngoài giá.
+- Điền `organizationId` và bật `enabled` của production trong `config/environments.ts`, đặt hai khóa Polar và `AI_ADMIN_GRANTS` trên Worker, tạo webhook endpoint tới `/v1/webhooks/polar`.
+- Trong CMS: soạn bản giá, đối chiếu, công bố, rồi mới bật công tắc bán. Tắt công tắc chỉ chặn phiên mới; đơn đã thu vẫn được xử lý.
 
 ## Tải file lên
 
@@ -109,7 +162,7 @@ CMS chia file thành các phần 16 MB và gửi qua Worker vào R2 multipart, v
 ## Chưa làm
 
 - Tự build lại landing khi công bố nội dung trong CMS.
-- Thanh toán. License và credit hiện do nhân sự cấp tay; credit mới có API, chưa có trang trong CMS.
+- Mở bán thật. Phần thanh toán đã viết và thử trên Polar sandbox nhưng đang tắt ở staging và production; xem "Trước khi mở bán".
 - Nhà cung cấp AI thật. Bảng giá trong `src/ai/pricing.ts` là giá tạm.
 - Trần chi tiêu AI mỗi ngày và nút tắt AI khẩn cấp. Cần có trước khi dùng key thật.
 - Tự xóa kết quả AI cũ trong R2 (tiền tố `ai-results/`).

@@ -1,7 +1,7 @@
 import type { CreateLicense, Entitlement, License, UpdateLicense, User } from "@app-hub/contracts";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, gt, isNull, lte, or } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
-import { licenses, user } from "../db/schema/index.ts";
+import { creditAccounts, creditLots, licenses, user } from "../db/schema/index.ts";
 import { AppError, notFound, orConflict } from "../lib/errors.ts";
 
 export const toUser = (row: typeof user.$inferSelect): User => ({
@@ -85,6 +85,30 @@ export async function getEntitlement(db: Db, appId: string, userId: string, now 
     .from(licenses)
     .where(and(eq(licenses.appId, appId), eq(licenses.userId, userId)))
     .get();
+  const paid = await db
+    .select({ end: creditLots.expiresAt, revoked: creditLots.revokedAt })
+    .from(creditLots)
+    .innerJoin(creditAccounts, eq(creditAccounts.id, creditLots.accountId))
+    .where(
+      and(
+        eq(creditAccounts.appId, appId),
+        eq(creditAccounts.userId, userId),
+        eq(creditLots.source, "pro"),
+        lte(creditLots.startsAt, now),
+        gt(creditLots.expiresAt, now),
+        or(isNull(creditLots.revokedAt), gt(creditLots.revokedAt, now)),
+      ),
+    );
+  const paidEnd = paid.reduce(
+    (end, p) => Math.max(end, Math.min(p.end!.getTime(), p.revoked?.getTime() ?? Infinity)),
+    0,
+  );
+  if (
+    paidEnd &&
+    !(row?.plan === "pro" && row.status === "active" && (!row.expiresAt || row.expiresAt.getTime() > paidEnd))
+  ) {
+    return { active: true, plan: "pro", expiresAt: new Date(paidEnd).toISOString() };
+  }
   if (!row) return { active: false, plan: null, expiresAt: null };
   return {
     active: row.status === "active" && (row.expiresAt === null || row.expiresAt > now),

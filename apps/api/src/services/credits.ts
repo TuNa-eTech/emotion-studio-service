@@ -1,8 +1,9 @@
-import type { CreditBalance, CreditEntry, GrantCredits } from "@app-hub/contracts";
-import { and, desc, eq, type SQL, sql } from "drizzle-orm";
+import { type AdminCreditEntry, type CreditBalance, CreditEntry, type GrantCredits } from "@app-hub/contracts";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
-import { creditAccounts, creditEntries } from "../db/schema/index.ts";
+import { creditAccounts, creditEntries, creditLots, jobAllocations } from "../db/schema/index.ts";
 import { AppError, isUniqueViolation } from "../lib/errors.ts";
+import { move } from "./ledger.ts";
 import { requireUserByEmail } from "./licenses.ts";
 
 /*
@@ -14,10 +15,17 @@ const ownedBy = (appId: string, userId: string) =>
   and(eq(creditAccounts.appId, appId), eq(creditAccounts.userId, userId));
 
 /** Lấy tài khoản credit, tạo với số dư 0 nếu chưa có. */
-export async function ensureAccount(db: Db, appId: string, userId: string): Promise<{ id: string; balance: number }> {
+export async function ensureAccount(
+  db: Db,
+  appId: string,
+  userId: string,
+): Promise<{ id: string; balance: number; revision: number }> {
   const [, rows] = await db.batch([
     db.insert(creditAccounts).values({ appId, userId }).onConflictDoNothing(),
-    db.select({ id: creditAccounts.id, balance: creditAccounts.balance }).from(creditAccounts).where(ownedBy(appId, userId)),
+    db
+      .select({ id: creditAccounts.id, balance: creditAccounts.balance, revision: creditAccounts.revision })
+      .from(creditAccounts)
+      .where(ownedBy(appId, userId)),
   ]);
   const account = rows[0];
   if (!account) throw new Error("credit account missing after insert");
@@ -33,15 +41,86 @@ export async function getBalance(db: Db, appId: string, userId: string): Promise
   return { balance: row?.balance ?? 0 };
 }
 
-export async function listEntries(db: Db, appId: string, userId: string): Promise<CreditEntry[]> {
+export async function listEntries(
+  db: Db,
+  appId: string,
+  userId: string,
+  page: { before?: string; limit?: number } = {},
+): Promise<CreditEntry[]> {
+  return CreditEntry.array().parse(await readEntries(db, appId, userId, page));
+}
+
+export async function adminLedger(db: Db, appId: string, userId: string, page: { before?: string; limit?: number }) {
+  const limit = page.limit ?? 25;
+  const rows = await readEntries(db, appId, userId, { ...page, limit: limit + 1 });
+  const items = rows.slice(0, limit);
+  return { items, next: rows.length > limit ? items.at(-1)!.id : null };
+}
+const lotFields = {
+  id: creditLots.id,
+  amount: creditLots.amount,
+  remaining: creditLots.remaining,
+  held: creditLots.held,
+  spent: creditLots.spent,
+  expired: creditLots.expired,
+  reversed: creditLots.reversed,
+  frozen: creditLots.frozen,
+};
+async function readEntries(
+  db: Db,
+  appId: string,
+  userId: string,
+  page: { before?: string; limit?: number },
+): Promise<AdminCreditEntry[]> {
   const rows = await db
-    .select({ entry: creditEntries })
+    .select({ entry: creditEntries, lot: lotFields, source: creditLots.source, expiresAt: creditLots.expiresAt })
     .from(creditEntries)
     .innerJoin(creditAccounts, eq(creditAccounts.id, creditEntries.accountId))
-    .where(ownedBy(appId, userId))
-    .orderBy(desc(creditEntries.createdAt))
-    .limit(200);
-  return rows.map(({ entry }) => ({
+    .leftJoin(
+      creditLots,
+      and(eq(creditLots.id, creditEntries.lotId), eq(creditLots.accountId, creditEntries.accountId)),
+    )
+    .where(
+      and(
+        ownedBy(appId, userId),
+        page.before
+          ? sql`credit_entries.rowid < (SELECT rowid FROM credit_entries e
+      WHERE e.id=${page.before} AND e.accountId=credit_entries.accountId)`
+          : undefined,
+      ),
+    )
+    .orderBy(desc(sql`credit_entries.rowid`))
+    .limit(page.limit ?? 200);
+  // Giới hạn tham số mỗi truy vấn khi một trang chứa nhiều job.
+  const jobs = [...new Set(rows.flatMap(({ entry }) => (entry.jobId ? [entry.jobId] : [])))];
+  const allocations = new Map<string, NonNullable<AdminCreditEntry["allocations"]>>();
+  for (let i = 0; i < jobs.length; i += 75) {
+    const parts = await db
+      .select({ part: jobAllocations, lot: lotFields, source: creditLots.source, expiresAt: creditLots.expiresAt })
+      .from(jobAllocations)
+      .innerJoin(creditLots, eq(creditLots.id, jobAllocations.lotId))
+      .innerJoin(creditAccounts, eq(creditAccounts.id, creditLots.accountId))
+      .where(and(ownedBy(appId, userId), inArray(jobAllocations.jobId, jobs.slice(i, i + 75))))
+      .orderBy(asc(jobAllocations.ordinal));
+    for (const { part, source, expiresAt, lot } of parts) {
+      const list = allocations.get(part.jobId) ?? [];
+      list.push({
+        lot,
+        source,
+        expiresAt: expiresAt?.toISOString() ?? null,
+        held: part.held,
+        charged: part.charged,
+        adjusted: part.adjusted,
+      });
+      allocations.set(part.jobId, list);
+    }
+  }
+  return rows.map(({ entry, source, expiresAt, lot }) => ({
+    lot,
+    ...(entry.jobId && { allocations: allocations.get(entry.jobId) }),
+    source,
+    expiresAt: expiresAt?.toISOString() ?? null,
+    balanceAfter: entry.balanceAfter,
     id: entry.id,
     kind: entry.kind,
     amount: entry.amount,
@@ -51,12 +130,6 @@ export async function listEntries(db: Db, appId: string, userId: string): Promis
   }));
 }
 
-const changeBalance = (db: Db, accountId: string, amount: number, when?: SQL) =>
-  db
-    .update(creditAccounts)
-    .set({ balance: sql`${creditAccounts.balance} + ${amount}`, updatedAt: new Date() })
-    .where(and(eq(creditAccounts.id, accountId), when));
-
 export async function grantCredits(
   db: Db,
   input: GrantCredits & { appId: string; grantedBy: string },
@@ -65,16 +138,26 @@ export async function grantCredits(
   const account = await ensureAccount(db, input.appId, owner.id);
   const key = `grant:${input.requestKey}`;
   try {
+    const lotId = crypto.randomUUID();
     await db.batch([
-      db.insert(creditEntries).values({
+      db.insert(creditLots).values({
+        id: lotId,
         accountId: account.id,
+        amount: input.amount,
+        remaining: input.amount,
+        sourceKey: key,
+        source: "manual",
+        startsAt: new Date(),
+      }),
+      ...move(db, {
+        accountId: account.id,
+        lotId,
         key,
         kind: "grant",
         amount: input.amount,
         note: input.note,
-        createdBy: input.grantedBy,
+        actor: input.grantedBy,
       }),
-      changeBalance(db, account.id, input.amount),
     ]);
   } catch (error) {
     if (!isUniqueViolation(error)) throw error;
@@ -85,34 +168,3 @@ export async function grantCredits(
   }
   return getBalance(db, input.appId, owner.id);
 }
-
-/** Giữ credit cho job. Không đủ số dư thì CHECK trên bảng làm hỏng cả batch. */
-export const holdStatements = (db: Db, input: { accountId: string; jobId: string; amount: number }) =>
-  [
-    changeBalance(db, input.accountId, -input.amount),
-    db.insert(creditEntries).values({
-      accountId: input.accountId,
-      key: `hold:${input.jobId}`,
-      kind: "hold",
-      amount: -input.amount,
-      jobId: input.jobId,
-    }),
-  ] as const;
-
-/**
- * Kết thúc phần giữ, trả lại `refund` credit. `when` được kiểm tra bên trong transaction:
- * nếu job đã được chốt ở nơi khác thì không câu lệnh nào có tác dụng.
- */
-export const settleStatements = (
-  db: Db,
-  input: { accountId: string; jobId: string; refund: number; settledBy: string | null; when: SQL },
-) =>
-  [
-    changeBalance(db, input.accountId, input.refund, input.when),
-    // Drizzle ghi đủ mọi cột theo thứ tự khai báo trong schema, nên SELECT phải theo đúng thứ tự đó.
-    db.insert(creditEntries).select(sql`
-      SELECT ${crypto.randomUUID()}, ${input.accountId}, ${`settle:${input.jobId}`}, 'settle', ${input.refund},
-             ${input.jobId}, '', ${input.settledBy}, ${Date.now()}
-      WHERE ${input.when}
-    `),
-  ] as const;

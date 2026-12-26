@@ -1,15 +1,18 @@
-import { type ChildProcess, execFileSync, spawn } from "node:child_process";
+import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { constants, copyFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 
 export const root = fileURLToPath(new URL("../..", import.meta.url));
 
 type Env = Record<string, string>;
 
-/** Chạy một lệnh pnpm và chỉ in output khi lệnh hỏng. */
-export function pnpm(args: string[], env: Env = {}): void {
+const exec = promisify(execFile);
+
+// Để Node xử lý kết nối HTTP hết hạn trong lúc chờ build landing.
+export async function pnpm(args: string[], env: Env = {}): Promise<void> {
   try {
-    execFileSync("pnpm", args, { cwd: root, env: { ...process.env, ...env }, encoding: "utf8", stdio: "pipe" });
+    await exec("pnpm", args, { cwd: root, env: { ...process.env, ...env }, encoding: "utf8" });
   } catch (error) {
     const { stdout, stderr } = error as { stdout?: string; stderr?: string };
     throw new Error(`Lệnh hỏng: pnpm ${args.join(" ")}\n${stdout ?? ""}${stderr ?? ""}`);

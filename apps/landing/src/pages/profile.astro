@@ -54,6 +54,10 @@ import Icon from "../components/Icon.astro";
           </div>
         </dl>
         <p data-copy-status role="status"></p>
+        <div class="personal">
+          <h3>Free with your own tools</h3>
+          <p>Use local models or your own provider account without spending Emotion credits or trial uses. Your provider may charge you directly.</p>
+        </div>
       </section>
 
       <section class="membership" aria-label="Plan and credits">
@@ -73,6 +77,7 @@ import Icon from "../components/Icon.astro";
           <dt>Available AI credits</dt>
           <dd data-credits></dd>
         </dl>
+        <div id="billing" aria-live="polite"></div>
         <div class="unavailable" data-issue hidden>
           <p role="alert" data-issue-message></p>
           <button class="button secondary" type="button" data-retry>Try again</button>
@@ -321,6 +326,39 @@ import Icon from "../components/Icon.astro";
   .credits dd.unavailable-value {
     font-size: 1rem;
   }
+
+  .personal, #billing {
+    display: grid;
+    gap: var(--space-sm);
+    border-top: 1px solid var(--line);
+    padding-block: var(--space-lg);
+    color: var(--muted);
+    line-height: 1.5;
+  }
+
+  #billing { padding: var(--space-md); }
+  #billing:empty { display: none; }
+  .personal h3, #billing :global(strong) { color: var(--text); }
+  #billing :global(div) { display: grid; gap: var(--space-sm); min-width: 0; }
+  #billing :global(dl > div) { grid-template-columns: minmax(0, 1fr) auto; padding-block: 4px; }
+  #billing :global(dd) { margin: 0; color: var(--text); }
+  #billing :global(input) {
+    display: block;
+    width: 100%;
+    margin-top: var(--space-xs);
+    border: 1px solid var(--line);
+    background: var(--profile-matte);
+    color: var(--text);
+    border-radius: var(--space-xs);
+    min-height: 44px;
+    padding-inline: var(--space-sm);
+  }
+  #billing :global(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 3px; }
+  #billing :global(button:disabled) { opacity: 0.6; cursor: wait; }
+  #billing :global(button) { white-space: normal; min-height: 44px; }
+  #billing :global(summary) { cursor: pointer; }
+  #billing :global(li) { margin-block: var(--space-sm); }
+  .credits { flex-wrap: wrap; }
 
   .unavailable {
     border-top: 1px solid var(--line);

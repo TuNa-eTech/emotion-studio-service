@@ -53,9 +53,9 @@ try {
       assert.equal(sha256(new Uint8Array(await response.arrayBuffer())), sha256(installer));
     });
 
-    await check("landing build được với nội dung từ API", () => {
+    await check("landing build được với nội dung từ API", async () => {
       const out = join(temp, "landing");
-      pnpm(["--filter", "@app-hub/landing", "exec", "astro", "build", "--mode", "development", "--outDir", out]);
+      await pnpm(["--filter", "@app-hub/landing", "exec", "astro", "build", "--mode", "development", "--outDir", out]);
       const page = (path: string) => readFileSync(join(out, path, "index.html"), "utf8");
       assert.ok(page("").includes(`${apiOrigin}/v1/apps/${APP}/download/macos-arm64`));
       assert.match(page(""), /Câu hỏi mẫu\?/);
