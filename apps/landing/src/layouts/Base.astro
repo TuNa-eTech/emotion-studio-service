@@ -17,9 +17,16 @@ const canonical = new URL(Astro.url.pathname, Astro.site);
 const links = [
   { href: "/#studio", text: "Studio" },
   { href: "/#showcase", text: "Showcase" },
+  { href: "/pricing", text: "Pricing" },
   { href: "/#faq", text: "FAQ" },
   { href: "/blog", text: "Blog" },
   { href: "/changelog", text: "Changelog" },
+];
+const footerLinks = links.filter(({ href }) => !href.startsWith("/#"));
+const legalLinks = [
+  { href: "/terms", text: "Terms" },
+  { href: "/privacy", text: "Privacy" },
+  { href: "/refunds", text: "Refunds" },
 ];
 ---
 
@@ -89,12 +96,15 @@ const links = [
     <footer class="container">
       <a class="brand" href="/"><img src="/logo.svg" alt="" width="52" height="52" />Emotion Studio</a>
       <nav aria-label="Footer">
-        {links.slice(-2).map(({ href, text }) => <a href={href}>{text}</a>)}
+        {footerLinks.map(({ href, text }) => <a href={href}>{text}</a>)}
         <button class="download" data-download aria-haspopup="dialog">
           <Icon name="download" />Download
         </button>
       </nav>
       <a class="top" aria-label="Back to top" href="#top"><Icon name="up" /></a>
+      <nav class="legal" aria-label="Legal">
+        {legalLinks.map(({ href, text }) => <a href={href}>{text}</a>)}
+      </nav>
     </footer>
     {!device && <Account />}
     <Downloads />
@@ -266,14 +276,21 @@ const links = [
   }
 
   footer {
+    flex-wrap: wrap;
     border-top: 1px solid var(--line);
     padding-block: clamp(1.8rem, 3.2vw, 3.5rem);
-    gap: clamp(1.2rem, 4vw, 4rem);
+    gap: 1.2rem clamp(1.2rem, 4vw, 4rem);
   }
 
   footer nav {
     margin-left: auto;
     color: var(--muted);
+  }
+
+  footer .legal {
+    width: 100%;
+    margin-left: 0;
+    font-size: 0.875rem;
   }
 
   footer .download {
@@ -287,6 +304,12 @@ const links = [
   .top {
     width: 2.75rem;
     padding: 0;
+  }
+
+  @media (max-width: 72rem) {
+    header nav {
+      gap: 1.25rem;
+    }
   }
 
   @media (max-width: 60rem) {
@@ -367,14 +390,14 @@ const links = [
       width: 1rem;
     }
 
-    footer {
-      flex-wrap: wrap;
-    }
-
     footer nav {
       order: 1;
       width: 100%;
       justify-content: space-between;
+    }
+
+    footer .legal {
+      justify-content: flex-start;
     }
   }
 

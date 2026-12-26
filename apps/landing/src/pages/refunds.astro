@@ -1,0 +1,57 @@
+---
+import Fact from "../components/Fact.astro";
+import Legal from "../layouts/Legal.astro";
+---
+
+<Legal title="Refund Policy" description="How cancellations, refunds and returned credits work in Emotion Studio.">
+  <p>
+    This policy covers Pro subscriptions and credit top-ups. Polar is the merchant of record, so it processes both the
+    payment and any refund.
+  </p>
+
+  <h2>Cancel Pro</h2>
+  <p>
+    Open <a href="/profile/">your account</a>, choose <strong>Manage billing</strong> and cancel on Polar’s page. You
+    won’t be charged again, and Pro stays active until the end of the period you’ve paid for. Until then, you can undo
+    the cancellation in the same place.
+  </p>
+  <p>
+    Unused monthly credits expire when that period ends. Top-up credits stay in your account but are locked until you
+    have Pro again.
+  </p>
+
+  <h2>When you can get a refund</h2>
+  <p><Fact name="refundTerms" missing="refund window and conditions for Pro and top-ups" /></p>
+  <p>This policy doesn’t limit any refund or withdrawal rights you have by law.</p>
+
+  <h2>Ask for a refund</h2>
+  <p>
+    Email <Fact name="contactEmail" missing="support email" /> from the address on your account. Include the order number
+    from your Polar receipt and tell us what went wrong.
+  </p>
+
+  <h2>What happens after a refund</h2>
+  <ul>
+    <li>Polar refunds the matching share of tax along with the price.</li>
+    <li>We remove the credits that came with the refunded purchase. For a partial refund, we remove a matching share.</li>
+    <li>We only remove unused credits from that purchase. Your other credits aren’t affected.</li>
+    <li>A refund doesn’t cancel Pro by itself. Cancel your subscription too if you don’t want it to renew.</li>
+  </ul>
+
+  <h2>Payment disputes</h2>
+  <p>
+    If you dispute a payment with your bank, the unused credits from that purchase are locked until the dispute is
+    settled. Polar may refund a payment itself to prevent a dispute. In that case it also cancels the related
+    subscription.
+  </p>
+
+  <h2>Failed AI tasks</h2>
+  <p>
+    Failed tasks are handled in credits, not money. If we confirm that a result can’t be delivered, the held credits go
+    back to your balance. A model may have a lower return rate for attempts the AI provider still charges for. The app
+    shows that rate before you start.
+  </p>
+  <p>
+    Charges from AI accounts you connect yourself are between you and that provider. We can’t refund them.
+  </p>
+</Legal>

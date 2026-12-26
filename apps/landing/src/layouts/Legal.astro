@@ -1,0 +1,49 @@
+---
+import Base from "./Base.astro";
+import { formatDate } from "../lib/hub.ts";
+import { isDraft, legal } from "../lib/legal.ts";
+
+interface Props {
+  title: string;
+  description: string;
+}
+
+const { title, description } = Astro.props;
+const { effectiveDate } = legal;
+---
+
+<Base title={`${title} | Emotion Studio`} description={description} noindex={isDraft}>
+  <h1>{title}</h1>
+  {effectiveDate && (
+    <p class="date muted">Effective <time datetime={effectiveDate}>{formatDate(effectiveDate)}</time></p>
+  )}
+  {isDraft && (
+    <p class="draft">This is a draft and isn’t in effect yet. Details in brackets still need to be confirmed.</p>
+  )}
+  <div class="prose"><slot /></div>
+</Base>
+
+<style>
+  .date {
+    margin-top: 0.75rem;
+  }
+
+  .draft {
+    max-width: 42rem;
+    margin-top: 1.5rem;
+    padding-left: 1rem;
+    border-left: 2px solid var(--accent);
+  }
+
+  .prose {
+    margin-top: 2.5rem;
+  }
+
+  .prose :global(h2) {
+    margin-top: 2.2em;
+  }
+
+  .prose :global(li + li) {
+    margin-top: 0.5em;
+  }
+</style>

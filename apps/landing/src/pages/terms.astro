@@ -1,0 +1,96 @@
+---
+import Fact from "../components/Fact.astro";
+import Legal from "../layouts/Legal.astro";
+import { formatNumber, pricing } from "../lib/legal.ts";
+---
+
+<Legal title="Terms of Service" description="The terms for using the Emotion Studio app, website and online services.">
+  <p>
+    These terms cover the Emotion Studio desktop app, this website and the online services we run for them. Emotion
+    Studio is provided by <Fact name="entity" missing="legal name of the provider" />,{" "}
+    <Fact name="address" missing="business address" />.
+  </p>
+
+  <h2>Your account</h2>
+  <p>
+    You need an account with a verified email address to buy a plan or use Emotion’s online AI services. Keep your
+    sign-in details private and tell us if you think someone else has used your account.
+  </p>
+  <p>Minimum age to use Emotion Studio: <Fact name="minimumAge" missing="minimum age" />.</p>
+
+  <h2>Plans and payment</h2>
+  <ul>
+    <li><strong>Free</strong> covers editing on your computer and using AI accounts you connect yourself.</li>
+    <li>
+      <strong>Pro</strong> costs ${pricing.proUsd} USD per month and includes {formatNumber(pricing.proCredits)} Emotion
+      credits for each monthly billing period.
+    </li>
+    <li>
+      <strong>Top-ups</strong> are one-time purchases of ${pricing.minTopUpUsd} to
+      ${formatNumber(pricing.maxTopUpUsd)} USD. Each dollar buys {formatNumber(pricing.creditsPerUsd)} credits. You need
+      an active Pro plan to buy them.
+    </li>
+  </ul>
+  <p>
+    Prices don’t include tax. Polar is the merchant of record for purchases. It takes the payment, adds any tax that
+    applies and issues the invoice. You’ll see the total before you pay, and Polar’s own terms also apply at checkout.
+  </p>
+  <p>
+    Pro renews every month until you cancel. To cancel, open <a href="/profile/">your account</a> and choose{" "}
+    <strong>Manage billing</strong>. Pro stays active until the end of the period you’ve paid for. See the{" "}
+    <a href="/refunds">refund policy</a> for refunds.
+  </p>
+
+  <h2>Emotion credits</h2>
+  <ul>
+    <li>Credits pay for AI tasks that run through Emotion. They can’t be moved to another account or exchanged for cash.</li>
+    <li>The app shows each task’s price in credits. We hold that amount when the task is accepted, and never charge more than was held.</li>
+    <li>Monthly Pro credits are used before top-up credits. Any that are left expire at the end of the billing period.</li>
+    <li>Top-up credits carry over between periods. If Pro ends, they stay in your account but are locked until you have Pro again.</li>
+    <li>
+      If we confirm that a result can’t be delivered, we return the held credits. A model may have a lower return rate
+      for attempts the AI provider still charges for. The app shows that rate before you start, and it doesn’t change
+      once the task is accepted.
+    </li>
+    <li>If we can’t tell whether a task succeeded, its credits stay on hold while we check.</li>
+    <li>Returned credits keep their original expiry. Pro credits returned after their billing period has ended expire.</li>
+  </ul>
+
+  <h2>AI results</h2>
+  <p>
+    AI results can be wrong, or look like existing work. Check them before you publish or rely on them. The models on
+    offer can change. Results made through Emotion can be downloaded for 7 days after the task finishes, so save the
+    ones you want to keep.
+  </p>
+
+  <h2>Your content</h2>
+  <p>
+    We don’t claim ownership of your projects, the files you add or the results you create. When you run an AI task, you
+    allow us and the AI provider to process what you submit in order to complete it. Only submit material you have the
+    right to use.
+  </p>
+
+  <h2>Acceptable use</h2>
+  <p>Don’t use Emotion Studio to:</p>
+  <ul>
+    <li>break the law or infringe someone else’s rights, including copyright and privacy</li>
+    <li>create sexual content involving minors, or sexual images of real people without their consent</li>
+    <li>impersonate someone or mislead people about what is real in order to cause harm</li>
+    <li>bypass credit charges, plan limits or security measures, or disrupt the service</li>
+  </ul>
+  <p>We may suspend online access for an account that breaks these rules.</p>
+
+  <h2>Services you connect</h2>
+  <p>
+    If you connect your own AI account or agent, that provider’s terms and prices apply. It may charge you directly, and
+    we can’t refund those charges.
+  </p>
+
+  <h2>Liability and governing law</h2>
+  <p><Fact name="liability" missing="limits on liability" /></p>
+  <p>Governing law and courts: <Fact name="governingLaw" missing="country or state, and courts" />.</p>
+  <p>Nothing in these terms takes away rights you have under consumer law.</p>
+
+  <h2>Contact</h2>
+  <p>Questions about these terms: <Fact name="contactEmail" missing="support email" />.</p>
+</Legal>
