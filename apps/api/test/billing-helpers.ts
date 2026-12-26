@@ -61,6 +61,7 @@ export async function connectTestLedger(): Promise<void> {
 
 export const ledger: BillingLedger = {
   account: async (_db, appId, userId) => `${appId}/${userId}`,
+  lock: async () => [],
   grant: (db, { period, ...lot }) => [
     db.insert(lots).values({ ...lot, remaining: lot.amount, startsAt: period?.startsAt ?? null, endsAt: period?.endsAt ?? null }),
   ],

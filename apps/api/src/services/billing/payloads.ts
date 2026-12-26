@@ -86,6 +86,7 @@ export const PolarCheckout = z.object({
   ...base,
   status: z.string(),
   organization_id: z.string(),
+  expires_at: Time.nullish(),
   metadata: Metadata,
 });
 export type PolarCheckout = z.infer<typeof PolarCheckout>;

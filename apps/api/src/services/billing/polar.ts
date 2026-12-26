@@ -76,5 +76,11 @@ export function stamp(value: { created_at: string; modified_at: string | null })
 
 export const orderKey = ({ environment, organizationId }: Scope, polarOrderId: string) =>
   `polar:${environment}:${organizationId}:order:${polarOrderId}`;
+/** Ngược lại với `orderKey`. Trả về null khi lô không đến từ một đơn Polar. */
+export function parseOrderKey(key: string): (Scope & { polarOrderId: string }) | null {
+  const [, environment, organizationId, polarOrderId] = /^polar:(sandbox|production):([^:]+):order:([^:]+)$/.exec(key) ?? [];
+  if (!environment || !organizationId || !polarOrderId) return null;
+  return { environment: environment as Scope["environment"], organizationId, polarOrderId };
+}
 export const subscriptionKey = ({ environment, organizationId }: Scope, polarSubscriptionId: string) =>
   `polar:${environment}:${organizationId}:sub:${polarSubscriptionId}`;

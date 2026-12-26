@@ -1,11 +1,13 @@
 import type { CheckoutSession, CheckoutState, CheckoutStatus, CreateCheckout, PortalSession, User } from "@app-hub/contracts";
 import { PolarClientError } from "@polar-sh/sdk";
-import { and, count, desc, eq, gt, inArray, isNull, lt } from "drizzle-orm";
+import { and, count, desc, eq, gt, inArray, isNull, lt, ne, sql } from "drizzle-orm";
 import type { Db } from "../../db/client.ts";
 import { billingCheckouts, billingOrders, billingSubscriptions } from "../../db/schema/index.ts";
 import { AppError, isUniqueViolation, notFound } from "../../lib/errors.ts";
 import { getEntitlement } from "../licenses.ts";
+import { applyCheckout, inIdentityConflict } from "./apply.ts";
 import { requireConfig, salesState, UNIT_CENTS } from "./offers.ts";
+import { PolarCheckout } from "./payloads.ts";
 import { assertPolarUrl, describePolarError, type PolarClient, polarClient, type PolarConfig, stamp } from "./polar.ts";
 
 type Row = typeof billingCheckouts.$inferSelect;
@@ -70,44 +72,71 @@ async function openOnPolar(env: Env, db: Db, client: PolarClient, config: PolarC
   }
 }
 
-/** Pro chỉ mua khi chưa có thuê bao nào còn sống. Trả về phiên đang mở nếu có. */
-async function reuseOpenPro(db: Db, config: PolarConfig, appId: string, userId: string, now: Date): Promise<Row | null> {
-  const subscriptions = await db
-    .select({ status: billingSubscriptions.status })
-    .from(billingSubscriptions)
-    .where(
-      and(
-        eq(billingSubscriptions.appId, appId),
-        eq(billingSubscriptions.environment, config.environment),
-        eq(billingSubscriptions.userId, userId),
-      ),
-    );
-  if (subscriptions.some(({ status }) => !ENDED.has(status))) {
-    throw new AppError("conflict", "Bạn đã có thuê bao Pro. Mở phần quản lý thuê bao để gia hạn hoặc cập nhật thẻ.");
+/** Hỏi thẳng Polar trạng thái một phiên. Không lưu phản hồi, vì trong đó có khóa phiên và email của khách. */
+export async function refreshCheckout(db: Db, client: PolarClient, config: PolarConfig, polarCheckoutId: string): Promise<void> {
+  const askedAt = new Date();
+  const checkout = PolarCheckout.parse(await client.checkouts.get(polarCheckoutId));
+  if (checkout.id !== polarCheckoutId || checkout.organization_id !== config.organizationId) {
+    throw new Error("Polar trả về phiên khác với phiên đã hỏi");
   }
+  await applyCheckout(db, config, checkout, askedAt);
+}
+
+/**
+ * Pro chỉ mua khi chưa có thuê bao nào còn sống. Trả về phiên đang mở nếu có.
+ * Phiên có thể đã trả tiền chỉ được thay khi chính Polar nói nó đã hỏng hoặc hết hạn; không hỏi được thì vẫn khóa.
+ */
+async function reuseOpenPro(
+  db: Db,
+  client: PolarClient,
+  config: PolarConfig,
+  appId: string,
+  userId: string,
+  now: Date,
+): Promise<Row | null> {
   const mine = and(
     eq(billingCheckouts.appId, appId),
     eq(billingCheckouts.environment, config.environment),
     eq(billingCheckouts.userId, userId),
     eq(billingCheckouts.kind, "pro"),
   );
-  await db.batch([
-    db
-      .update(billingCheckouts)
-      .set({ status: "expired", updatedAt: now })
-      .where(and(mine, eq(billingCheckouts.status, "open"), lt(billingCheckouts.expiresAt, now))),
-    db
-      .update(billingCheckouts)
-      .set({ status: "failed", updatedAt: now })
-      .where(and(mine, eq(billingCheckouts.status, "creating"), lt(billingCheckouts.updatedAt, new Date(now.getTime() - CREATE_LEASE_MS)))),
-  ]);
-  const row = await db
-    .select()
-    .from(billingCheckouts)
-    .where(and(mine, inArray(billingCheckouts.status, ["creating", "open", "processing"])))
-    .get();
-  if (row?.status === "processing") throw new AppError("conflict", "Lần thanh toán trước đang được xác nhận");
-  return row ?? null;
+  await db
+    .update(billingCheckouts)
+    .set({ status: "failed", updatedAt: now })
+    .where(and(mine, eq(billingCheckouts.status, "creating"), lt(billingCheckouts.updatedAt, new Date(now.getTime() - CREATE_LEASE_MS))));
+  const current = async () => {
+    const subscriptions = await db
+      .select({ status: billingSubscriptions.status })
+      .from(billingSubscriptions)
+      .where(
+        and(
+          eq(billingSubscriptions.appId, appId),
+          eq(billingSubscriptions.environment, config.environment),
+          eq(billingSubscriptions.userId, userId),
+        ),
+      );
+    if (subscriptions.some(({ status }) => !ENDED.has(status))) {
+      throw new AppError("conflict", "Bạn đã có thuê bao Pro. Mở phần quản lý thuê bao để gia hạn hoặc cập nhật thẻ.");
+    }
+    const row = await db
+      .select()
+      .from(billingCheckouts)
+      .where(and(mine, inArray(billingCheckouts.status, ["creating", "open", "processing"])))
+      .get();
+    return row ?? null;
+  };
+  const unsure = (row: Row) => row.status === "processing" || (row.status === "open" && !!row.expiresAt && row.expiresAt < now);
+  let row = await current();
+  if (row?.polarCheckoutId && unsure(row)) {
+    try {
+      await refreshCheckout(db, client, config, row.polarCheckoutId);
+    } catch (error) {
+      console.error({ message: "polar checkout refresh failed", checkoutId: row.id, error: describePolarError(error) });
+    }
+    row = await current();
+  }
+  if (row && unsure(row)) throw new AppError("conflict", "Lần thanh toán trước đang được xác nhận");
+  return row;
 }
 
 export async function createCheckout(env: Env, db: Db, app: App, user: User, input: CreateCheckout): Promise<CheckoutSession> {
@@ -144,7 +173,7 @@ export async function createCheckout(env: Env, db: Db, app: App, user: User, inp
       throw new AppError("invalid_state", `Mỗi lần nạp từ $${values.minTopUpUsd} đến $${values.maxTopUpUsd}`);
     }
   } else {
-    const open = await reuseOpenPro(db, config, app.id, user.id, now);
+    const open = await reuseOpenPro(db, client, config, app.id, user.id, now);
     if (open && open.id !== existing?.id) return session(open);
   }
 
@@ -269,12 +298,32 @@ export async function createPortal(env: Env, db: Db, appId: string, userId: stri
         eq(billingOrders.organizationId, config.organizationId),
         // Đơn chưa khớp người mua có thể chứa mã khách hàng của người khác.
         eq(billingOrders.fulfillment, "granted"),
+        sql`NOT ${inIdentityConflict}`,
       ),
     )
     .orderBy(desc(billingOrders.polarCreatedAt))
     .limit(1)
     .get();
   if (!order) throw notFound("lần mua nào của bạn");
+  // Trang quản lý cho xem hóa đơn và thẻ, nên một mã khách hàng dính tới hai người thì không mở cho ai.
+  const shared = await db
+    .select({ id: billingOrders.id })
+    .from(billingOrders)
+    .where(
+      and(
+        eq(billingOrders.environment, config.environment),
+        eq(billingOrders.organizationId, config.organizationId),
+        eq(billingOrders.polarCustomerId, order.customerId),
+        eq(billingOrders.fulfillment, "granted"),
+        ne(billingOrders.userId, userId),
+      ),
+    )
+    .limit(1)
+    .get();
+  if (shared) {
+    console.error({ message: "polar customer shared by two users", orderId: shared.id });
+    throw notFound("lần mua nào của bạn");
+  }
   try {
     const created = await client.customerSessions.create({ customer_id: order.customerId, return_url: `${env.SITE_ORIGIN}/profile/` });
     return { url: assertPolarUrl(created.customer_portal_url, config.environment) };

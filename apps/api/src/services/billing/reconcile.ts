@@ -1,8 +1,9 @@
 import type { ReconcileResult } from "@app-hub/contracts";
-import { and, eq, gt, inArray, isNull, lt, notInArray, or } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, notInArray, or } from "drizzle-orm";
 import type { Db } from "../../db/client.ts";
-import { billingAdjustments, billingIssues, billingOrders, billingSubscriptions, billingSync } from "../../db/schema/index.ts";
+import { billingAdjustments, billingCheckouts, billingOrders, billingSubscriptions, billingSync } from "../../db/schema/index.ts";
 import { syncReversal } from "./apply.ts";
+import { refreshCheckout } from "./checkouts.ts";
 import { eventOwner, processDue, processEvent, storeEvent } from "./inbox.ts";
 import { ledgerReady } from "./ledger.ts";
 import { describePolarError, polarClient, type PolarClient, polarConfig, type PolarConfig, stamp } from "./polar.ts";
@@ -32,6 +33,8 @@ const DAY_MS = 86_400_000;
 /** Đọc lùi thêm vài ngày so với lần trước, phòng khi Polar tạo mục muộn hoặc phân trang bị xê dịch. */
 const OVERLAP_MS = 3 * DAY_MS;
 const FEE_WATCH_MS = 60 * DAY_MS;
+/** Chờ webhook một lúc rồi mới hỏi lại phiên mua. */
+const CHECKOUT_WAIT_MS = 10 * 60_000;
 
 async function fetchPage(client: PolarClient, resource: Resource, organizationId: string, page: number) {
   const query = { organization_id: organizationId, page, limit: PAGE_SIZE };
@@ -160,7 +163,7 @@ async function scan(
   return total;
 }
 
-/** Những mục cũ có thể đổi mà danh sách theo ngày tạo không thấy: phí về muộn, thuê bao sang kỳ, tranh chấp chưa xong. */
+/** Những mục cũ có thể đổi mà danh sách theo ngày tạo không thấy: phí về muộn, thuê bao sang kỳ, hoàn tiền và tranh chấp chưa xong, phiên mua mất sự kiện cuối. */
 async function recheck(env: Env, db: Db, client: PolarClient, config: PolarConfig, appId?: string): Promise<void> {
   const now = Date.now();
   const stale = new Date(now - DAY_MS);
@@ -187,6 +190,7 @@ async function recheck(env: Env, db: Db, client: PolarClient, config: PolarConfi
         or(isNull(billingOrders.checkedAt), lt(billingOrders.checkedAt, new Date(now - 3_600_000))),
       ),
     )
+    .orderBy(asc(billingOrders.checkedAt))
     .limit(10);
   for (const { id, polarId } of orders) {
     await one("orders", () => client.orders.get(polarId));
@@ -209,44 +213,106 @@ async function recheck(env: Env, db: Db, client: PolarClient, config: PolarConfi
         ),
       ),
     )
+    .orderBy(asc(billingSubscriptions.checkedAt))
     .limit(10);
   for (const { id, polarId } of subscriptions) {
     await one("subscriptions", () => client.subscriptions.get(polarId));
     await db.update(billingSubscriptions).set({ checkedAt: new Date() }).where(eq(billingSubscriptions.id, id));
   }
 
-  const disputes = await db
-    .select({ id: billingAdjustments.id, polarId: billingAdjustments.polarId })
-    .from(billingAdjustments)
-    .innerJoin(billingOrders, eq(billingOrders.id, billingAdjustments.orderId))
+  // Hoàn tiền và tranh chấp chưa xong được hỏi theo mã tới khi có kết quả, dù đã tạo từ bao giờ.
+  const unfinished = (kind: "refund" | "dispute", final: string[], limit: number) =>
+    db
+      .select({ id: billingAdjustments.id, polarId: billingAdjustments.polarId })
+      .from(billingAdjustments)
+      .innerJoin(billingOrders, eq(billingOrders.id, billingAdjustments.orderId))
+      .where(
+        and(
+          eq(billingAdjustments.environment, config.environment),
+          eq(billingOrders.organizationId, config.organizationId),
+          appId ? eq(billingOrders.appId, appId) : undefined,
+          eq(billingAdjustments.kind, kind),
+          notInArray(billingAdjustments.status, final),
+        ),
+      )
+      .orderBy(asc(billingAdjustments.updatedAt), asc(billingAdjustments.id))
+      .limit(limit);
+  // Ghi lượt hỏi trước khi gọi mạng: mục luôn lỗi cũng phải nhường chỗ cho mục sau.
+  const asked = (ids: string[]) => db.update(billingAdjustments).set({ updatedAt: new Date() }).where(inArray(billingAdjustments.id, ids));
+
+  const refunds = await unfinished("refund", ["succeeded", "failed", "canceled"], 50);
+  if (refunds.length) {
+    await asked(refunds.map(({ id }) => id));
+    const wanted = refunds.map(({ polarId }) => polarId);
+    try {
+      const { items } = await client.refunds.list({ id: wanted, organization_id: config.organizationId, limit: PAGE_SIZE });
+      for (const item of items) if (wanted.includes(item.id)) await one("refunds", async () => item);
+    } catch (error) {
+      console.error({ message: "billing recheck failed", resource: "refunds", error: describePolarError(error) });
+    }
+  }
+  for (const { id, polarId } of await unfinished("dispute", ["won", "lost", "prevented"], 20)) {
+    await asked([id]);
+    await one("disputes", () => client.disputes.get(polarId));
+  }
+
+  const checkouts = await db
+    .select({ id: billingCheckouts.id, polarId: billingCheckouts.polarCheckoutId })
+    .from(billingCheckouts)
     .where(
       and(
-        eq(billingAdjustments.environment, config.environment),
-        eq(billingOrders.organizationId, config.organizationId),
-        appId ? eq(billingOrders.appId, appId) : undefined,
-        eq(billingAdjustments.kind, "dispute"),
-        notInArray(billingAdjustments.status, ["won", "lost", "prevented"]),
+        eq(billingCheckouts.environment, config.environment),
+        eq(billingCheckouts.organizationId, config.organizationId),
+        appId ? eq(billingCheckouts.appId, appId) : undefined,
+        isNotNull(billingCheckouts.polarCheckoutId),
+        lt(billingCheckouts.updatedAt, new Date(now - CHECKOUT_WAIT_MS)),
+        or(
+          eq(billingCheckouts.status, "processing"),
+          and(eq(billingCheckouts.status, "open"), lt(billingCheckouts.expiresAt, new Date(now))),
+        ),
       ),
     )
-    .limit(50);
-  for (const { polarId } of disputes) await one("disputes", () => client.disputes.get(polarId));
+    .orderBy(asc(billingCheckouts.updatedAt), asc(billingCheckouts.id))
+    .limit(10);
+  for (const { id, polarId } of checkouts) {
+    if (!polarId) continue;
+    try {
+      await db.update(billingCheckouts).set({ updatedAt: new Date() }).where(eq(billingCheckouts.id, id));
+      await refreshCheckout(db, client, config, polarId);
+    } catch (error) {
+      console.error({ message: "billing recheck failed", resource: "checkouts", error: describePolarError(error) });
+    }
+  }
 }
 
-/** Phần credit đang giữ lúc hoàn tiền có thể đã được trả lại; thử thu hồi tiếp. */
+/**
+ * Lưới đỡ cho phần credit chưa thu hồi được. Job trả credit thì đã tự trả nợ trong giao dịch của nó.
+ * Đọc từ đơn chứ không từ việc cần xem: nhân sự bỏ qua lời nhắc không có nghĩa là bỏ khoản phải thu.
+ */
 async function retryReversals(db: Db, config: PolarConfig): Promise<void> {
   if (!ledgerReady()) return;
   const rows = await db
-    .selectDistinct({ orderId: billingIssues.orderId })
-    .from(billingIssues)
+    .select({ id: billingOrders.id })
+    .from(billingOrders)
     .where(
       and(
-        eq(billingIssues.environment, config.environment),
-        eq(billingIssues.kind, "credits_unrecovered"),
-        eq(billingIssues.status, "open"),
+        eq(billingOrders.environment, config.environment),
+        eq(billingOrders.organizationId, config.organizationId),
+        eq(billingOrders.fulfillment, "granted"),
+        gt(billingOrders.reversalTarget, billingOrders.reversedCredits),
       ),
     )
+    .orderBy(asc(billingOrders.updatedAt), asc(billingOrders.id))
     .limit(20);
-  for (const { orderId } of rows) if (orderId) await syncReversal(db, config, orderId);
+  for (const { id } of rows) {
+    try {
+      // Đẩy xuống cuối hàng trước khi làm, để đơn hỏng hoặc đã tiêu hết không chặn các đơn sau.
+      await db.update(billingOrders).set({ updatedAt: new Date() }).where(eq(billingOrders.id, id));
+      await syncReversal(db, config, id);
+    } catch (error) {
+      console.error({ message: "billing reversal failed", orderId: id, error: describePolarError(error) });
+    }
+  }
 }
 
 export async function reconcile(env: Env, db: Db, appId?: string): Promise<ReconcileResult> {

@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
 import type { Db } from "../../db/client.ts";
 import {
   billingAdjustments,
@@ -10,6 +10,7 @@ import {
   billingSubscriptions,
 } from "../../db/schema/index.ts";
 import { isUniqueViolation } from "../../lib/errors.ts";
+import { guard, writeConsistently } from "../ledger.ts";
 import { requireLedger, runBatch, type Statement } from "./ledger.ts";
 import type { EmbeddedSubscription, PolarCheckout, PolarDispute, PolarOrder, PolarRefund, PolarSubscription } from "./payloads.ts";
 import { orderKey, type Scope, stamp, subscriptionKey } from "./polar.ts";
@@ -22,18 +23,25 @@ import { orderKey, type Scope, stamp, subscriptionKey } from "./polar.ts";
 type Order = typeof billingOrders.$inferSelect;
 type Checkout = typeof billingCheckouts.$inferSelect;
 
-/** Chưa đủ dữ liệu để áp (ví dụ hoàn tiền đến trước đơn). Giữ sự kiện và thử lại sau. */
-export class NotReady extends Error {}
+/** Chưa đủ dữ liệu để áp (ví dụ hoàn tiền đến trước đơn). `needs` là mục phải hỏi Polar trước khi thử lại. */
+export class NotReady extends Error {
+  constructor(
+    message: string,
+    readonly needs: { resource: "order" | "subscription"; id: string },
+  ) {
+    super(message);
+  }
+}
 
-export async function openIssue(
-  db: Db,
-  { environment }: Pick<Scope, "environment">,
-  issue: { key: string; kind: string; message: string; appId?: string | null; orderId?: string; eventId?: string; polarId?: string },
-): Promise<void> {
-  await db
+type Issue = Pick<typeof billingIssues.$inferInsert, "key" | "kind" | "message" | "appId" | "orderId" | "eventId" | "polarId">;
+const issueStatement = (db: Db, { environment }: Pick<Scope, "environment">, issue: Issue) =>
+  db
     .insert(billingIssues)
     .values({ environment, ...issue })
     .onConflictDoNothing();
+
+export async function openIssue(db: Db, scope: Pick<Scope, "environment">, issue: Issue): Promise<void> {
+  await issueStatement(db, scope, issue);
 }
 
 /** Nguyên nhân đã tự hết thì đóng việc cần xem, không bắt nhân sự bấm. */
@@ -83,15 +91,33 @@ export async function findCheckout(
 
 const CHECKOUT_STATUS = { open: "open", confirmed: "processing", succeeded: "processing", expired: "expired", failed: "failed" } as const;
 
-/** Chỉ cập nhật trạng thái hiển thị. Phiên thành công chưa phải bằng chứng đã thu tiền. */
-export async function applyCheckout(db: Db, scope: Scope, checkout: PolarCheckout): Promise<void> {
+/** Đơn này là kết quả của chính phiên mua, không phải lần gia hạn về sau. */
+const FIRST_ORDER = ne(billingOrders.billingReason, "subscription_cycle");
+
+/**
+ * Chỉ cập nhật trạng thái phiên. Phiên thành công chưa phải bằng chứng đã thu tiền.
+ * `askedAt` có khi vừa hỏi thẳng Polar: chỉ lúc đó mới tin một phiên "open" đã quá hạn là không trả tiền được nữa.
+ */
+export async function applyCheckout(db: Db, scope: Scope, checkout: PolarCheckout, askedAt?: Date): Promise<void> {
   if (checkout.organization_id !== scope.organizationId) return;
-  const status = CHECKOUT_STATUS[checkout.status as keyof typeof CHECKOUT_STATUS];
-  if (!status) return;
+  const known = CHECKOUT_STATUS[checkout.status as keyof typeof CHECKOUT_STATUS];
+  if (!known) return;
+  const lapsed = known === "open" && askedAt && checkout.expires_at && new Date(checkout.expires_at) <= askedAt;
+  const status = lapsed ? "expired" : known;
+  const settled = db
+    .select({ one: sql`1` })
+    .from(billingOrders)
+    .where(
+      and(
+        eq(billingOrders.checkoutId, billingCheckouts.id),
+        inArray(billingOrders.fulfillment, ["granted", "not_granted"]),
+        FIRST_ORDER,
+      ),
+    );
   const modified = stamp(checkout);
   await db
     .update(billingCheckouts)
-    .set({ status, polarModifiedAt: modified, updatedAt: new Date() })
+    .set({ status: sql`CASE WHEN EXISTS ${settled} THEN 'closed' ELSE ${status} END`, polarModifiedAt: modified, updatedAt: new Date() })
     .where(
       and(
         eq(billingCheckouts.environment, scope.environment),
@@ -104,13 +130,16 @@ export async function applyCheckout(db: Db, scope: Scope, checkout: PolarCheckou
 
 // ─── Thuê bao ────────────────────────────────────────────────────────────────
 
-/** Ghi trạng thái thuê bao nếu mới hơn bản đang có, rồi chấm dứt các kỳ bị ngừng sớm. */
+/**
+ * Ghi trạng thái thuê bao nếu mới hơn bản đang có, rồi chấm dứt các kỳ bị ngừng sớm.
+ * Trả về false khi thuê bao không thuộc đúng phiên mua và khách hàng.
+ */
 export async function applySubscription(
   db: Db,
   scope: Scope,
   subscription: PolarSubscription | EmbeddedSubscription,
   owner?: Checkout,
-): Promise<void> {
+): Promise<boolean> {
   const checkout = owner ?? (await findCheckout(db, scope, [subscription.checkout_id], [subscription.metadata["checkout_ref"]]));
   const problem = !checkout
     ? "Không tìm thấy phiên mua của thuê bao này"
@@ -128,7 +157,7 @@ export async function applySubscription(
       appId: checkout?.appId ?? null,
       polarId: subscription.id,
     });
-    return;
+    return false;
   }
   const modified = stamp(subscription);
   const state = {
@@ -140,7 +169,7 @@ export async function applySubscription(
     endedAt: toDate(subscription.ended_at),
     updatedAt: new Date(),
   };
-  await db
+  const saved = await db
     .insert(billingSubscriptions)
     .values({
       environment: scope.environment,
@@ -157,10 +186,43 @@ export async function applySubscription(
       target: [billingSubscriptions.environment, billingSubscriptions.polarSubscriptionId],
       set: state,
       // Sự kiện cũ đến muộn không được kéo trạng thái lùi lại.
-      setWhere: and(eq(billingSubscriptions.checkoutId, checkout.id), lte(billingSubscriptions.polarModifiedAt, modified)),
-    });
+      setWhere: and(
+        eq(billingSubscriptions.checkoutId, checkout.id),
+        eq(billingSubscriptions.polarCustomerId, subscription.customer_id),
+        lte(billingSubscriptions.polarModifiedAt, modified),
+      ),
+    })
+    .returning({ id: billingSubscriptions.id })
+    .get();
+  if (!saved) {
+    const current = await findSubscription(db, scope, subscription.id);
+    if (current?.checkoutId !== checkout.id || current.polarCustomerId !== subscription.customer_id) {
+      await openIssue(db, scope, {
+        key: `subscription:${subscription.id}:identity:${modified}`,
+        kind: "subscription_mismatch",
+        message: "Polar gửi thuê bao này với khách hàng hoặc phiên mua khác bản đã lưu. Bản mới không được áp dụng.",
+        appId: current?.appId ?? checkout.appId,
+        polarId: subscription.id,
+      });
+      return false;
+    }
+  }
   await endPeriods(db, scope, subscription.id);
+  return true;
 }
+
+const findSubscription = (db: Db, scope: Scope, polarSubscriptionId: string) =>
+  db
+    .select()
+    .from(billingSubscriptions)
+    .where(
+      and(
+        eq(billingSubscriptions.environment, scope.environment),
+        eq(billingSubscriptions.organizationId, scope.organizationId),
+        eq(billingSubscriptions.polarSubscriptionId, polarSubscriptionId),
+      ),
+    )
+    .get();
 
 /** Thuê bao đã ngừng trước khi hết kỳ thì quyền Pro của kỳ đó dừng đúng lúc Polar ghi nhận. */
 async function endPeriods(db: Db, scope: Scope, polarSubscriptionId: string): Promise<void> {
@@ -212,6 +274,9 @@ function paidPeriod(order: PolarOrder): { startsAt: Date; endsAt: Date } | null 
   return period.startsAt < period.endsAt ? period : null;
 }
 
+const ownSubscription = ({ subscription, subscription_id, customer_id }: PolarOrder) =>
+  subscription?.id === subscription_id && subscription?.customer_id === customer_id;
+
 /** So đơn với phiên đã chép giá lúc mua. Trả về lý do đầu tiên không khớp. */
 function mismatch(order: PolarOrder, checkout: Checkout, scope: Scope): string | null {
   if (checkout.organizationId !== scope.organizationId) return "Đơn thuộc tổ chức khác với phiên mua";
@@ -225,6 +290,7 @@ function mismatch(order: PolarOrder, checkout: Checkout, scope: Scope): string |
     if (!["subscription_create", "subscription_cycle"].includes(order.billing_reason))
       return `Không tự cấp Pro cho đơn loại ${order.billing_reason}`;
     if (!order.subscription_id) return "Đơn Pro không gắn với thuê bao";
+    if (order.subscription && !ownSubscription(order)) return "Thuê bao kèm theo đơn không phải thuê bao của đơn này";
     if (order.subtotal_amount !== checkout.unitPriceCents)
       return `Giá trên đơn là ${order.subtotal_amount} cent, phiên mua là ${checkout.unitPriceCents} cent`;
     if (!paidPeriod(order)) return "Đơn Pro không ghi rõ kỳ đã thanh toán";
@@ -270,12 +336,18 @@ export async function applyOrder(db: Db, scope: Scope, order: PolarOrder, seenAt
     refundedTaxCents: order.refunded_tax_amount,
     updatedAt: new Date(),
   };
-  const byPolarId = and(eq(billingOrders.environment, scope.environment), eq(billingOrders.polarOrderId, order.id));
-  const id = crypto.randomUUID();
-  await db
+  // Đơn đã cấp cho người này mà Polar lại báo khách khác thì không được ghi đè.
+  const foreign = !!checkout && order.customer.external_id !== checkout.userId;
+  const owner = checkout && {
+    appId: checkout.appId,
+    userId: checkout.userId,
+    checkoutId: checkout.id,
+    offerId: checkout.offerId,
+    kind: checkout.kind,
+  };
+  const row = await db
     .insert(billingOrders)
     .values({
-      id,
       environment: scope.environment,
       organizationId: scope.organizationId,
       polarOrderId: order.id,
@@ -286,13 +358,7 @@ export async function applyOrder(db: Db, scope: Scope, order: PolarOrder, seenAt
       currency: order.currency,
       polarCreatedAt: new Date(order.created_at),
       feeCents,
-      ...(checkout && {
-        appId: checkout.appId,
-        userId: checkout.userId,
-        checkoutId: checkout.id,
-        offerId: checkout.offerId,
-        kind: checkout.kind,
-      }),
+      ...owner,
       ...state,
       paidAt: order.paid ? seenAt : null,
     })
@@ -300,6 +366,7 @@ export async function applyOrder(db: Db, scope: Scope, order: PolarOrder, seenAt
       target: [billingOrders.environment, billingOrders.polarOrderId],
       set: {
         ...state,
+        ...owner,
         // Bản mới không có phí thì giữ số đã biết, không quay về "chưa rõ".
         feeCents: sql`coalesce(${feeCents}, ${billingOrders.feeCents})`,
         paidAt: sql`coalesce(${billingOrders.paidAt}, ${order.paid ? seenAt.getTime() : null})`,
@@ -307,12 +374,17 @@ export async function applyOrder(db: Db, scope: Scope, order: PolarOrder, seenAt
       setWhere: and(
         eq(billingOrders.organizationId, scope.organizationId),
         or(isNull(billingOrders.checkoutId), checkout ? eq(billingOrders.checkoutId, checkout.id) : undefined),
+        eq(billingOrders.polarCustomerId, order.customer_id),
+        sql`${billingOrders.polarSubscriptionId} IS ${order.subscription_id}`,
+        sql`${billingOrders.productId} IS ${order.product_id}`,
+        foreign ? ne(billingOrders.fulfillment, "granted") : undefined,
         lte(billingOrders.polarModifiedAt, modified),
       ),
-    });
-  let row = await db.select().from(billingOrders).where(byPolarId).get();
-  if (!row) throw new Error("billing order missing after insert");
-  if (row.organizationId !== scope.organizationId || (row.checkoutId && row.checkoutId !== checkout?.id)) return;
+    })
+    .returning()
+    .get();
+  if (!row) return rejectOrder(db, scope, order, checkout, foreign);
+
   if (feeCents !== null) {
     const previous = await db
       .select({ feeCents: billingFeeRevisions.feeCents })
@@ -325,99 +397,203 @@ export async function applyOrder(db: Db, scope: Scope, order: PolarOrder, seenAt
       await db.insert(billingFeeRevisions).values({ orderId: row.id, polarModifiedAt: modified, feeCents }).onConflictDoNothing();
     }
   }
-  if (!row.checkoutId && checkout) {
-    await db
-      .update(billingOrders)
-      .set({ appId: checkout.appId, userId: checkout.userId, checkoutId: checkout.id, offerId: checkout.offerId, kind: checkout.kind })
-      .where(and(eq(billingOrders.id, row.id), isNull(billingOrders.checkoutId)));
-    row = await db.select().from(billingOrders).where(byPolarId).get();
-    if (!row || row.checkoutId !== checkout.id) return;
-  }
-
-  if (order.paid && row.fulfillment !== "granted" && row.fulfillment !== "not_granted") await fulfill(db, scope, row, order, checkout);
-  if (order.subscription && checkout?.kind === "pro" && order.customer.external_id === checkout.userId) {
+  // Thuê bao trước, đơn sau: lúc cấp phải biết thuê bao đã bị ngừng hay chưa.
+  if (order.subscription && checkout?.kind === "pro" && !foreign && ownSubscription(order)) {
     await applySubscription(db, scope, order.subscription, checkout);
   }
+  if (order.paid) await fulfill(db, scope, order, checkout);
   await syncReversal(db, scope, row.id);
 }
 
-/** Cấp quyền và credit đúng một lần cho một đơn đã thu. */
-async function fulfill(db: Db, scope: Scope, row: Order, order: PolarOrder, checkout: Checkout | null): Promise<void> {
-  const review = async (kind: string, message: string) => {
-    await db
-      .update(billingOrders)
-      .set({ fulfillment: "review", updatedAt: new Date() })
-      .where(and(eq(billingOrders.id, row.id), inArray(billingOrders.fulfillment, ["waiting", "review"])));
-    await openIssue(db, scope, {
-      key: `order:${order.id}:${kind}`,
-      kind,
-      message,
-      appId: checkout?.appId ?? null,
+/** Bản này không được ghi. Bản cũ đến muộn thì bỏ qua; bản đổi chủ thì khóa đơn lại cho nhân sự xem. */
+async function rejectOrder(db: Db, scope: Scope, order: PolarOrder, checkout: Checkout | null, foreign: boolean): Promise<void> {
+  const row = await db
+    .select()
+    .from(billingOrders)
+    .where(and(eq(billingOrders.environment, scope.environment), eq(billingOrders.polarOrderId, order.id)))
+    .get();
+  if (!row) throw new Error("billing order missing after insert");
+  if (row.organizationId !== scope.organizationId) return;
+  const changed =
+    row.polarCustomerId !== order.customer_id ||
+    row.polarSubscriptionId !== order.subscription_id ||
+    row.productId !== order.product_id ||
+    (row.checkoutId !== null && row.checkoutId !== checkout?.id) ||
+    (foreign && row.fulfillment === "granted");
+  if (!changed) return;
+  await db.batch([
+    issueStatement(db, scope, {
+      // Theo từng phiên bản: nhân sự đã bỏ qua lần trước thì lần đổi mới vẫn phải khóa lại.
+      key: `order:${order.id}:identity:${stamp(order)}`,
+      kind: IDENTITY_CONFLICT,
+      message: "Polar gửi đơn này với khách hàng, thuê bao, sản phẩm hoặc phiên mua khác bản đã lưu. Đối chiếu trên Polar.",
+      appId: row.appId,
       orderId: row.id,
       polarId: order.id,
-    });
+    }),
+    db
+      .update(billingOrders)
+      .set({ fulfillment: "review", updatedAt: new Date() })
+      .where(and(eq(billingOrders.id, row.id), eq(billingOrders.fulfillment, "waiting"))),
+  ]);
+}
+
+/** Đơn có hai bản trái nhau về chủ sở hữu. Còn mở thì không cấp và không mở trang quản lý từ đơn đó. */
+const IDENTITY_CONFLICT = "identity_conflict";
+export const inIdentityConflict = sql`EXISTS (SELECT 1 FROM billing_issues WHERE billing_issues.orderId = ${billingOrders.id}
+  AND billing_issues.kind = ${IDENTITY_CONFLICT} AND billing_issues.status = 'open')`;
+
+/** Dấu vết của mọi lần hoàn và tranh chấp đã lưu của đơn, để biết có gì đổi giữa lúc đọc và lúc ghi. */
+const adjustmentsMark = (orderId: string) =>
+  sql`(SELECT coalesce(group_concat(mark), '') FROM (SELECT kind || polarId || status || polarModifiedAt || amountCents AS mark
+    FROM billing_adjustments WHERE orderId = ${orderId} ORDER BY kind, polarId))`;
+
+/**
+ * Quyết định đúng một lần cho một đơn đã thu: cấp, không cấp vì đã hoàn hết, hoặc chuyển nhân sự.
+ * Mọi điều kiện đã đọc được kiểm tra lại trong chính giao dịch ghi; có gì đổi thì đọc lại từ đầu.
+ */
+function fulfill(db: Db, scope: Scope, order: PolarOrder, checkout: Checkout | null): Promise<void> {
+  return writeConsistently(() => decide(db, scope, order, checkout));
+}
+
+async function decide(db: Db, scope: Scope, order: PolarOrder, checkout: Checkout | null): Promise<void> {
+  const modified = stamp(order);
+  // Bản mới hơn đã đến thì bản đó tự quyết định; đơn đã có kết quả thì không đổi nữa.
+  const undecided = and(
+    eq(billingOrders.environment, scope.environment),
+    eq(billingOrders.organizationId, scope.organizationId),
+    eq(billingOrders.polarOrderId, order.id),
+    eq(billingOrders.polarModifiedAt, modified),
+    eq(billingOrders.polarCustomerId, order.customer_id),
+    checkout ? eq(billingOrders.checkoutId, checkout.id) : isNull(billingOrders.checkoutId),
+    eq(billingOrders.paid, true),
+    inArray(billingOrders.fulfillment, ["waiting", "review"]),
+    sql`NOT ${inIdentityConflict}`,
+  );
+  const row = await db.select().from(billingOrders).where(undecided).get();
+  if (!row) return;
+  const stillUndecided = guard(db, sql`EXISTS ${db.select({ one: sql`1` }).from(billingOrders).where(undecided)}`);
+
+  const issue = (kind: string, message: string): Issue => ({
+    key: `order:${order.id}:${kind}`,
+    kind,
+    message,
+    appId: checkout?.appId ?? null,
+    orderId: row.id,
+    polarId: order.id,
+  });
+  const review = async (kind: string, message: string) => {
+    await db.batch([
+      stillUndecided,
+      db.update(billingOrders).set({ fulfillment: "review", updatedAt: new Date() }).where(eq(billingOrders.id, row.id)),
+      issueStatement(db, scope, issue(kind, message)),
+    ]);
   };
   if (!checkout) return review("unknown_checkout", "Đơn đã thu nhưng không đến từ phiên mua nào của hệ thống");
   const problem = mismatch(order, checkout, scope);
   if (problem) return review("order_mismatch", problem);
 
+  const period = checkout.kind === "pro" ? paidPeriod(order) : null;
+  let subscription: typeof billingSubscriptions.$inferSelect | undefined;
+  if (period && order.subscription_id) {
+    subscription = await findSubscription(db, scope, order.subscription_id);
+    // Không đoán: thuê bao có thể đã bị ngừng ngay, cấp trọn kỳ lúc này là trả lại quyền đã thu.
+    if (!subscription) throw new NotReady("Chưa biết trạng thái thuê bao của đơn", { resource: "subscription", id: order.subscription_id });
+    if (subscription.checkoutId !== checkout.id || subscription.polarCustomerId !== order.customer_id)
+      return review("order_mismatch", "Thuê bao của đơn thuộc về phiên mua hoặc khách hàng khác");
+  }
+
+  const [marked] = await db.select({ value: sql<string>`${adjustmentsMark(row.id)}` }).from(billingOrders).where(eq(billingOrders.id, row.id));
+  const adjustments = await db.select().from(billingAdjustments).where(eq(billingAdjustments.orderId, row.id));
+  const returned = returnedCents(row, adjustments);
+  const unchanged = [
+    stillUndecided,
+    guard(db, sql`${adjustmentsMark(row.id)} = ${marked?.value ?? ""}`),
+    ...(subscription
+      ? [
+          guard(
+            db,
+            sql`EXISTS (SELECT 1 FROM billing_subscriptions WHERE id=${subscription.id} AND polarModifiedAt=${subscription.polarModifiedAt})`,
+          ),
+        ]
+      : []),
+  ] as const;
+  // Phiên mua có kết quả rồi, kể cả khi không cấp, thì không được khóa lần mua sau.
+  const closeCheckout =
+    order.billing_reason === "subscription_cycle"
+      ? []
+      : [db.update(billingCheckouts).set({ status: "closed", updatedAt: new Date() }).where(eq(billingCheckouts.id, checkout.id))];
+
   // Đã hoàn hết trước khi kịp cấp thì không cấp nữa, thay vì cấp rồi thu hồi.
-  if (Math.max(order.refunded_amount, row.refundedCents) >= order.net_amount) {
-    await db.update(billingOrders).set({ fulfillment: "not_granted", updatedAt: new Date() }).where(eq(billingOrders.id, row.id));
+  if (returned >= order.net_amount) {
+    await db.batch([
+      ...unchanged,
+      db.update(billingOrders).set({ fulfillment: "not_granted", updatedAt: new Date() }).where(eq(billingOrders.id, row.id)),
+      ...closeCheckout,
+    ]);
     return;
   }
 
   const ledger = requireLedger();
   const accountId = await ledger.account(db, checkout.appId, checkout.userId);
+  const key = orderKey(scope, order.id);
   const credits = checkout.kind === "pro" ? checkout.unitCredits : (order.units ?? 0) * checkout.unitCredits;
-  const period = checkout.kind === "pro" ? paidPeriod(order) : null;
+  // Phần đã hoàn và tranh chấp biết trước phải có hiệu lực ngay khi lô xuất hiện.
+  const reversed = creditsToReverse(credits, returned, order.net_amount);
+  const frozen = !!ledger.freeze && isDisputed(adjustments);
   const statements: Statement[] = [];
   if (period && order.subscription_id) {
+    const cut = subscription?.endedAt && subscription.endedAt < period.endsAt ? subscription.endedAt : null;
+    const endedAt = cut && cut < period.startsAt ? period.startsAt : cut;
     statements.push(
       db
         .insert(billingPeriods)
-        .values({ environment: scope.environment, polarSubscriptionId: order.subscription_id, orderId: row.id, ...period }),
+        .values({ environment: scope.environment, polarSubscriptionId: order.subscription_id, orderId: row.id, ...period, endedAt }),
     );
+    if (endedAt) statements.push(...ledger.endPeriod(db, { accountId, orderKey: key, endsAt: endedAt }));
+    if (cut && cut <= period.startsAt) {
+      statements.push(
+        issueStatement(
+          db,
+          scope,
+          issue("paid_after_end", "Khách đã trả tiền cho một kỳ bắt đầu sau khi thuê bao ngừng. Kỳ này không mở quyền; xem xét hoàn tiền."),
+        ),
+      );
+    }
   }
-  if (checkout.polarCheckoutId === order.checkout_id) {
-    statements.push(
-      db.update(billingCheckouts).set({ status: "closed", updatedAt: new Date() }).where(eq(billingCheckouts.id, checkout.id)),
-    );
-  }
+  if (reversed > 0) statements.push(...ledger.reverse(db, { accountId, orderKey: key, adjustmentKey: `${key}:adj:0`, amount: reversed }));
+  if (frozen) statements.push(...(ledger.freeze?.(db, { accountId, orderKey: key, frozen }) ?? []));
   try {
-    await runBatch(
-      db,
+    await db.batch([
+      ...unchanged,
       db
         .update(billingOrders)
         .set({
           fulfillment: "granted",
           credits,
+          reversalTarget: reversed,
+          reversedCredits: reversed,
+          lotFrozen: frozen,
           periodStart: period?.startsAt ?? null,
           periodEnd: period?.endsAt ?? null,
           grantedAt: new Date(),
           updatedAt: new Date(),
         })
         .where(eq(billingOrders.id, row.id)),
-      ...statements,
+      ...closeCheckout,
       ...ledger.grant(db, {
         accountId,
-        orderKey: orderKey(scope, order.id),
+        orderKey: key,
         amount: credits,
         valueCents: order.net_amount,
         offerVersion: checkout.offerId,
         kind: checkout.kind,
         ...(period && order.subscription_id && { period: { subscriptionKey: subscriptionKey(scope, order.subscription_id), ...period } }),
       }),
-    );
+      ...statements,
+    ]);
   } catch (error) {
-    if (!isUniqueViolation(error)) throw error;
-    const current = await db
-      .select({ fulfillment: billingOrders.fulfillment })
-      .from(billingOrders)
-      .where(eq(billingOrders.id, row.id))
-      .get();
-    if (current?.fulfillment === "granted") return;
-    if (!period) throw error;
+    if (!isUniqueViolation(error) || !period) throw error;
     await review("duplicate_period", "Kỳ này của thuê bao đã được cấp bởi một đơn khác");
   }
 }
@@ -436,7 +612,7 @@ async function requireOrder(db: Db, { environment, organizationId }: Scope, pola
       ),
     )
     .get();
-  if (!row) throw new NotReady("Chưa nhận được đơn gốc");
+  if (!row) throw new NotReady("Chưa nhận được đơn gốc", { resource: "order", id: polarOrderId });
   return row;
 }
 
@@ -495,6 +671,8 @@ const DISPUTE_OPEN = new Set(["needs_response", "under_review"]);
 /** Tranh chấp thua thì đơn bên Polar vẫn ghi "paid" và hoàn 0 đồng, nên phải tính từ chính tranh chấp. */
 const DISPUTE_LOST = new Set(["lost", "prevented"]);
 
+const isDisputed = (adjustments: Adjustment[]) => adjustments.some((row) => row.kind === "dispute" && DISPUTE_OPEN.has(row.status));
+
 type Adjustment = Pick<typeof billingAdjustments.$inferSelect, "kind" | "polarId" | "polarDisputeId" | "status" | "amountCents">;
 
 /** Tổng tiền khách đã lấy lại, chưa gồm thuế. Lần hoàn do tranh chấp sinh ra chỉ tính một lần. */
@@ -525,38 +703,53 @@ export function creditsToReverse(credits: number, returned: number, netCents: nu
  * Đưa phần credit đã thu hồi về đúng với số tiền đã hoàn. Chỉ lấy phần chưa dùng của chính lô đó;
  * phần đã tiêu hoặc đang giữ chuyển cho nhân sự, không trừ sang lô khác và không làm ví âm.
  */
-export async function syncReversal(db: Db, scope: Scope, orderId: string): Promise<void> {
+export function syncReversal(db: Db, scope: Scope, orderId: string): Promise<void> {
+  return writeConsistently(() => reverseOnce(db, scope, orderId));
+}
+
+async function reverseOnce(db: Db, scope: Scope, orderId: string): Promise<void> {
   const order = await db.select().from(billingOrders).where(eq(billingOrders.id, orderId)).get();
   if (!order || order.fulfillment !== "granted" || !order.appId || !order.userId) return;
   const adjustments = await db.select().from(billingAdjustments).where(eq(billingAdjustments.orderId, orderId));
   const target = creditsToReverse(order.credits, returnedCents(order, adjustments), order.netCents);
-  const disputed = adjustments.some((row) => row.kind === "dispute" && DISPUTE_OPEN.has(row.status));
+  const disputed = isDisputed(adjustments);
   if (target === order.reversalTarget && target <= order.reversedCredits && disputed === order.lotFrozen) return;
 
   const ledger = requireLedger();
   const accountId = await ledger.account(db, order.appId, order.userId);
   const key = orderKey(scope, order.polarOrderId);
+  // Khóa ví trước khi đọc lô: một job trả credit về giữa chừng thì phải tính lại, không bỏ sót phần đó.
+  const lock = await ledger.lock(db, accountId);
   const lot = await ledger.lot(db, accountId, key);
   if (!lot) throw new Error("paid lot missing for a granted order");
 
   const owed = Math.max(0, target - order.reversedCredits);
   const amount = Math.min(owed, lot.remaining);
   const freeze = ledger.freeze && disputed !== order.lotFrozen ? ledger.freeze(db, { accountId, orderKey: key, frozen: disputed }) : null;
-  await runBatch(
-    db,
-    db
-      .update(billingOrders)
-      .set({
-        reversalTarget: target,
-        reversedCredits: sql`${billingOrders.reversedCredits} + ${amount}`,
-        ...(freeze && { lotFrozen: disputed }),
-        updatedAt: new Date(),
-      })
-      .where(eq(billingOrders.id, order.id)),
-    // Mã gắn với số đã thu hồi trước đó: hai lần chạy cùng lúc đọc cùng một số thì chỉ một lần ghi được.
-    ...(amount > 0 ? ledger.reverse(db, { accountId, orderKey: key, adjustmentKey: `${key}:adj:${order.reversedCredits}`, amount }) : []),
-    ...(freeze ?? []),
-  );
+  if (amount > 0 || freeze || target !== order.reversalTarget) {
+    await db.batch([
+      guard(
+        db,
+        sql`EXISTS (SELECT 1 FROM billing_orders WHERE id=${order.id} AND reversalTarget=${order.reversalTarget}
+          AND reversedCredits=${order.reversedCredits} AND lotFrozen=${order.lotFrozen ? 1 : 0})`,
+      ),
+      ...lock,
+      db
+        .update(billingOrders)
+        .set({
+          reversalTarget: target,
+          reversedCredits: order.reversedCredits + amount,
+          ...(freeze && { lotFrozen: disputed }),
+          updatedAt: new Date(),
+        })
+        .where(eq(billingOrders.id, order.id)),
+      // Mã gắn với số đã thu hồi trước đó, nên cùng một phần không thể thu hai lần.
+      ...(amount > 0
+        ? ledger.reverse(db, { accountId, orderKey: key, adjustmentKey: `${key}:adj:${order.reversedCredits}`, amount })
+        : []),
+      ...(freeze ?? []),
+    ]);
+  }
 
   const issue = { appId: order.appId, orderId: order.id, polarId: order.polarOrderId };
   // Credit đã hết hạn thì khách không còn giữ gì để thu hồi.
