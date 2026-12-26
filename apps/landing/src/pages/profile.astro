@@ -1,0 +1,390 @@
+---
+import Base from "../layouts/Base.astro";
+import Icon from "../components/Icon.astro";
+---
+
+<Base title="Your profile | Emotion Studio" description="View your Emotion Studio account, plan and available AI credits." noindex>
+  <div id="profile">
+    <div class="title">
+      <h1>Your profile<span class="dot">.</span></h1>
+      <button type="button" class="sign-out" data-sign-out hidden>
+        <Icon name="logout" size={18} />Sign out
+      </button>
+    </div>
+    <p class="error" data-sign-out-error role="alert" hidden>Couldn’t sign out. Please try again.</p>
+
+    <div class="columns loading" data-view="loading" role="status" aria-label="Loading profile" hidden>
+      <div aria-hidden="true"><span></span><span></span><span></span></div>
+      <div aria-hidden="true"></div>
+    </div>
+    <noscript>Turn on JavaScript to view your profile.</noscript>
+    <div class="message" data-view="guest" hidden>
+      <p>Sign in to see your plan and available AI credits.</p>
+      <button type="button" class="button" data-account-trigger aria-haspopup="dialog" aria-controls="account">
+        Sign in
+      </button>
+    </div>
+    <div class="message" data-view="error" hidden>
+      <p role="alert">We couldn’t load your profile. Check your connection and try again.</p>
+      <button type="button" class="button" data-retry>Try again</button>
+    </div>
+
+    <div class="columns" data-view="member" hidden>
+      <section class="details" aria-label="Account details">
+        <div class="person">
+          <div class="avatar" data-initials aria-hidden="true"></div>
+          <div>
+            <h2 data-name></h2>
+            <p data-email></p>
+          </div>
+        </div>
+        <dl>
+          <div>
+            <dt>Member since</dt>
+            <dd><time data-joined></time></dd>
+          </div>
+          <div>
+            <dt>Account ID</dt>
+            <dd class="identifier">
+              <span data-id></span>
+              <button type="button" class="copy" aria-label="Copy account ID" title="Copy account ID">
+                <Icon name="copy" size={17} /><Icon name="check" size={17} />
+              </button>
+            </dd>
+          </div>
+        </dl>
+        <p data-copy-status role="status"></p>
+      </section>
+
+      <section class="membership" aria-label="Plan and credits">
+        <div class="plan">
+          <div class="plan-header">
+            <span><img src="/logo.svg" alt="" width="36" height="36" />Emotion Studio</span>
+            <span class="status" data-status hidden>
+              <Icon name="check" size={16} /><span></span>
+            </span>
+          </div>
+          <div>
+            <h2 data-plan></h2>
+            <p data-expiration></p>
+          </div>
+        </div>
+        <dl class="credits">
+          <dt>Available AI credits</dt>
+          <dd data-credits></dd>
+        </dl>
+        <div class="unavailable" data-issue hidden>
+          <p role="alert" data-issue-message></p>
+          <button class="button secondary" type="button" data-retry>Try again</button>
+        </div>
+      </section>
+    </div>
+  </div>
+</Base>
+
+<script>
+  import "../lib/profile.ts";
+</script>
+
+<style is:global>
+  /* Hallmark · shape: app screen · genre: modern-minimal · theme: Dusk (deal 1/3)
+   * nav: Emotion Studio · signature: khung hình trên thẻ gói · states: loading, guest, member, empty, error
+   * axes: dark/grotesk-sans/cool · posture: restrained · v2.0.0 */
+  /* Hallmark · pre-emit critique: P4 H5 E4 S4 R5 V4 · weakest: S, dùng cảnh núi trong showreel cho gói dịch vụ. */
+  :root {
+    --profile-matte: oklch(15% 0.02 255);
+    --profile-overlay: oklch(13% 0.02 255 / 0.84);
+    --profile-mid: oklch(13% 0.02 255 / 0.24);
+    --profile-light: oklch(94% 0.01 265);
+    --profile-error: oklch(82% 0.13 33);
+    --space-xs: 8px;
+    --space-sm: 12px;
+    --space-md: 16px;
+    --space-lg: 24px;
+    --space-xl: 40px;
+    --space-2xl: 64px;
+  }
+
+  html, body {
+    overflow-x: clip;
+  }
+</style>
+
+<style>
+  #profile {
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
+  }
+
+  #profile [hidden] {
+    display: none;
+  }
+
+  h1, h2 {
+    min-width: 0;
+    overflow-wrap: break-word;
+    letter-spacing: -0.045em;
+    text-wrap: balance;
+  }
+
+  h1 {
+    font-size: 3rem;
+    font-weight: 680;
+  }
+
+  .title, .plan-header, .credits, .unavailable {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-md);
+  }
+
+  .title {
+    margin-bottom: var(--space-xl);
+  }
+
+  .sign-out, .copy {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-xs);
+    min-height: 44px;
+    white-space: nowrap;
+    color: var(--muted);
+    font-size: 0.9375rem;
+    font-weight: 550;
+  }
+
+  @media (hover: hover) {
+    .sign-out:hover, .copy:hover { color: var(--text); }
+  }
+
+  button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+  }
+
+  button:active { opacity: 0.75; }
+  button:disabled { opacity: 0.55; cursor: not-allowed; }
+
+  .columns {
+    display: grid;
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+    gap: var(--space-2xl);
+    align-items: start;
+  }
+
+  .person {
+    display: flex;
+    align-items: center;
+    gap: var(--space-md);
+    margin-bottom: var(--space-lg);
+  }
+
+  .person > div:last-child { min-width: 0; }
+
+  .avatar {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 4.5rem;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: var(--profile-light);
+    color: var(--profile-matte);
+    font-size: 1.5rem;
+    font-weight: 650;
+    letter-spacing: -0.04em;
+  }
+
+  .person h2 {
+    overflow-wrap: anywhere;
+    font-size: 1.5rem;
+    font-weight: 650;
+    letter-spacing: -0.03em;
+  }
+
+  .person p, dt, .message p, .unavailable p {
+    color: var(--muted);
+  }
+
+  .person p { margin-top: 4px; }
+
+  .person h2[hidden] + p {
+    margin-top: 0;
+    color: var(--text);
+    font-size: 1.125rem;
+    font-weight: 550;
+    letter-spacing: -0.02em;
+  }
+
+  dl, dd { margin: 0; }
+
+  .details dl > div {
+    border-top: 1px solid var(--line);
+    padding-block: var(--space-md);
+  }
+
+  .details dt { font-size: 0.875rem; }
+  .details dd { margin-top: 4px; }
+
+  .identifier {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-xs);
+  }
+
+  [data-id] {
+    font-size: 0.875rem;
+    user-select: all;
+  }
+
+  .copy {
+    flex: none;
+    width: 44px;
+    margin-block: calc(-1 * var(--space-xs));
+  }
+
+  .copy:not(.copied) :global(svg:last-child),
+  .copy.copied :global(svg:first-child),
+  .status:not(.active) :global(svg) { display: none; }
+
+  [data-copy-status], .error, .unavailable {
+    font-size: 0.875rem;
+  }
+
+  .error {
+    color: var(--profile-error);
+    margin-bottom: var(--space-md);
+  }
+
+  .membership {
+    border-radius: 1.25rem;
+    background: var(--surface);
+    color: var(--text);
+    overflow: clip;
+  }
+
+  .plan {
+    min-height: 15rem;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: var(--space-xl);
+    padding: var(--space-lg);
+    background: linear-gradient(180deg, var(--profile-overlay), var(--profile-mid) 38%, var(--profile-overlay)),
+      url("/reel/peak.webp") 60% 45% / cover var(--profile-matte);
+    color: var(--text);
+  }
+
+  .plan-header > span {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-xs);
+    font-weight: 650;
+    letter-spacing: -0.035em;
+  }
+
+  .plan-header .status {
+    gap: 4px;
+    padding: 4px var(--space-sm);
+    font-size: 0.8125rem;
+    font-weight: 550;
+    letter-spacing: normal;
+    border-radius: 999px;
+    background: var(--profile-overlay);
+    color: var(--text);
+  }
+
+  .plan h2 {
+    font-size: 2.5rem;
+    font-weight: 650;
+  }
+
+  .plan p {
+    margin-top: 4px;
+    color: var(--profile-light);
+    text-wrap: balance;
+  }
+
+  .credits {
+    padding: var(--space-md) var(--space-lg);
+  }
+
+  .credits dd {
+    font-size: 1.5rem;
+    font-weight: 650;
+    letter-spacing: -0.03em;
+  }
+
+  .credits dd.unavailable-value {
+    font-size: 1rem;
+  }
+
+  .unavailable {
+    border-top: 1px solid var(--line);
+    padding: var(--space-md) var(--space-lg);
+    flex-wrap: wrap;
+  }
+
+  .message {
+    display: grid;
+    justify-items: start;
+    gap: var(--space-lg);
+  }
+
+  .message[data-view="guest"] {
+    padding: var(--space-2xl) var(--space-xl);
+    background: linear-gradient(90deg, var(--profile-overlay), var(--profile-mid)),
+      url("/reel/peak.webp") 60% 50% / cover var(--profile-matte);
+    border-radius: 1.25rem;
+    color: var(--text);
+  }
+
+  .message[data-view="guest"] p {
+    max-width: 29ch;
+    color: inherit;
+    font-size: 1.375rem;
+    font-weight: 550;
+    line-height: 1.4;
+    letter-spacing: -0.025em;
+    text-wrap: balance;
+  }
+
+  .loading span, .loading > div:last-child {
+    display: block;
+    background: var(--surface);
+    border-radius: 1rem;
+  }
+
+  .loading span {
+    width: 75%;
+    height: 1.4rem;
+    margin-bottom: var(--space-xl);
+  }
+
+  .loading span:first-child { width: 55%; height: 4rem; }
+  .loading > div:last-child { min-height: 19rem; }
+
+  @media (max-width: 55rem) {
+    .columns { gap: var(--space-xl); }
+    .plan-header { gap: var(--space-xs); }
+  }
+
+  @media (max-width: 47rem) {
+    h1 { font-size: 2rem; }
+    .title { margin-bottom: var(--space-lg); }
+    .columns { grid-template-columns: minmax(0, 1fr); gap: var(--space-md); }
+    .person { margin-bottom: var(--space-md); }
+    .person h2 { font-size: 1.25rem; }
+    .avatar { width: 3.5rem; font-size: 1.2rem; }
+    .plan { padding: var(--space-md); min-height: 12rem; }
+    .credits, .unavailable { padding: var(--space-md); }
+    .plan h2 { font-size: 2rem; }
+    .plan-header img { width: 1.75rem; }
+    .plan-header > span:first-child { font-size: 0.875rem; }
+    .plan-header .status { padding-inline: var(--space-xs); }
+    .message[data-view="guest"] { padding: var(--space-xl) var(--space-lg); }
+  }
+</style>

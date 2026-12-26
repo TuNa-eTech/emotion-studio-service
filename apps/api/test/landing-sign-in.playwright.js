@@ -18,9 +18,24 @@ async function _checkLandingSignIn(page) {
   // Vừa đăng nhập xong phải trở về trang đang xem, không hiện nút đăng xuất.
   await dialog.waitFor({ state: "hidden", timeout: 5000 });
   if (page.url() !== start) throw new Error("Đăng nhập làm đổi trang.");
-  await header.getByRole("button", { name: "Account", exact: true }).click();
-  await dialog.getByText(email, { exact: true }).waitFor();
-  await dialog.getByRole("button", { name: "Sign out" }).click();
-  await dialog.waitFor({ state: "hidden" });
+  await header.getByRole("link", { name: "Account", exact: true }).click();
+  await page.waitForURL("**/profile/");
+  const profile = page.getByRole("main");
+  await profile.getByText(email, { exact: true }).waitFor();
+  await profile.getByText("Available AI credits", { exact: true }).waitFor();
+
+  // Cookie vẫn hợp lệ khi thiếu gợi ý trên thanh điều hướng. Phải xóa hồ sơ cả ở tab khác.
+  await page.evaluate(() => localStorage.removeItem("emotion-studio.session-expiry"));
+  const other = await page.context().newPage();
+  await other.goto(page.url());
+  await other.getByRole("main").getByText(email, { exact: true }).waitFor();
+  await profile.getByRole("button", { name: "Sign out" }).click();
+  await page.waitForURL(new URL("/", start).href);
+  await other.getByRole("main").getByRole("button", { name: "Sign in" }).waitFor({ timeout: 5000 });
+  if ((await other.getByRole("main").textContent()).includes(email)) throw new Error("Tab kia còn giữ email.");
+  await other.close();
   await header.getByRole("button", { name: "Sign in" }).waitFor();
+  await page.goto(new URL("/profile/", start).href);
+  await profile.getByRole("button", { name: "Sign in" }).waitFor();
+  if (await profile.getByText(email).isVisible()) throw new Error("Còn hiện email sau khi đăng xuất.");
 }

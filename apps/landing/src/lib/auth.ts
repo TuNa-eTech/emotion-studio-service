@@ -12,12 +12,15 @@ const MESSAGES: Record<string, string> = {
 };
 
 type Session = { user: { email: string }; session: { expiresAt: string } };
-type Step = "signin" | "verify" | "email" | "otp" | "code" | "confirm" | "approved" | "denied" | "loading" | "retry" | "account";
+type Step = "signin" | "verify" | "email" | "otp" | "code" | "confirm" | "approved" | "denied" | "loading" | "retry";
 type Handler = (data: FormData, action: string | null) => Promise<void>;
 
 // Chỉ nhớ hạn phiên để đổi chữ trên nút mà không gọi API mỗi lượt xem.
 // Khi mở hộp thoại luôn hỏi API bằng cookie, kể cả khi trình duyệt chặn localStorage.
 export const SESSION_HINT = "emotion-studio.session-expiry";
+// Cookie vẫn có thể hợp lệ khi không còn hạn phiên trong localStorage.
+// Xóa khóa đã mất không phát sự kiện storage cho các tab đang mở hồ sơ.
+export const signOutChannel = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("emotion-studio.sign-out");
 
 export function hasSessionHint(): boolean {
   try {
@@ -27,7 +30,7 @@ export function hasSessionHint(): boolean {
   }
 }
 
-function rememberSession(session: Session | null) {
+export function rememberSession(session: Session | null) {
   try {
     if (session) localStorage.setItem(SESSION_HINT, String(Date.parse(session.session.expiresAt)));
     else localStorage.removeItem(SESSION_HINT);
@@ -83,13 +86,12 @@ export function setupAuth(root: HTMLElement, onSignedIn: (email: string) => void
     throw new Error(MESSAGES[data?.code ?? data?.error] ?? "We couldn’t complete your request. Please try again.");
   }
 
-  /** Khi kiểm tra phiên có sẵn, nơi gọi có thể chọn hành động khác với lúc vừa đăng nhập. */
-  async function proceed(onSession = onSignedIn): Promise<boolean> {
+  async function proceed(): Promise<boolean> {
     const session = await call<Session | null>("/get-session");
     rememberSession(session);
     if (session) {
       reset();
-      await onSession(session.user.email);
+      await onSignedIn(session.user.email);
       return true;
     }
     // Chỉ tải SDK khi cần đăng nhập. Nếu không tải được, vẫn dùng được mã qua email.
@@ -109,6 +111,7 @@ export function setupAuth(root: HTMLElement, onSignedIn: (email: string) => void
   async function signOut() {
     await call("/sign-out", {});
     rememberSession(null);
+    signOutChannel?.postMessage(null);
     reset();
   }
 

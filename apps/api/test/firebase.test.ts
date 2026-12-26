@@ -1,6 +1,6 @@
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { postAuth, publicFetch, signIn } from "./helpers.ts";
+import { admin, createTestApp, postAuth, publicFetch, signIn } from "./helpers.ts";
 
 const PROJECT = "firebase-test";
 
@@ -61,6 +61,33 @@ describe("đăng nhập qua Firebase", () => {
     });
     expect((await postAuth("/sign-out", {}, headers)).status).toBe(200);
     expect(await session()).toBeNull();
+  });
+
+  it("hồ sơ web chỉ đọc gói và số dư của chủ phiên hiện tại", async () => {
+    const app = await createTestApp();
+    const email = "profile@example.com";
+    const browser = async (uid: string, address: string) => {
+      const response = await exchange(idToken(uid, address));
+      const headers = { Cookie: (response.headers.get("set-cookie") ?? "").split(";")[0] ?? "" };
+      return (path: string) => publicFetch(`/v1/me${path}`, { headers });
+    };
+    const owner = await browser("profile", email);
+    const other = await browser("other-profile", "other-profile@example.com");
+    const expiresAt = "2099-01-01T00:00:00.000Z";
+    await admin("POST", `/apps/${app}/licenses`, { email, plan: "pro", expiresAt }, 201);
+    await admin("POST", `/apps/${app}/credits/grants`, { requestKey: crypto.randomUUID(), email, amount: 120, note: "Thử" });
+
+    const plan = `/apps/${app}/entitlement`;
+    const balance = `/apps/${app}/credits`;
+    expect(await (await owner("")).json()).toMatchObject({ email, name: "Người dùng Firebase" });
+    expect(await (await owner(plan)).json()).toEqual({ active: true, plan: "pro", expiresAt });
+    expect(await (await owner(balance)).json()).toEqual({ balance: 120 });
+    expect(await (await other(plan)).json()).toEqual({ active: false, plan: null, expiresAt: null });
+    expect(await (await other(balance)).json()).toEqual({ balance: 0 });
+    for (const path of ["", plan, balance]) {
+      expect((await owner(path)).headers.get("cache-control")).toBe("no-store");
+      expect((await publicFetch(`/v1/me${path}`)).status).toBe(401);
+    }
   });
 
   it("tạo tài khoản, đặt cookie và duyệt được app desktop", async () => {

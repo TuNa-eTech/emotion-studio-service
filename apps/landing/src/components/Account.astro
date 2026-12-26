@@ -4,82 +4,45 @@ import SignIn from "./SignIn.astro";
 ---
 
 <Dialog id="account">
-  <span slot="title" data-account-title>Sign in</span>
+  <Fragment slot="title">Sign in</Fragment>
   <SignIn id="web-signin">
     <p data-step="loading" role="status" class="muted">Checking your session…</p>
     <div data-step="retry" hidden>
       <p role="alert">Couldn’t check your session. Check your connection and try again.</p>
-      <button class="button">Try again</button>
+      <button type="button" class="button">Try again</button>
     </div>
-    <form data-step="account" hidden>
-      <p role="status">Signed in as <strong data-email></strong></p>
-      <button class="button secondary">Sign out</button>
-    </form>
   </SignIn>
 </Dialog>
 
-<style>
-  [data-email] {
-    display: block;
-  }
-</style>
-
 <script>
-  import { hasSessionHint, SESSION_HINT, setupAuth } from "../lib/auth.ts";
-
-  const trigger = document.querySelector<HTMLButtonElement>("[data-account-trigger]")!;
-  const dialog = document.querySelector<HTMLDialogElement>("#account")!;
-  const heading = dialog.querySelector<HTMLElement>("[data-account-title]")!;
-  const label = trigger.querySelector("span")!;
-
-  function updateLabel(signedIn: boolean) {
-    label.textContent = signedIn ? "Account" : "Sign in";
-    heading.textContent = signedIn ? "Your account" : "Sign in";
-  }
-
-  const auth = setupAuth(dialog.querySelector<HTMLElement>("#web-signin")!, () => {
-    updateLabel(true);
-    dialog.close();
-  });
-
-  auth.onSubmit("account", async () => {
-    await auth.signOut();
-    updateLabel(false);
-    dialog.close();
-  });
+  import { hasSessionHint, SESSION_HINT } from "../lib/auth.ts";
+  import { account, dialog, showAccountLink } from "../lib/account.ts";
 
   async function checkSession() {
-    auth.show("loading");
+    account.show("loading");
     try {
-      const signedIn = await auth.proceed((email) => {
-        auth.setText("[data-email]", email);
-        auth.show("account");
-      });
-      updateLabel(signedIn);
+      if (!(await account.proceed())) showAccountLink(false);
     } catch {
-      auth.show("retry");
+      account.show("retry");
     }
   }
 
-  trigger.addEventListener("click", () => {
-    dialog.showModal();
-    void checkSession();
-  });
-  dialog.querySelector('[data-step="retry"] button')!.addEventListener("click", checkSession);
-
-  dialog.addEventListener("close", () => {
-    auth.reset();
-    auth.setText("[data-email]", "");
-  });
-
-  function syncLabel() {
-    updateLabel(hasSessionHint());
+  for (const trigger of document.querySelectorAll("[data-account-trigger]")) {
+    trigger.addEventListener("click", () => {
+      dialog.showModal();
+      void checkSession();
+    });
   }
+  dialog.querySelector('[data-step="retry"] button')!.addEventListener("click", checkSession);
+  dialog.addEventListener("close", account.reset);
 
-  window.addEventListener("pageshow", syncLabel);
+  showAccountLink(hasSessionHint());
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted) showAccountLink(hasSessionHint());
+  });
   window.addEventListener("storage", (event) => {
-    if (event.key !== SESSION_HINT) return;
+    if (event.key !== SESSION_HINT && event.key !== null) return;
     dialog.close();
-    syncLabel();
+    showAccountLink(hasSessionHint());
   });
 </script>

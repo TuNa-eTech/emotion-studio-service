@@ -5,7 +5,7 @@ flowchart LR
   App[Emotion Studio trên máy người dùng] -->|/v1, /auth, /files| API
   Visitor[Khách xem web] --> Landing[Landing: HTML tĩnh]
   Landing -.->|lấy nội dung lúc build| API
-  Landing -->|đăng nhập trên web và duyệt thiết bị| API
+  Landing -->|đăng nhập, hồ sơ và duyệt thiết bị| API
   Staff[Nhân sự] --> Access[Cloudflare Access] --> CMS[CMS Worker]
   CMS -->|service binding tới Admin| API[API Worker]
   API --> D1[(D1)]
@@ -52,7 +52,9 @@ Schema trong `packages/contracts` làm ba việc: kiểm tra đầu vào, sinh t
 
 API tự kiểm tra JWT thay vì tin CMS, vì thông tin Access của nền tảng không đi qua service binding. Chưa cấu hình Access thì mọi yêu cầu quản trị bị từ chối.
 
-Trên landing, người dùng bấm **Sign in** để đăng nhập ngay trên web, không cần mã thiết bị. Nút **Account** cho xem email và đăng xuất. Trình duyệt chỉ lưu thời điểm hết hạn phiên trong `localStorage` để chọn nhãn nút. Khi mở hộp thoại, landing luôn kiểm tra cookie qua `GET /auth/get-session` trước khi hiện email.
+Trên landing, người dùng bấm **Sign in** để đăng nhập ngay trên web, không cần mã thiết bị. Sau khi kiểm tra cookie qua `GET /auth/get-session`, hộp thoại đóng lại. Trình duyệt chỉ lưu thời điểm hết hạn phiên trong `localStorage` để chọn hiển thị **Sign in** hay **Account**.
+
+**Account** mở `/profile/`. Trang này lấy thông tin tài khoản từ `GET /v1/me` bằng cookie, sau đó đọc gói và số dư AI từ `/v1/me/apps/emotion-studio/entitlement` và `/v1/me/apps/emotion-studio/credits`. HTML tĩnh không chứa dữ liệu cá nhân. Người dùng có thể đăng xuất tại đây.
 
 App desktop đăng nhập theo device flow (RFC 8628):
 
