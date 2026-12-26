@@ -29,9 +29,11 @@ export function Billing({ app }: { app: string }) {
   );
 }
 function Dashboard() {
-  const { publish, review } = useContext(Context);
+  const permissions = useContext(Context);
+  const { publish, review } = permissions;
   const query = useBilling(BillingOverview, "overview");
   const o = query.data;
+  const connected = !!(o?.allowedByConfig && o.organizationId && o.apiTokenSet && !query.isError);
   const [tab, setTab] = useState("Tổng quan");
   const tabs = ["Tổng quan", "Bảng giá", "Đơn hàng", "Thuê bao", "Cần xem xét", ...(review ? ["Đối soát"] : [])];
   return (
@@ -58,6 +60,7 @@ function Dashboard() {
           </Button>
         ))}
       </nav>
+      <Context.Provider value={{ ...permissions, review: review && connected }}>
       <section className="min-w-0 rounded-xl border bg-card p-4 sm:p-6">
         {tab === "Tổng quan" ? (
           !o || query.isError ? (
@@ -94,7 +97,7 @@ function Dashboard() {
               <p>
                 {o.apiTokenSet && o.webhookSecretSet
                   ? "Hãy đối chiếu sản phẩm ở Bảng giá để kiểm tra quyền truy cập Polar."
-                  : "Cần cấu hình cả khóa API và khóa webhook trước khi mở bán."}{" "}
+                  : "Có thể chuẩn bị giá tại Bảng giá. Cần kết nối Polar và cấu hình webhook trước khi mở bán."}{" "}
                 Tạm dừng chỉ chặn phiên mới, đơn đã thu vẫn được xử lý.
               </p>
               {publish ? (
@@ -116,7 +119,7 @@ function Dashboard() {
             </div>
           )
         ) : tab === "Bảng giá" ? (
-          <Offers />
+          !o || query.isError ? <Loading query={query}/> : <Offers key={String(connected)+o.organizationId} connected={connected} />
         ) : tab === "Đơn hàng" ? (
           <Orders />
         ) : tab === "Thuê bao" ? (
@@ -124,9 +127,10 @@ function Dashboard() {
         ) : tab === "Cần xem xét" ? (
           <Issues />
         ) : review ? (
-          <Events />
+          <Events connected={connected} />
         ) : null}
       </section>
+      </Context.Provider>
     </div>
   );
 }

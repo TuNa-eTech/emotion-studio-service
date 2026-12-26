@@ -87,6 +87,8 @@ export const BillingOffer = z
     status: OfferStatus,
     revision: z.int().positive(),
     environment: BillingEnvironment,
+    /** Bản chuẩn bị chưa gắn tổ chức, chỉ sao chép khi kết nối Polar. */
+    unbound: z.boolean(),
     values: OfferValues,
     updatedBy: z.string(),
     reason: z.string(),

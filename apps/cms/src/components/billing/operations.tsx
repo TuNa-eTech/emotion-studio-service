@@ -300,7 +300,7 @@ export function Issues() {
     </div>
   );
 }
-export function Events() {
+export function Events({connected}: {connected: boolean}) {
   const [status, set] = useState("");
   const q = useBilling(BillingEvent.array(), "events" + (status ? "?status=" + status : ""));
   const names = { pending: "Đang chờ", processed: "Đã xử lý", ignored: "Bỏ qua", failed: "Lỗi" };
@@ -308,6 +308,7 @@ export function Events() {
     <div className="space-y-5">
       <h2 className="text-lg font-semibold">Đối soát Polar theo môi trường</h2>
       <Action
+        disabled={!connected}
         schema={ReconcileResult}
         path="reconcile"
         label="Đọc trang tiếp theo"
@@ -347,6 +348,7 @@ export function Events() {
             {e.error && <p>{e.error}</p>}
             {(e.status === "failed" || e.status === "pending") && (
               <Action
+                disabled={!connected}
                 schema={BillingEvent}
                 path={"events/" + e.id + "/retry"}
                 label="Xử lý lại"
