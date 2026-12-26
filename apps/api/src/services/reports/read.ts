@@ -1,11 +1,13 @@
 import { DEFAULT_OFFER } from "../billing/offers.ts";
 import { FinancialReport, type ReportFilter, type ReportJob, type ReportOrder } from "@app-hub/contracts";
-import { share, summarize, type Call } from "./finance.ts";
+import { share, summarize, aggregate, type Call } from "./finance.ts";
 
 // Truy vấn cùng một ảnh chụp D1, không tạo danh sách tham số theo số tác vụ.
 const owners = `owners as (select id,userId from credit_accounts where appId=?1 and (?2 is null or userId=?2))`;
 const calls = `${owners}, managed as (
- select j.id jobId,a.userId,j.createdAt,j.status,json_extract(j.request,'$.capability') kind,
+ select j.id jobId,a.userId,j.createdAt,j.status,coalesce(j.chargedCredits,0)-j.adjustedCredits ledgerCredits,
+ case when j.chargedCredits is null then j.heldCredits else 0 end heldCredits,
+ case when j.chargedCredits is null then 0 else j.heldCredits-j.chargedCredits+j.adjustedCredits end returnedCredits,json_extract(j.request,'$.capability') kind,
  json_extract(j.snapshot,'$.quality') quality,coalesce(c.model,json_extract(j.snapshot,'$.model')) model,
  coalesce(c.provider,j.provider) provider,coalesce(c.providerAccountId,json_extract(j.snapshot,'$.providerAccountId')) providerAccountId,
  c.externalId,c.submittedAt,c.closedAt,c.verifiedAt,c.unit,c.units,c.source costSource,c.budgetMicros,c.estimatedMicros,c.actualMicros
@@ -31,7 +33,7 @@ select d.orderId,max(d.amountCents,coalesce(r.amount,0)),d.feeCents from lost d 
 priced as (select s.*,min(s.netCents,max(s.refundedCents,coalesce(d.returned,0))) refunded,
 s.baseFee+case when d.orderId is null then 0 else d.disputeFee end fee from sales s left join adjustments d on s.id=d.orderId)`;
 const allocations = `with ${calls},${orders}, ranked as (
- select x.*,l.amount,l.source,l.sourceKey,a.userId,
+ select x.*,l.amount,l.reversed,l.source,l.sourceKey,a.userId,
  coalesce(sum(coalesce(x.charged,0)-x.adjusted) over(partition by l.id order by j.createdAt,j.id rows between unbounded preceding and 1 preceding),0) prior
  from job_allocations x join credit_lots l on l.id=x.lotId join owners a on a.id=l.accountId join ai_jobs j on j.id=x.jobId and j.accountId=l.accountId
  where l.id in(select lotId from job_allocations join selected using(jobId)))
@@ -39,7 +41,7 @@ select r.*,p.polarOrderId orderId,p.netCents-p.refunded value,p.fee,p.feeCents i
 from ranked r join selected using(jobId) left join priced p on p.sourceKey=r.sourceKey and p.userId=r.userId order by r.jobId,r.ordinal`;
 const cash = `with ${owners},${orders}
 select p.polarOrderId orderId,p.userId,p.kind,p.paidAt,p.netCents*10000 gross,p.refunded*10000 refund,p.fee*10000 fee,p.feeCents is null estimated,
-l.amount,coalesce((select sum(coalesce(x.charged,0)-x.adjusted) from job_allocations x join ai_jobs j on j.id=x.jobId and j.accountId=l.accountId where x.lotId=l.id and j.createdAt<?4),0) spent,
+p.reversalTarget,l.amount,l.held,l.spent currentSpent,coalesce((select sum(coalesce(x.charged,0)-x.adjusted) from job_allocations x join ai_jobs j on j.id=x.jobId and j.accountId=l.accountId where x.lotId=l.id and j.createdAt<?4),0) spent,
 case when l.expiresAt<?4 or l.revokedAt<?4 then l.expired else 0 end expired,l.reversed,
 (select json_group_array(json_object('observedAt',observedAt,'fee',feeCents*10000)) from (select observedAt,feeCents from billing_fee_revisions where orderId=p.id order by observedAt)) revisions
 from priced p left join owners a on a.userId=p.userId left join credit_lots l on l.sourceKey=p.sourceKey and l.accountId=a.id
@@ -66,7 +68,9 @@ type Sale = Omit<ReportOrder, "feeChanges"> & {
   revisions: string;
   amount: number | null;
   spent: number;
-  reversed: number;
+  reversalTarget: number;
+  held: number;
+  currentSpent: number;
   estimated: number;
 };
 export async function readReport(env: Env, app: string, q: ReportFilter, all = false) {
@@ -95,7 +99,7 @@ export async function readReport(env: Env, app: string, q: ReportFilter, all = f
   for (const l of rows<Allocation>(1)) {
     const credits = (l.charged ?? 0) - l.adjusted;
     const paid = l.source === "pro" || l.source === "topup";
-    const split = (v: number) => share(v, l.amount, l.prior, credits);
+    const available = l.amount - l.reversed;
     const parts = lots.get(l.jobId) ?? [];
     parts.push({
       lotId: l.lotId,
@@ -105,8 +109,10 @@ export async function readReport(env: Env, app: string, q: ReportFilter, all = f
       adjusted: l.adjusted,
       charged: l.charged,
       amount: l.amount,
-      revenue: paid ? split(l.value ?? 0) : 0,
-      fee: !paid || !credits ? 0 : l.fee === null ? null : split(l.fee),
+      reversed: l.reversed,
+      revenue:
+        !paid || !credits ? 0 : l.value === null || available <= 0 ? null : share(l.value, available, l.prior, credits),
+      fee: !paid || !credits ? 0 : l.fee === null ? null : share(l.fee, l.amount, l.prior, credits),
       feeEstimated: paid && !!credits && !!l.estimated && l.fee !== null,
     });
     lots.set(l.jobId, parts);
@@ -114,10 +120,16 @@ export async function readReport(env: Env, app: string, q: ReportFilter, all = f
   const changes = new Map<string, ReportJob["changes"]>();
   for (const { jobId, ...change } of rows<ReportJob["changes"][number] & { jobId: string }>(4))
     changes.set(jobId, [...(changes.get(jobId) ?? []), change]);
-  const { jobs, totals } = summarize(rows<Call>(0), lots, changes, q.missing);
+  const { jobs, totals, groups } = summarize(rows<Call>(0), lots, changes, q.missing);
   const summary = {
     count: 0,
     net: 0,
+    unlinked: 0,
+    allocated: 0,
+    residual: 0,
+    allocatedFee: 0,
+    expiredFee: 0,
+    feeResidue: 0,
     fee: 0,
     unknownFees: 0,
     estimatedFees: 0,
@@ -128,14 +140,31 @@ export async function readReport(env: Env, app: string, q: ReportFilter, all = f
   };
   const sales = rows<Sale>(2).map((o) => {
     const net = o.gross - o.refund;
-    const expired = o.amount ? share(net / 10000, o.amount, o.spent, o.expired) : 0;
-    const unused = o.amount
-      ? share(net / 10000, o.amount, o.spent + o.expired, o.amount - o.spent - o.expired - o.reversed)
-      : net;
-    const unusedFee =
-      !o.amount || o.fee === null
-        ? o.fee
-        : share(o.fee / 10000, o.amount, o.spent + o.expired, o.amount - o.spent - o.expired - o.reversed);
+
+    // Giá bán đã giảm theo tiền hoàn. Chỉ chia cho credit chưa bị thu hồi thực tế.
+    // Phí không được hoàn theo nên phần của credit đã thu hồi nằm riêng ở đơn.
+    const linked = o.amount !== null;
+    const reversed = o.reversed ?? 0;
+    const available = (o.amount ?? 0) - reversed;
+    const unusedCredits = available - o.spent - o.expired;
+    const value = (offset: number, count: number) => (available > 0 ? share(net / 10000, available, offset, count) : 0);
+    const fee = (offset: number, count: number) =>
+      o.fee === null ? null : o.amount ? share(o.fee / 10000, o.amount, offset, count) : 0;
+    const allocated = value(0, o.spent),
+      expired = value(o.spent, o.expired),
+      unused = value(o.spent + o.expired, unusedCredits);
+    const residual = net - allocated - unused - expired;
+    const allocatedFee = fee(0, o.spent),
+      expiredFee = fee(o.spent, o.expired),
+      unusedFee = fee(o.spent + o.expired, unusedCredits);
+    const feeResidue = o.fee === null ? null : o.fee - (allocatedFee ?? 0) - (expiredFee ?? 0) - (unusedFee ?? 0);
+    const unrecovered = linked ? Math.min(Math.max(0, o.reversalTarget - reversed), o.held + o.currentSpent) : 0;
+    summary.unlinked += Number(!linked);
+    summary.allocated += allocated;
+    summary.residual += residual;
+    summary.allocatedFee += allocatedFee ?? 0;
+    summary.expiredFee += expiredFee ?? 0;
+    summary.feeResidue += feeResidue ?? 0;
     summary.unusedFee += unusedFee ?? 0;
     summary.count++;
     summary.net += net;
@@ -147,6 +176,14 @@ export async function readReport(env: Env, app: string, q: ReportFilter, all = f
     summary.expired += expired;
     return {
       ...o,
+      linked,
+      reversed,
+      unrecovered,
+      allocated,
+      residual,
+      allocatedFee,
+      expiredFee,
+      feeResidue,
       feeChanges: JSON.parse(o.revisions) as unknown,
       unused,
       unusedFee,
@@ -177,6 +214,8 @@ export async function readReport(env: Env, app: string, q: ReportFilter, all = f
           : summary.net - summary.fee - totals.confirmed - totals.estimated,
     },
     totals,
+    groups,
+    pageTotals: aggregate(page(jobs)),
     adoption: rows(3)[0],
     rules: rows<{ enabled: number }>(5).map((r) => ({
       ...r,
