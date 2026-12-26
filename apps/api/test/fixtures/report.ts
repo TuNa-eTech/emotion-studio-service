@@ -15,8 +15,8 @@ export function reportFixture(environment: string, org: string) {
       price = extra ? 500 : 999,
       kind = extra ? "topup" : "pro";
     sql.push(
-      `insert into billing_orders(id,environment,organizationId,polarOrderId,polarModifiedAt,appId,userId,kind,polarCustomerId,billingReason,status,paid,currency,subtotalCents,discountCents,netCents,taxCents,totalCents,refundedCents,refundedTaxCents,feeCents,credits,polarCreatedAt,paidAt,createdAt,updatedAt)
-values('${id}','sandbox','${org}','${id}','v1','70700000-0000-4000-8000-000000000008','u8','${kind}','test','${id === "feb" ? "subscription_cycle" : "subscription_create"}','paid',1,'usd',${price},0,${price},0,${price},0,0,${extra ? 83 : 115},${amount},${at},${at},${at},${at})`,
+      `insert into billing_orders(id,environment,organizationId,polarOrderId,polarModifiedAt,appId,userId,kind,polarCustomerId,billingReason,status,paid,currency,subtotalCents,discountCents,netCents,taxCents,totalCents,refundedCents,refundedTaxCents,feeCents,credits,fulfillment,grantedAt,polarCreatedAt,paidAt,createdAt,updatedAt)
+values('${id}','sandbox','${org}','${id}','v1','70700000-0000-4000-8000-000000000008','u8','${kind}','test','${id === "feb" ? "subscription_cycle" : "subscription_create"}','paid',1,'usd',${price},0,${price},0,${price},0,0,${extra ? 83 : 115},${amount},'granted',${at},${at},${at},${at},${at})`,
       `insert into credit_lots(id,accountId,sourceKey,source,subscriptionKey,startsAt,expiresAt,amount,remaining,spent,valueCents,createdAt) values('${id}','wallet8','polar:sandbox:${org}:order:${id}','${kind}','sub',${at + Number(extra)},${at + 2500000000},${amount},0,${amount},${price},${at})`,
     );
   }

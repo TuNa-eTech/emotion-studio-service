@@ -2,7 +2,7 @@ import type { FinancialReport } from "@app-hub/contracts";
 
 // Dùng cùng ảnh chụp D1 với báo cáo tiền. ?8 là mốc loại trừ, kể cả khi lọc ngày cuối hôm nay.
 const base = `paid as (
- select * from sales where netCents>0 and paidAt<?8
+ select * from sales where attributed and netCents>0 and paidAt<?8
 ), periods as (
  select o.userId,o.id,o.billingReason,o.polarSubscriptionId,p.startsAt,p.endsAt,
  max(o.paidAt,o.grantedAt,p.startsAt) activeFrom,min(p.endsAt,coalesce(p.endedAt,p.endsAt)) activeTo
@@ -61,7 +61,7 @@ export const cohortSql = `${base}, starts as (
  and next.startsAt=p.endsAt and next.billingReason='subscription_cycle'
  left join billing_subscriptions s on s.appId=?1 and s.environment=?6 and s.organizationId=?7
  and s.userId=p.userId and s.polarSubscriptionId=p.polarSubscriptionId
- and s.updatedAt<?8 and (s.updatedAt>=p.endsAt or (s.checkedAt>=p.endsAt and s.checkedAt<?8))
+ and s.updatedAt<?8 and s.updatedAt>=p.endsAt
  where p.endsAt>=?3 and p.endsAt<?4 and p.endsAt<?8
 )
 select

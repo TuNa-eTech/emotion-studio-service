@@ -18,8 +18,11 @@ const calls = `${owners}, managed as (
  ${["kind", "quality", "model", "provider", "providerAccountId", "jobId"].map((k) => `(json_extract(?5,'$.${k}') is null or m.${k}=json_extract(?5,'$.${k}'))`).join(" and ")}
  and (json_extract(?5,'$.source') is null or exists(select 1 from job_allocations x join credit_lots l on l.id=x.lotId where x.jobId=m.jobId and l.source=json_extract(?5,'$.source'))))`;
 // Hoàn liên quan đến tranh chấp đã mất chỉ trừ phần lớn hơn, giống sổ Polar.
+// Chỉ gán người mua sau khi đã kiểm tra chủ đơn, kể cả đơn hoàn hết trước lúc cấp.
 const orders = `sales as (
- select o.*, 'polar:'||o.environment||':'||o.organizationId||':order:'||o.polarOrderId sourceKey,
+ select o.*, o.fulfillment in ('granted','not_granted') and o.id not in (
+ select i.orderId from billing_issues i where i.orderId is not null and i.kind='identity_conflict' and i.status='open'
+ ) attributed, 'polar:'||o.environment||':'||o.organizationId||':order:'||o.polarOrderId sourceKey,
  coalesce(o.feeCents,case when o.totalCents=0 then 0 else
  (o.totalCents*coalesce(json_extract(f."values",'$.feeEstimateBps'),${DEFAULT_OFFER.feeEstimateBps})+9999)/10000+coalesce(json_extract(f."values",'$.feeEstimateFixedCents'),${DEFAULT_OFFER.feeEstimateFixedCents}) end) baseFee
  from billing_orders o left join billing_offers f on f.id=o.offerId and f.appId=o.appId
@@ -39,22 +42,22 @@ const allocations = `with ${calls},${orders}, ranked as (
  from job_allocations x join credit_lots l on l.id=x.lotId join owners a on a.id=l.accountId join ai_jobs j on j.id=x.jobId and j.accountId=l.accountId
  where l.id in(select lotId from job_allocations join selected using(jobId)))
 select r.*,p.polarOrderId orderId,p.netCents-p.refunded value,p.fee,p.feeCents is null estimated
-from ranked r join selected using(jobId) left join priced p on p.sourceKey=r.sourceKey and p.userId=r.userId order by r.jobId,r.ordinal`;
+from ranked r join selected using(jobId) left join priced p on p.sourceKey=r.sourceKey and p.attributed and p.userId=r.userId order by r.jobId,r.ordinal`;
 const cash = `with ${owners},${orders}
-select p.polarOrderId orderId,p.userId,p.kind,p.paidAt,p.netCents*10000 gross,p.refunded*10000 refund,p.fee*10000 fee,p.feeCents is null estimated,
+select p.polarOrderId orderId,case when p.attributed then p.userId end userId,p.kind,p.paidAt,p.netCents*10000 gross,p.refunded*10000 refund,p.fee*10000 fee,p.feeCents is null estimated,
 p.reversalTarget,l.amount,l.held,l.spent currentSpent,coalesce((select sum(coalesce(x.charged,0)-x.adjusted) from job_allocations x join ai_jobs j on j.id=x.jobId and j.accountId=l.accountId where x.lotId=l.id and j.createdAt<?4),0) spent,
 case when l.expiresAt<?4 or l.revokedAt<?4 then l.expired else 0 end expired,l.reversed,
 (select json_group_array(json_object('observedAt',observedAt,'fee',feeCents*10000)) from (select observedAt,feeCents from billing_fee_revisions where orderId=p.id order by observedAt)) revisions
-from priced p left join owners a on a.userId=p.userId left join credit_lots l on l.sourceKey=p.sourceKey and l.accountId=a.id
-where p.paidAt>=?3 and p.paidAt<?4 order by p.paidAt desc,p.id`;
-const adoption = `with ${owners},${orders},firsts as (select userId,min(paidAt) at from sales where kind='pro' group by userId),
+from priced p left join owners a on p.attributed and a.userId=p.userId left join credit_lots l on l.sourceKey=p.sourceKey and l.accountId=a.id
+where (?2 is null or p.attributed) and p.paidAt>=?3 and p.paidAt<?4 order by p.paidAt desc,p.id`;
+const adoption = `with ${owners},${orders},firsts as (select userId,min(paidAt) at from sales where attributed and kind='pro' group by userId),
 success as (select userId,min(finishedAt) at from owners a join ai_jobs j on j.accountId=a.id where j.snapshot is not null and j.status='succeeded' group by userId),
 denied as (select a.userId from denied_intents d join owners a on a.id=d.accountId where code='insufficient_credit' and createdAt>=?3 and createdAt<?4)
 select (select count(distinct userId) from owners a join credit_lots l on a.id=l.accountId where source='trial' and startsAt>=?3 and startsAt<?4) trial,
 (select count(*) from licenses where appId=?1 and (?2 is null or userId=?2) and plan='pro' and createdAt>=?3 and createdAt<?4) manual,
 (select count(*) from firsts where at>=?3 and at<?4) firstPro,
-(select count(*) from sales where kind='pro' and billingReason='subscription_cycle' and paidAt>=?3 and paidAt<?4) renewals,
-(select count(*) from sales where kind='topup' and paidAt>=?3 and paidAt<?4) topups,
+(select count(*) from sales where attributed and kind='pro' and billingReason='subscription_cycle' and paidAt>=?3 and paidAt<?4) renewals,
+(select count(*) from sales where attributed and kind='topup' and paidAt>=?3 and paidAt<?4) topups,
 (select count(*) from success where at>=?3 and at<?4) firstSuccess,
 (select count(*) from ai_jobs j join owners a on a.id=j.accountId where snapshot is not null and status='failed' and createdAt>=?3 and createdAt<?4) failed,
 (select count(*) from denied) denied,(select count(distinct userId) from denied) deniedUsers`;
@@ -130,6 +133,7 @@ export async function readReport(env: Env, app: string, q: ReportFilter, all = f
     count: 0,
     net: 0,
     unlinked: 0,
+    unattributed: 0,
     allocated: 0,
     residual: 0,
     allocatedFee: 0,
@@ -164,6 +168,7 @@ export async function readReport(env: Env, app: string, q: ReportFilter, all = f
       unusedFee = fee(o.spent + o.expired, unusedCredits);
     const feeResidue = o.fee === null ? null : o.fee - (allocatedFee ?? 0) - (expiredFee ?? 0) - (unusedFee ?? 0);
     const unrecovered = linked ? Math.min(Math.max(0, o.reversalTarget - reversed), o.held + o.currentSpent) : 0;
+    if (o.userId === null) summary.unattributed += net;
     summary.unlinked += Number(!linked);
     summary.allocated += allocated;
     summary.residual += residual;
