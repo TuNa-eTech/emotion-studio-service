@@ -160,8 +160,8 @@ POLAR_ENVIRONMENT=sandbox polar webhook listen 9087/v1/webhooks/polar --org emot
 ### Trước khi mở bán
 
 - Polar duyệt tài khoản thật. Sản phẩm tạo nội dung bằng AI có thể bị xét kỹ hơn; kết quả hiện chưa rõ.
-- Tạo hai sản phẩm ở tổ chức thật: Pro theo tháng giá cố định, và nạp thêm giá 1 USD một đơn vị. Cả hai tính thuế ngoài giá.
-- Điền `organizationId` và bật `enabled` của production trong `config/environments.ts`, đặt hai khóa Polar và `AI_ADMIN_GRANTS` trên Worker, tạo webhook endpoint tới `/v1/webhooks/polar`.
+- Đã có hai sản phẩm ở tổ chức thật, tính thuế ngoài giá: Pro 9,99 USD mỗi tháng (`bb5775c7-f6bd-4204-b86f-c901f6bc6de2`) và nạp thêm 1 USD một đơn vị (`dd918b96-4b6f-4547-9ff7-12b81856b73a`).
+- Đã tạo webhook endpoint tới `/v1/webhooks/polar` và bật production trong `config/environments.ts`. Trước khi deploy phải đặt `POLAR_ACCESS_TOKEN`, `POLAR_WEBHOOK_SECRET` và `AI_ADMIN_GRANTS` trên Worker.
 - Trong CMS: soạn bản giá, đối chiếu, công bố, rồi mới bật công tắc bán. Tắt công tắc chỉ chặn phiên mới; đơn đã thu vẫn được xử lý.
 
 ## Tải file lên
@@ -177,7 +177,7 @@ CMS chia file thành các phần 16 MB và gửi qua Worker vào R2 multipart, v
 ## Chưa làm
 
 - Tự build lại landing khi công bố nội dung trong CMS.
-- Mở bán thật. Phần thanh toán đã viết và thử trên Polar sandbox nhưng đang tắt ở staging và production; xem "Trước khi mở bán".
+- Mở bán thật. Phần thanh toán đã viết và thử trên Polar sandbox, đang tắt ở staging và chưa mở bán ở production; xem "Trước khi mở bán".
 - Nhà cung cấp AI thật. Bảng giá trong `src/ai/pricing.ts` là giá tạm.
 - Trần chi tiêu AI mỗi ngày và nút tắt AI khẩn cấp. Cần có trước khi dùng key thật.
 - Tự xóa kết quả AI cũ trong R2 (tiền tố `ai-results/`).
