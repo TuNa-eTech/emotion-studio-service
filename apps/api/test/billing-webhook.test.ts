@@ -1,6 +1,8 @@
 import type { BillingEvent, BillingIssue, BillingSubscription } from "@app-hub/contracts";
 import { env } from "cloudflare:workers";
+import { and, eq } from "drizzle-orm";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { billingIssues } from "../src/db/schema/index.ts";
 import { creditsToReverse, returnedCents } from "../src/services/billing/apply.ts";
 import { processDue } from "../src/services/billing/inbox.ts";
 import { bindLedger } from "../src/services/billing/ledger.ts";
@@ -405,6 +407,28 @@ describe("Pro", () => {
     await deliver(event(proOrder[2], { refunded_amount: 999, status: "refunded" }));
     const order = await onlyOrder(shop);
     expect(order).toMatchObject({ reversedCredits: 2_800_000, issues: [{ kind: "refunded_subscription_active" }] });
+  });
+
+  it("closes that reminder once the subscription ends, also for a renewed one", async () => {
+    const { shop, event } = await pro();
+    await deliver(event(proOrder[1]));
+    await deliver(event(proOrder[2], { refunded_amount: 999, status: "refunded" }));
+    await deliver(event(renewalOrder[0]));
+    await deliver(event(subscription[4]));
+    const mine = and(
+      eq(billingIssues.polarId, event(proOrder[1]).data.id),
+      eq(billingIssues.kind, "refunded_subscription_active"),
+    );
+    expect(await db.select().from(billingIssues).where(mine)).toMatchObject([{ status: "resolved", resolvedBy: "system" }]);
+
+    // Lời nhắc còn sót từ trước khi có bản sửa: chạy lại phải tự nhận ra thuê bao đã ngừng.
+    await db.update(billingIssues).set({ status: "open", resolvedBy: null, resolvedAt: null }).where(mine);
+    const [stale] = await db.select().from(billingIssues).where(mine);
+    const refunded = event(proOrder[2], { refunded_amount: 999, status: "refunded" }).data;
+    const polar = mockPolar({ [`GET /v1/orders/${stale!.polarId}`]: () => refunded });
+    const path = `/apps/${shop.slug}/billing/issues/${stale!.id}/resolve`;
+    expect(await admin("POST", path, { action: "retry", reason: "Thuê bao đã thu hồi" })).toMatchObject({ status: "resolved" });
+    polar.restore();
   });
 });
 
