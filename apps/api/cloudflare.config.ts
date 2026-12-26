@@ -46,6 +46,7 @@ export default defineConfig(({ mode }) => {
         SITE_ORIGIN: bindings.text<string>(environment.siteOrigin),
         ACCESS_TEAM_DOMAIN: bindings.text<string>(environment.access.teamDomain),
         ACCESS_AUD: bindings.text<string>(environment.access.aud),
+        FIREBASE_PROJECT_ID: bindings.text<string>(environment.firebase.projectId),
         BETTER_AUTH_SECRET: bindings.secret(),
       },
     },

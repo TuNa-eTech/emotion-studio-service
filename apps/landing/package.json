@@ -14,6 +14,7 @@
     "@app-hub/contracts": "workspace:*",
     "@fontsource-variable/inter": "^5.3.2",
     "astro": "^7.5.3",
+    "firebase": "^13.5.1",
     "zod": "catalog:"
   },
   "devDependencies": {

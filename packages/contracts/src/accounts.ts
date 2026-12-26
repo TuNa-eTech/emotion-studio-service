@@ -11,6 +11,10 @@ export const User = z
   .meta({ id: "User" });
 export type User = z.infer<typeof User>;
 
+/** ID token do Firebase cấp cho trang web, dùng để đổi lấy phiên đăng nhập của API. */
+export const FirebaseSignIn = z.object({ idToken: z.string().min(1).max(8192) }).meta({ id: "FirebaseSignIn" });
+export type FirebaseSignIn = z.infer<typeof FirebaseSignIn>;
+
 export const Plan = z.enum(["trial", "pro"]);
 export type Plan = z.infer<typeof Plan>;
 

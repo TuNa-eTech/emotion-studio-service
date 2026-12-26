@@ -20,6 +20,12 @@ API, CMS và landing cho Emotion Studio, chạy trên Cloudflare Workers. Đọc
 
 Máy của người phát triển thường đang đăng nhập Cloudflare thật. Chỉ deploy, migrate bằng `--mode staging|production`, hoặc sửa tài nguyên Cloudflare (qua `cf`, API hay MCP) khi người dùng yêu cầu đúng việc đó. Không in hay commit nội dung `.dev.vars` và `.env.secrets`.
 
+## Firebase
+
+Repo này chỉ dùng project **Emotion Studio**, ID `emotion-studio-a2d26` (ứng dụng web `1:573324680234:web:d7824d5335ca9af7547753`, tên hiển thị `emotionhome.me`). Dùng cho đăng nhập ở trang `/device`; cấu hình nằm ở `firebase` trong `config/environments.ts`.
+
+Tài khoản Firebase của người phát triển có nhiều project khác, và Firebase MCP hay CLI có thể đang trỏ sang project khác. Trước mọi thao tác, kiểm tra project đang chọn (`firebase_get_environment`); nếu không phải `emotion-studio-a2d26` thì chuyển bằng `firebase_update_environment`, hoặc thêm `--project emotion-studio-a2d26` khi dùng CLI. Chỉ đổi cài đặt trên project khi người dùng yêu cầu đúng việc đó.
+
 ## Quy ước
 
 - Schema đầu vào và đầu ra nằm ở `packages/contracts`. Cả ba app dùng chung, nên sửa ở đó trước.

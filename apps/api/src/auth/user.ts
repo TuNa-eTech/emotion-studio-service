@@ -5,6 +5,7 @@ import { bearer, deviceAuthorization, emailOTP } from "better-auth/plugins";
 import { createDb } from "../db/client.ts";
 import * as schema from "../db/schema/index.ts";
 import { AppError } from "../lib/errors.ts";
+import { firebaseSignIn } from "./firebase.ts";
 
 /** Ứng dụng được phép xin đăng nhập bằng device flow. Thêm app mới thì thêm ở đây. */
 const DEVICE_CLIENTS = new Set(["emotion-studio"]);
@@ -28,7 +29,7 @@ async function sendOtp(env: Env, email: string, otp: string): Promise<void> {
 }
 
 /**
- * Tài khoản người dùng app: đăng nhập bằng mã gửi qua email, không có mật khẩu.
+ * Tài khoản người dùng app: đăng nhập qua Firebase hoặc bằng mã gửi qua email. API không giữ mật khẩu.
  * App desktop dùng device flow (RFC 8628) rồi gửi token trong header Authorization.
  */
 export function createAuth(env: Env) {
@@ -53,6 +54,7 @@ export function createAuth(env: Env) {
         verificationUri: `${env.SITE_ORIGIN}/device`,
         validateClient: (clientId) => DEVICE_CLIENTS.has(clientId),
       }),
+      firebaseSignIn(env.FIREBASE_PROJECT_ID),
       bearer(),
     ],
   });

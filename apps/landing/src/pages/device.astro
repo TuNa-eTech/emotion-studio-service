@@ -1,10 +1,11 @@
 ---
 import Base from "../layouts/Base.astro";
-import { apiOrigin } from "../lib/hub.ts";
+import GoogleIcon from "../components/GoogleIcon.astro";
+import { apiOrigin, firebaseConfig } from "../lib/hub.ts";
 ---
 
 <Base title="Desktop sign-in | Emotion Studio" description="Confirm your sign-in to the Emotion Studio desktop app." noindex>
-  <div class="panel" id="device" data-api={apiOrigin}>
+  <div class="panel" id="device" data-api={apiOrigin} data-firebase={firebaseConfig && JSON.stringify(firebaseConfig)}>
     <h1>Sign in to the desktop app</h1>
 
     <form data-step="code">
@@ -12,6 +13,42 @@ import { apiOrigin } from "../lib/hub.ts";
       <input id="code" name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" required />
       <button class="button">Continue</button>
     </form>
+
+    {firebaseConfig && (
+      <form data-step="signin" data-action="google" hidden>
+        <button class="button secondary google">
+          <GoogleIcon />
+          Continue with Google
+        </button>
+      </form>
+
+      <form data-step="signin" data-action="password" hidden>
+        <p class="divider muted">or use your email</p>
+        <label for="login-email">Email address</label>
+        <input id="login-email" name="email" type="email" autocomplete="username" required />
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required />
+        <div class="actions">
+          <button class="button" value="signin">Sign in</button>
+          <button class="button secondary" value="register">Create account</button>
+        </div>
+        <div class="actions">
+          <button class="link" value="reset" formnovalidate>Forgot password?</button>
+          <button class="link" value="code" formnovalidate>Email me a code instead</button>
+        </div>
+      </form>
+
+      <form data-step="verify" hidden>
+        <p>
+          We sent a verification link to <strong data-verify-email></strong>. Open it, then come back to this page.
+        </p>
+        <div class="actions">
+          <button class="button" value="check">I’ve verified my email</button>
+          <button class="button secondary" value="resend">Resend link</button>
+        </div>
+        <button class="link" value="back">Use a different account</button>
+      </form>
+    )}
 
     <form data-step="email" hidden>
       <label for="email">Email address</label>
@@ -38,11 +75,13 @@ import { apiOrigin } from "../lib/hub.ts";
         <button class="button" value="approve">Approve</button>
         <button class="button secondary" value="deny">Deny</button>
       </div>
+      <button class="link" value="switch">Use a different account</button>
     </form>
 
     <p data-step="approved" hidden>You’re signed in. You can close this page and return to the app.</p>
     <p data-step="denied" hidden>Sign-in denied. The app can no longer use this code to sign in.</p>
 
+    <p data-notice role="status"></p>
     <p data-error role="alert"></p>
   </div>
 </Base>
@@ -91,7 +130,53 @@ import { apiOrigin } from "../lib/hub.ts";
 
   .actions {
     display: flex;
+    flex-wrap: wrap;
     gap: 0.75rem;
+  }
+
+  .google {
+    justify-content: center;
+    gap: 0.625rem;
+    width: 100%;
+  }
+
+  .divider {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    width: 100%;
+  }
+
+  .divider::before,
+  .divider::after {
+    content: "";
+    flex: 1;
+    border-top: 1px solid var(--line);
+  }
+
+  .link {
+    min-height: 2rem;
+    color: var(--muted);
+    text-decoration: underline;
+    text-underline-offset: 0.25em;
+  }
+
+  .link + .link {
+    margin-left: auto;
+  }
+
+  .link:hover {
+    color: var(--text);
+  }
+
+  .link:disabled {
+    opacity: 0.55;
+    cursor: default;
+  }
+
+  [data-notice]:empty,
+  [data-error]:empty {
+    display: none;
   }
 
   [data-error] {
@@ -100,8 +185,10 @@ import { apiOrigin } from "../lib/hub.ts";
 </style>
 
 <script>
-  /** Trang duyệt của device flow (RFC 8628): nhập mã, đăng nhập bằng email, rồi đồng ý hoặc từ chối. */
-  type Step = "code" | "email" | "otp" | "confirm" | "approved" | "denied";
+  import { createFirebase, type FirebaseSession } from "../lib/firebase.ts";
+
+  /** Trang duyệt của device flow (RFC 8628): nhập mã, đăng nhập, rồi đồng ý hoặc từ chối. */
+  type Step = "code" | "signin" | "verify" | "email" | "otp" | "confirm" | "approved" | "denied";
 
   // Chỉ hiện tên của app đã biết, không hiện chuỗi do thiết bị tự khai.
   const CLIENT_NAMES: Record<string, string> = { "emotion-studio": "Emotion Studio" };
@@ -110,6 +197,8 @@ import { apiOrigin } from "../lib/hub.ts";
     INVALID_OTP: "That code is incorrect. Check the latest email we sent you.",
     OTP_EXPIRED: "That code has expired. Refresh this page to request a new one.",
     TOO_MANY_ATTEMPTS: "Too many incorrect attempts. Refresh this page to request a new code.",
+    INVALID_FIREBASE_TOKEN: "We couldn’t confirm your sign-in. Please try again.",
+    EMAIL_NOT_VERIFIED: "Your account needs a verified email address. Try another method.",
     invalid_request: "That code is incorrect. Check the code shown in the app.",
     expired_token: "That code has expired. Get a new one in the app.",
     device_code_already_processed: "That code has already been used. Get a new one in the app.",
@@ -117,10 +206,15 @@ import { apiOrigin } from "../lib/hub.ts";
 
   const root = document.querySelector<HTMLElement>("#device")!;
   const errorText = root.querySelector<HTMLElement>("[data-error]")!;
+  const noticeText = root.querySelector<HTMLElement>("[data-notice]")!;
+  const firebase = root.dataset["firebase"] ? createFirebase(JSON.parse(root.dataset["firebase"])) : undefined;
+  const codeInput = root.querySelector<HTMLInputElement>("#code")!;
   const steps = [...root.querySelectorAll<HTMLElement>("[data-step]")];
 
   let userCode = "";
   let email = "";
+  /** Đã đăng nhập Firebase nhưng còn chờ xác minh email. */
+  let pending: FirebaseSession | undefined;
 
   function show(step: Step) {
     for (const element of steps) element.hidden = element.dataset["step"] !== step;
@@ -148,10 +242,10 @@ import { apiOrigin } from "../lib/hub.ts";
     throw new Error(MESSAGES[data?.code ?? data?.error] ?? "We couldn’t complete your request. Please try again.");
   }
 
-  /** Đã đăng nhập và mã hợp lệ thì tới bước xác nhận; chưa đăng nhập thì hỏi email. */
+  /** Đã đăng nhập và mã hợp lệ thì tới bước xác nhận; chưa đăng nhập thì hỏi cách đăng nhập. */
   async function proceed() {
     const session = await call<{ user: { email: string } } | null>("/get-session");
-    if (!session) return show("email");
+    if (!session) return show(firebase ? "signin" : "email");
     const device = await call<{ client_id?: string; status: string }>(
       `/device?user_code=${encodeURIComponent(userCode)}`,
     );
@@ -164,10 +258,59 @@ import { apiOrigin } from "../lib/hub.ts";
     show("confirm");
   }
 
+  /** Đổi phiên Firebase lấy cookie của API. API chỉ nhận email đã xác minh, nên chưa thì gửi thư trước. */
+  async function finish(user: FirebaseSession) {
+    if (!user.email) throw new Error("This account didn’t share an email address. Try another method.");
+    if (!user.emailVerified) {
+      pending = user;
+      setText("[data-verify-email]", user.email);
+      show("verify");
+      return firebase!.sendVerification(user);
+    }
+    pending = undefined;
+    await call("/sign-in/firebase", { idToken: await firebase!.idToken(user) });
+    await proceed();
+  }
+
   const handlers: Record<string, (data: FormData, submitter: HTMLElement | null) => Promise<void>> = {
     code: async (data) => {
       userCode = String(data.get("code")).replace(/[\s-]/g, "").toUpperCase();
       await proceed();
+    },
+    google: async () => finish(await firebase!.withGoogle()),
+    password: async (data, submitter) => {
+      const address = String(data.get("email")).trim();
+      const password = String(data.get("password"));
+      switch (submitter?.getAttribute("value")) {
+        case "code":
+          root.querySelector<HTMLInputElement>("#email")!.value = address;
+          return show("email");
+        case "reset":
+          if (!address) throw new Error("Enter your email address first.");
+          await firebase!.resetPassword(address);
+          noticeText.textContent = `If ${address} has an account, we’ve sent a link to reset the password.`;
+          return;
+        case "register":
+          return finish(await firebase!.register(address, password));
+        default:
+          return finish(await firebase!.withPassword(address, password));
+      }
+    },
+    verify: async (_data, submitter) => {
+      const action = submitter?.getAttribute("value");
+      if (action === "back" || !pending) {
+        pending = undefined;
+        return show("signin");
+      }
+      if (action === "resend") {
+        await firebase!.sendVerification(pending);
+        noticeText.textContent = "We sent a new link.";
+        return;
+      }
+      if (!(await firebase!.isVerified(pending))) {
+        throw new Error("Your email isn’t verified yet. Open the link we sent, then try again.");
+      }
+      await finish(pending);
     },
     email: async (data) => {
       email = String(data.get("email")).trim();
@@ -179,6 +322,15 @@ import { apiOrigin } from "../lib/hub.ts";
       await proceed();
     },
     confirm: async (_data, submitter) => {
+      if (submitter?.getAttribute("value") === "switch") {
+        // Mã đã gắn với tài khoản đầu tiên mở nó, tài khoản khác không duyệt được, nên phải lấy mã mới.
+        await call("/device/deny", { userCode });
+        await call("/sign-out", {});
+        codeInput.value = "";
+        show("code");
+        noticeText.textContent = "You’re signed out. Start sign-in again in the app, then enter the new code here.";
+        return;
+      }
       const action = submitter?.getAttribute("value") === "approve" ? "approve" : "deny";
       await call(`/device/${action}`, { userCode });
       show(action === "approve" ? "approved" : "denied");
@@ -190,9 +342,10 @@ import { apiOrigin } from "../lib/hub.ts";
     const form = event.target as HTMLFormElement;
     const buttons = form.querySelectorAll("button");
     errorText.textContent = "";
+    noticeText.textContent = "";
     for (const button of buttons) button.disabled = true;
     try {
-      await handlers[form.dataset["step"] ?? ""]?.(new FormData(form), event.submitter);
+      await handlers[form.dataset["action"] ?? form.dataset["step"] ?? ""]?.(new FormData(form), event.submitter);
     } catch (error) {
       errorText.textContent = error instanceof Error ? error.message : "We couldn’t complete your request. Please try again.";
     } finally {
@@ -200,6 +353,5 @@ import { apiOrigin } from "../lib/hub.ts";
     }
   });
 
-  const codeInput = root.querySelector<HTMLInputElement>("#code")!;
   codeInput.value = new URLSearchParams(location.search).get("user_code") ?? "";
 </script>

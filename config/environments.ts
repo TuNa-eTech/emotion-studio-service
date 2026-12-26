@@ -20,7 +20,25 @@ export interface Environment {
    * Đây không phải bí mật: `teamDomain` dạng https://<team>.cloudflareaccess.com.
    */
   access: { teamDomain: string; aud: string };
+  /**
+   * Ứng dụng web trong Firebase (Project settings > Your apps). Bỏ trống thì trang /device chỉ còn
+   * mã qua email. Đây không phải bí mật: trình duyệt nào mở trang đăng nhập cũng nhận được.
+   */
+  firebase: FirebaseConfig;
 }
+
+export interface FirebaseConfig {
+  projectId: string;
+  apiKey: string;
+  authDomain: string;
+}
+
+/** Mọi môi trường dùng chung một project Firebase; tài khoản và license vẫn nằm riêng ở D1 của từng nơi. */
+const firebase: FirebaseConfig = {
+  projectId: "emotion-studio-a2d26",
+  apiKey: "AIzaSyBKxwXHOFNwmPsiplvlKOPaU5K_esShbnE",
+  authDomain: "emotion-studio-a2d26.firebaseapp.com",
+};
 
 const local = {
   suffix: "" as const,
@@ -29,12 +47,14 @@ const local = {
   cmsOrigin: `http://localhost:${devPorts.cms}`,
   emailFrom: "login@emotionstudio.dev",
   access: { teamDomain: "", aud: "" },
+  firebase,
 } satisfies Partial<Environment>;
 
 // TODO: điền `access` của từng môi trường trước khi mở CMS. Còn trống thì CMS bị từ chối.
 const environments: Record<EnvironmentName, Environment> = {
   development: { name: "development", ...local },
-  test: { name: "test", ...local },
+  // Test ký token bằng khóa riêng, không gọi tới Firebase.
+  test: { name: "test", ...local, firebase: { ...firebase, projectId: "firebase-test" } },
   staging: {
     name: "staging",
     suffix: "-staging",
@@ -43,6 +63,7 @@ const environments: Record<EnvironmentName, Environment> = {
     cmsOrigin: "https://cms-staging.emotionstudio.dev",
     emailFrom: "login@emotionstudio.dev",
     access: { teamDomain: "", aud: "" },
+    firebase,
   },
   production: {
     name: "production",
@@ -55,6 +76,7 @@ const environments: Record<EnvironmentName, Environment> = {
       teamDomain: "https://rapid-heart-b2c8.cloudflareaccess.com",
       aud: "bcf02f47ac1b913063affcb5fa5b17908908a70af2917caa60304f824d73b6a3",
     },
+    firebase,
   },
 };
 

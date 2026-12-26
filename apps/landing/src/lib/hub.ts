@@ -1,11 +1,16 @@
 import type { Platform } from "@app-hub/contracts";
+import type { FirebaseConfig } from "../../../../config/environments.ts";
 
 declare const __APP_HUB_API_ORIGIN__: string;
+declare const __APP_HUB_FIREBASE__: FirebaseConfig;
 
 /** Landing này dành cho một app. Thêm app khác thì tạo landing riêng với slug khác. */
 export const APP_SLUG = "emotion-studio";
 
 export const apiOrigin = __APP_HUB_API_ORIGIN__;
+
+/** Chưa điền cấu hình thì trang /device chỉ còn cách đăng nhập bằng mã qua email. */
+export const firebaseConfig = __APP_HUB_FIREBASE__.apiKey ? __APP_HUB_FIREBASE__ : undefined;
 
 export const PLATFORM_NAMES: Record<Platform, string> = {
   "macos-arm64": "macOS (Apple silicon)",
