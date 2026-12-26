@@ -1,4 +1,4 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, ne, or, sql } from "drizzle-orm";
 import type { Db } from "../../db/client.ts";
 import { billingIssues, billingOrders, type creditLots } from "../../db/schema/index.ts";
 import { guard } from "../ledger.ts";
@@ -16,7 +16,14 @@ export async function owedOn(db: Db, lot: Lot) {
   const key = lot.source === "topup" || lot.source === "pro" ? parseOrderKey(lot.sourceKey) : null;
   if (!key) return null;
   const order = await db
-    .select({ id: billingOrders.id, target: billingOrders.reversalTarget, reversed: billingOrders.reversedCredits })
+    .select({
+      id: billingOrders.id,
+      environment: billingOrders.environment,
+      appId: billingOrders.appId,
+      polarOrderId: billingOrders.polarOrderId,
+      target: billingOrders.reversalTarget,
+      reversed: billingOrders.reversedCredits,
+    })
     .from(billingOrders)
     .where(
       and(
@@ -46,12 +53,60 @@ export function takeBackStatements(db: Db, lot: Lot, order: NonNullable<Awaited<
       .update(billingOrders)
       .set({ reversedCredits: reversed + amount, updatedAt: new Date() })
       .where(eq(billingOrders.id, id)),
-    ...(reversed + amount >= target
+  ] as const;
+}
+
+const KIND = "credits_unrecovered";
+type Debtor = Pick<typeof billingOrders.$inferSelect, "id" | "environment" | "appId" | "polarOrderId">;
+
+/**
+ * Lời nhắc cho nhân sự về phần credit đã hoàn tiền mà chưa lấy lại được: mỗi đơn có nhiều nhất một lời nhắc
+ * đang mở, luôn ghi số hiện tại. Phải nằm trong batch có khóa ví, với `lot` là số sau khi batch ghi xong.
+ * Lời nhắc nhân sự đã bỏ qua thì giữ nguyên; chỉ khi số phải thu đổi mới báo lại.
+ */
+export function owedNotice(db: Db, order: Debtor, target: number, reversed: number, { spent, held }: { spent: number; held: number }) {
+  // Phần đã hết hạn thì khách không còn giữ gì để thu hồi.
+  const outstanding = Math.min(Math.max(0, target - reversed), spent + held);
+  const key = `order:${order.polarOrderId}:unrecovered:${target}`;
+  const state = {
+    status: "open" as const,
+    message: `Đã hoàn tiền nhưng còn ${outstanding} credit của đơn đã dùng (${spent}) hoặc đang giữ (${held})`,
+  };
+  return [
+    db
+      .update(billingIssues)
+      .set({
+        status: "resolved",
+        resolution: outstanding ? "Số tiền hoàn đã đổi" : "Không còn credit phải thu hồi",
+        resolvedBy: "system",
+        resolvedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(billingIssues.orderId, order.id),
+          eq(billingIssues.kind, KIND),
+          eq(billingIssues.status, "open"),
+          outstanding ? ne(billingIssues.key, key) : undefined,
+        ),
+      ),
+    ...(outstanding
       ? [
           db
-            .update(billingIssues)
-            .set({ status: "resolved", resolution: "Đã thu hồi đủ credit", resolvedBy: "system", resolvedAt: new Date() })
-            .where(and(eq(billingIssues.orderId, id), eq(billingIssues.kind, "credits_unrecovered"), eq(billingIssues.status, "open"))),
+            .insert(billingIssues)
+            .values({
+              environment: order.environment,
+              key,
+              kind: KIND,
+              appId: order.appId,
+              orderId: order.id,
+              polarId: order.polarOrderId,
+              ...state,
+            })
+            .onConflictDoUpdate({
+              target: [billingIssues.environment, billingIssues.key],
+              set: { ...state, resolution: null, resolvedBy: null, resolvedAt: null },
+              setWhere: or(eq(billingIssues.status, "open"), eq(billingIssues.resolvedBy, "system")),
+            }),
         ]
       : []),
   ] as const;

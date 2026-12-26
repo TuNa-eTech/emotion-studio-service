@@ -13,7 +13,7 @@ import {
   studioAudit,
 } from "../db/schema/index.ts";
 import { AppError, notFound } from "../lib/errors.ts";
-import { owedOn, takeBackStatements } from "./billing/owed.ts";
+import { owedNotice, owedOn, takeBackStatements } from "./billing/owed.ts";
 import { guard, move, walletGuard, writeConsistently } from "./ledger.ts";
 import type { MediaSettlement } from "./media-runtime.ts";
 import { expireStatements } from "./studio-access.ts";
@@ -74,13 +74,24 @@ function quota(db: Db, ctx: Context, release: boolean, adjustment = false) {
 const expired = (lot: typeof creditLots.$inferSelect) =>
   Math.min(lot.expiresAt?.getTime() ?? Infinity, lot.revokedAt?.getTime() ?? Infinity) <= Date.now();
 
-/** Phần vừa trả về lô: trả nợ cho đơn đã hoàn tiền trước, lô đã hết hạn thì phần còn lại hết hạn theo. */
-async function giveBack(db: Db, lot: typeof creditLots.$inferSelect, amount: number, key: string, jobId: string) {
+/**
+ * Phần vừa trả về lô: trả nợ cho đơn đã hoàn tiền trước, lô đã hết hạn thì phần còn lại hết hạn theo.
+ * `after` là số đã dùng và đang giữ của lô sau lần này; đơn còn nợ thì lời nhắc cho nhân sự đổi theo.
+ */
+async function giveBack(
+  db: Db,
+  lot: typeof creditLots.$inferSelect,
+  amount: number,
+  after: { spent: number; held: number },
+  key: string,
+  jobId: string,
+) {
   const owed = await owedOn(db, lot);
   const taken = owed ? Math.min(amount, owed.target - owed.reversed) : 0;
   const rest = amount - taken;
   return [
     ...(owed && taken ? takeBackStatements(db, lot, owed, taken) : []),
+    ...(owed ? owedNotice(db, owed, owed.target, owed.reversed + taken, after) : []),
     ...(rest && expired(lot) ? expireStatements(db, lot, rest, key, jobId) : []),
   ];
 }
@@ -116,8 +127,8 @@ export function settle(db: Db, original: Job, input: Conclusion): Promise<boolea
           })
           .where(eq(creditLots.id, lot.id)),
       );
-      if (returned)
-        movements.push(...(await giveBack(db, lot, returned, "expired-return:" + jobId + ":" + lot.id, jobId)));
+      const after = { spent: lot.spent + amount, held: lot.held - allocation.held };
+      movements.push(...(await giveBack(db, lot, returned, after, "expired-return:" + jobId + ":" + lot.id, jobId)));
     }
     const isOpen = and(eq(aiJobs.id, jobId), inArray(aiJobs.status, from));
     await db.batch([
@@ -221,7 +232,8 @@ export function adjustJob(db: Db, appId: string, jobId: string, actor: string, i
           .set({ spent: sql`spent-${amount}`, remaining: sql`remaining+${amount}` })
           .where(eq(creditLots.id, lot.id)),
       );
-      changes.push(...(await giveBack(db, lot, amount, key + ":" + lot.id, jobId)));
+      const after = { spent: lot.spent - amount, held: lot.held };
+      changes.push(...(await giveBack(db, lot, amount, after, key + ":" + lot.id, jobId)));
     }
     if (left) throw new AppError("invalid_state", "Phân bổ credit chưa khớp");
     await db.batch([
