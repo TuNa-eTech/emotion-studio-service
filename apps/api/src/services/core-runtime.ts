@@ -1,6 +1,7 @@
 import type { Db } from "../db/client.ts";
 import { requireStudioRole } from "../auth/studio.ts";
 import { ensureAccount } from "./credits.ts";
+import { lockWallet } from "./ledger.ts";
 import { media, type MediaPort } from "./media-port.ts";
 import type { MediaRuntime } from "./media-runtime.ts";
 import {
@@ -31,6 +32,7 @@ export function connectMedia(worker: MediaPort, runtime: MediaRuntime) {
 
 export const billingLedger = {
   account: async (db: Db, appId: string, userId: string) => (await ensureAccount(db, appId, userId)).id,
+  lock: lockWallet,
   grant: paidGrantStatements,
   reverse: paidReversalStatements,
   endPeriod: revokePaidPeriodStatements,

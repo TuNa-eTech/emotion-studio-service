@@ -109,7 +109,7 @@ Polar thu tiền, tính thuế và quản lý thuê bao. API của mình quyết
 3. Polar gọi `POST /v1/webhooks/polar`. API kiểm tra chữ ký, lưu nguyên văn vào `billing_events`, trả `202` rồi mới xử lý.
 4. Đơn có `paid = true` được so với phiên đã chép: người mua, tổ chức, sản phẩm, đơn vị tiền, số lượng, giá. Khớp thì ghi kỳ, đơn và lô credit trong một `db.batch`. Không khớp thì vào `review`, không cấp gì.
 
-Cứ 10 phút một lần, Worker làm tiếp sự kiện còn chờ và đọc lại đơn, thuê bao, hoàn tiền, tranh chấp từ Polar. Mục nào mới hơn bản đang giữ thì đi vào đúng hộp thư đó, nên không có đường cấp quyền thứ hai.
+Cứ 10 phút một lần, Worker làm tiếp sự kiện còn chờ và đọc lại đơn, thuê bao, hoàn tiền, tranh chấp từ Polar. Mục nào mới hơn bản đang giữ thì đi vào đúng hộp thư đó, nên không có đường cấp quyền thứ hai. Hoàn tiền và tranh chấp chưa xong được hỏi theo mã cho tới khi có kết quả. Phiên mua kẹt cũng được hỏi lại, nhưng chỉ cập nhật trạng thái và không lưu phản hồi của Polar.
 
 Worker nối ví thật trước khi tạo router. Sau Cloudflare Access, mọi thao tác quản trị thanh toán được kiểm tra thêm bằng `requireStudioRole` cho đúng ứng dụng. Đối soát thủ công chỉ xử lý đơn của ứng dụng đó và có mốc đọc riêng trong `billing_sync`. Cron vẫn đối soát toàn tổ chức. Đơn chưa xác định được ứng dụng, sự kiện và lỗi chưa đối chiếu được giữ trong D1 với `appId` rỗng. Nhân sự theo ứng dụng không thể đọc hay xử lý các dòng này. Cần đối chiếu ở cấp vận hành tổ chức với Polar trước khi xác định chủ đơn.
 
@@ -125,6 +125,11 @@ Những điều phải giữ khi sửa phần này:
 - **Mỗi đơn cấp một lần, mỗi kỳ cấp một lần.** Khóa duy nhất trong D1 giữ điều này, không phải việc kiểm tra trước khi ghi.
 - **So `polarModifiedAt` trước khi ghi đè.** Sự kiện đến lộn thứ tự là bình thường.
 - **Hoàn tiền chỉ thu hồi phần chưa dùng của đúng lô đó.** Phần đã tiêu chuyển cho nhân sự. Không trừ sang lô khác, không làm ví âm. Hoàn một phần thì làm tròn xuống.
+- **Credit trả về lô còn nợ thì bị thu hồi ngay.** Job hỏng hoặc được điều chỉnh sau khi đơn đã hoàn tiền: `settlement.ts` thu phần nợ trong cùng `db.batch`, chỉ phần còn lại mới dùng được. Cron là lưới đỡ và đọc từ đơn, nên bỏ qua lời nhắc không bỏ khoản phải thu.
+- **Điều kiện cấp được kiểm tra lại trong giao dịch cấp.** Phiên bản đơn, chủ sở hữu, các lần hoàn và trạng thái thuê bao đổi giữa chừng thì cả batch hỏng với `studio_stale` rồi tính lại. Không thêm lệnh đổi `fulfillment` nằm ngoài các điều kiện này.
+- **Đơn đổi khách hàng, thuê bao, sản phẩm hoặc phiên mua thì bị khóa.** Việc `identity_conflict` còn mở thì đơn không được cấp và không mở được trang quản lý thuê bao.
+- **Không cấp Pro khi chưa biết trạng thái thuê bao.** Đơn chờ, API hỏi Polar đúng thuê bao đó. Thuê bao đã ngừng thì lô bị cắt ngay trong giao dịch cấp.
+- **Chỉ Polar mới mở khóa được phiên mua Pro.** Phiên đang xác nhận hoặc có vẻ quá hạn được hỏi lại Polar trước khi tạo phiên mới; không hỏi được thì vẫn khóa, để không ai trả tiền hai lần.
 - **Bản giá đã công bố không sửa được.** Thuê bao cũ gia hạn theo bản lúc đăng ký.
 - **Không ghi địa chỉ thanh toán, nội dung sự kiện hay lỗi thô của SDK ra log.** Các chỗ đó có email và mã phiên của khách.
 - `services/billing/ledger.ts` là chỗ nối với ví. Chưa gọi `bindLedger` thì không bán được, và đơn đã thu nằm chờ chứ không mất.

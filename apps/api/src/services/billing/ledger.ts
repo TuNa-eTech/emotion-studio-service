@@ -26,6 +26,8 @@ export interface PaidGrant {
 
 export interface BillingLedger {
   account(db: Db, appId: string, userId: string): Promise<string>;
+  /** Gọi trước khi đọc lô. Các câu lệnh trả về làm hỏng batch với lỗi `studio_stale` nếu ví đã đổi từ lúc đó. */
+  lock(db: Db, accountId: string): Promise<readonly Statement[]>;
   grant(db: Db, input: PaidGrant): readonly Statement[];
   /** Thu hồi credit chưa dùng của đúng lô này, kể cả khi lô đang bị đóng băng. Thiếu thì hỏng batch. */
   reverse(db: Db, input: { accountId: string; orderKey: string; adjustmentKey: string; amount: number }): readonly Statement[];

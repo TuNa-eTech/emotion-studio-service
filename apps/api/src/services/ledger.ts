@@ -1,5 +1,5 @@
 import type { CreditEntryKind } from "@app-hub/contracts";
-import { sql, type SQL } from "drizzle-orm";
+import { eq, sql, type SQL } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { batchGuards, creditAccounts, creditEntries } from "../db/schema/index.ts";
 import { AppError } from "../lib/errors.ts";
@@ -84,6 +84,17 @@ export const bump = (db: Db, accountId: string) =>
     .update(creditAccounts)
     .set({ revision: sql`revision+1`, updatedAt: new Date() })
     .where(sql`id=${accountId}`);
+
+/** Giữ phiên bản ví đọc được lúc này cho tới khi ghi: ví đổi ở giữa thì cả giao dịch hỏng và phải tính lại. */
+export async function lockWallet(db: Db, accountId: string) {
+  const row = await db
+    .select({ revision: creditAccounts.revision })
+    .from(creditAccounts)
+    .where(eq(creditAccounts.id, accountId))
+    .get();
+  if (!row) throw new AppError("invalid_state", "Không tìm thấy ví");
+  return [walletGuard(db, accountId, row.revision), bump(db, accountId)] as const;
+}
 
 export function insufficient(requiredCredits: number, availableCredits: number) {
   return new AppError("insufficient_credit", "Không đủ credit để thực hiện yêu cầu", {

@@ -140,30 +140,40 @@ async function apply(env: Env, db: Db, config: PolarConfig, event: Row): Promise
   const { data } = PolarEvent.parse(JSON.parse(event.body));
   switch (resourceOf(event.type)) {
     case "order":
-      return applyOrder(db, config, PolarOrder.parse(data), event.receivedAt);
+      return withMissing(env, db, config, () => applyOrder(db, config, PolarOrder.parse(data), event.receivedAt));
     case "subscription":
-      return applySubscription(db, config, PolarSubscription.parse(data));
+      await applySubscription(db, config, PolarSubscription.parse(data));
+      return;
     case "checkout":
       return applyCheckout(db, config, PolarCheckout.parse(data));
     case "refund": {
       const refund = PolarRefund.parse(data);
-      return withOrder(env, db, config, refund.order_id, () => applyRefund(db, config, refund));
+      return withMissing(env, db, config, () => applyRefund(db, config, refund));
     }
     case "dispute": {
       const dispute = PolarDispute.parse(data);
-      return withOrder(env, db, config, dispute.order_id, () => applyDispute(db, config, dispute));
+      return withMissing(env, db, config, () => applyDispute(db, config, dispute));
     }
   }
 }
 
-/** Hoàn tiền hoặc tranh chấp đến trước đơn: hỏi Polar đơn gốc rồi áp lại. */
-async function withOrder(env: Env, db: Db, config: PolarConfig, orderId: string, run: () => Promise<void>): Promise<void> {
+/** Hoàn tiền → đơn → thuê bao là chuỗi dài nhất. */
+const MAX_MISSING = 2;
+
+/** Sự kiện đến trước thứ nó dựa vào: hỏi Polar mục còn thiếu, áp mục đó rồi làm lại. */
+async function withMissing(env: Env, db: Db, config: PolarConfig, run: () => Promise<void>, left = MAX_MISSING): Promise<void> {
   try {
     await run();
   } catch (error) {
     const client = polarClient(polarConfig(env));
-    if (!(error instanceof NotReady) || !client) throw error;
-    await applyOrder(db, config, PolarOrder.parse(await client.orders.get(orderId)));
+    if (!(error instanceof NotReady) || !client || left === 0) throw error;
+    const { resource, id } = error.needs;
+    const found = resource === "order" ? await client.orders.get(id) : await client.subscriptions.get(id);
+    if (found.id !== id) throw new Error("Polar trả về mục khác với mục đã hỏi");
+    if (resource === "order") {
+      const order = PolarOrder.parse(found);
+      await withMissing(env, db, config, () => applyOrder(db, config, order), left - 1);
+    } else await applySubscription(db, config, PolarSubscription.parse(found));
     await run();
   }
 }
