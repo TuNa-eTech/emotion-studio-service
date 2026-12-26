@@ -1,7 +1,25 @@
-import type { AiJobStatus, AiRequest } from "@app-hub/contracts";
+import type { AiJobStatus, AiRequest, PriceRule, PriceFormula, StudioProvider } from "@app-hub/contracts";
 import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 import { createdAt, id, timestamp } from "./columns.ts";
 import { creditAccounts } from "./credits.ts";
+
+export interface JobSnapshot {
+  version: string;
+  quality: string;
+  model: string;
+  provider: StudioProvider;
+  providerAccountId: string;
+  credentialVersion?: string;
+  refundPercent: number;
+  refundSource: "model" | "provider" | "default";
+  price: PriceRule;
+  formula: PriceFormula;
+  creditsPerUsd: number;
+  estimatedMicros: number | null;
+  units: number;
+  digest: string;
+  plan: "pro" | "trial";
+}
 
 export const aiJobs = sqliteTable(
   "ai_jobs",
@@ -12,6 +30,9 @@ export const aiJobs = sqliteTable(
       .references(() => creditAccounts.id),
     requestKey: text().notNull(),
     request: text({ mode: "json" }).$type<AiRequest>().notNull(),
+    snapshot: text({ mode: "json" }).$type<JobSnapshot>(),
+    quoteId: text().unique(),
+    adjustedCredits: integer().notNull().default(0),
     provider: text().notNull(),
     status: text().$type<AiJobStatus>().notNull().default("queued"),
     /** Giá lúc tạo job. Đổi bảng giá sau đó không ảnh hưởng job này. */

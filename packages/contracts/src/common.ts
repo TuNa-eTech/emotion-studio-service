@@ -20,12 +20,34 @@ export const ErrorCode = z.enum([
   "conflict",
   "invalid_state",
   "insufficient_credit",
+  "plan_required",
+  "trial_disabled",
+  "trial_quota_exhausted",
+  "rate_limited",
+  "request_key_conflict",
+  "quote_expired",
+  "unsupported_options",
+  "invalid_asset",
+  "service_paused",
   "internal",
 ]);
 export type ErrorCode = z.infer<typeof ErrorCode>;
 
 /** Mọi lỗi của API đều có dạng này. Client dựa vào `code`, không dựa vào `message`. */
 export const ApiError = z
-  .object({ error: z.object({ code: ErrorCode, message: z.string() }) })
+  .object({
+    error: z.object({
+      code: ErrorCode,
+      message: z.string(),
+      requiredCredits: z.int().optional(),
+      availableCredits: z.int().optional(),
+      shortfallCredits: z.int().optional(),
+      kind: z.enum(["image", "video", "audio"]).optional(),
+      used: z.int().optional(),
+      held: z.int().optional(),
+      limit: z.int().optional(),
+      resetsAt: Timestamp.nullable().optional(),
+    }),
+  })
   .meta({ id: "ApiError" });
 export type ApiError = z.infer<typeof ApiError>;

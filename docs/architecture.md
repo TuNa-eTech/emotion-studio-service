@@ -80,6 +80,10 @@ Firebase chỉ chứng minh danh tính. Hộp thoại và trang `/device` dùng 
 
 ## Credit và job AI
 
+[Quyền, ví và tiếp nhận tác vụ AI](studio-core.md) mô tả quy trình dùng danh mục có phiên bản, báo giá, giữ credit theo lô, hạn mức Trial, đối soát, kiểm kê và các cổng tích hợp. Khi chưa cấu hình, dịch vụ tạo nội dung quản lý và Trial đều tắt. Audio giả lập chỉ nhận đơn không báo giá ở môi trường phát triển hoặc kiểm thử khi chưa có danh mục.
+
+### Luồng audio cũ
+
 App không giữ API key của nhà cung cấp. App gửi yêu cầu tới API, API trừ credit và gọi nhà cung cấp.
 
 1. App gọi `POST /v1/me/apps/{app}/ai/jobs` với `requestKey` tự tạo. API giữ credit rồi đưa job vào Queue. Mất phản hồi thì gửi lại cùng `requestKey`, không bị trừ thêm.
@@ -94,7 +98,7 @@ Những điều phải giữ khi sửa phần này:
 - **Chỉ ném `ProviderRejected` khi chắc chắn chưa bị tính tiền.** Lỗi này hoàn credit ngay.
 - Cứ 10 phút một lần, Worker gửi lại job kẹt ở `queued` và chuyển job bị bỏ dở sang `needs_review`.
 
-Để nối một nhà cung cấp thật: viết một `AiProvider` trong `src/ai`, thêm vào `registry.ts`, rồi trỏ `PRICES` trong `pricing.ts` tới đó. Production không có nhà cung cấp giả lập, nên cho tới lúc đó mọi yêu cầu AI trên production bị từ chối.
+Bảng giá `PRICES` và `registry.ts` dành cho audio giả lập. Nhà cung cấp thật cần đi qua bước báo giá, giữ ngân sách và xác minh tư liệu của luồng quản lý.
 
 ## Tải file lên
 

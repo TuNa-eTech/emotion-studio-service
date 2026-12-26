@@ -17,6 +17,7 @@ export const creditAccounts = sqliteTable(
     userId: text()
       .notNull()
       .references(() => user.id),
+    revision: integer().notNull().default(0),
     balance: integer().notNull().default(0),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -41,6 +42,8 @@ export const creditEntries = sqliteTable(
     kind: text().$type<CreditEntryKind>().notNull(),
     amount: integer().notNull(),
     jobId: text(),
+    lotId: text(),
+    balanceAfter: integer(),
     note: text().notNull().default(""),
     /** Email nhân sự, chỉ có khi `kind` là "grant" hoặc khi nhân sự kết luận job. */
     createdBy: text(),

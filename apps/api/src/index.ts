@@ -3,6 +3,7 @@ import { authenticateWithAccess } from "./auth/access.ts";
 import { createAdminApp } from "./routes/admin/index.ts";
 import { createDb } from "./db/client.ts";
 import { createPublicApp } from "./routes/public/index.ts";
+import { sweepWallets } from "./services/studio-access.ts";
 import { type AiJobMessage, processJob, sweepJobs } from "./services/ai-jobs.ts";
 
 const publicApp = createPublicApp();
@@ -24,5 +25,8 @@ export default {
       message.ack();
     }
   },
-  scheduled: (_controller, env) => sweepJobs(env, createDb(env.DB)),
+  async scheduled(_controller, env) {
+    const db = createDb(env.DB);
+    await Promise.all([sweepJobs(env, db), sweepWallets(db)]);
+  },
 } satisfies ExportedHandler<Env, AiJobMessage>;

@@ -48,6 +48,9 @@ export default defineConfig(({ mode }) => {
         ACCESS_AUD: bindings.text<string>(environment.access.aud),
         FIREBASE_PROJECT_ID: bindings.text<string>(environment.firebase.projectId),
         BETTER_AUTH_SECRET: bindings.secret(),
+        AI_ADMIN_GRANTS: bindings.secret(),
+        AI_MASTER_KEY: bindings.secret(),
+        AI_ALLOWED_MODELS: bindings.secret(),
       },
     },
   };

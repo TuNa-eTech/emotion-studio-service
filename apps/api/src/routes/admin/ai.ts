@@ -1,3 +1,4 @@
+import { requireStudioRole } from "../../auth/studio.ts";
 import { AdminAiJob, AiJobStatus, CreditBalance, GrantCredits, Id, ResolveAiJob, Slug } from "@app-hub/contracts";
 import { createRoute, z } from "@hono/zod-openapi";
 import { createRouter, errorResponses, jsonBody, jsonResponse } from "../../lib/http.ts";
@@ -17,6 +18,7 @@ export const aiRoutes = createRouter()
     }),
     async (c) => {
       const app = await requireApp(c.var.db, c.req.valid("param").app);
+      requireStudioRole(c.env, c.var.admin.email, app.id, "review");
       const input = { ...c.req.valid("json"), appId: app.id, grantedBy: c.var.admin.email };
       return c.json(await grantCredits(c.var.db, input), 200);
     },
@@ -30,6 +32,7 @@ export const aiRoutes = createRouter()
     }),
     async (c) => {
       const app = await requireApp(c.var.db, c.req.valid("param").app);
+      requireStudioRole(c.env, c.var.admin.email, app.id, "view");
       return c.json(await listJobs(c.env, c.var.db, app, c.req.valid("query").status), 200);
     },
   )
@@ -43,6 +46,7 @@ export const aiRoutes = createRouter()
     async (c) => {
       const { app: slug, id } = c.req.valid("param");
       const app = await requireApp(c.var.db, slug);
+      requireStudioRole(c.env, c.var.admin.email, app.id, "review");
       const input = { ...c.req.valid("json"), app, jobId: id, resolvedBy: c.var.admin.email };
       return c.json(await resolveJob(c.env, c.var.db, input), 200);
     },

@@ -6,6 +6,7 @@ export default defineConfig({
     cloudflareTest(async () => ({
       config: true,
       miniflare: {
+        d1Databases: ["LEGACY_DB"],
         bindings: {
           TEST_MIGRATIONS: await readD1Migrations(`${import.meta.dirname}/migrations`),
           BETTER_AUTH_SECRET: "test-only-secret-not-used-anywhere-else",

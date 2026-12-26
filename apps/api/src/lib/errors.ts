@@ -10,6 +10,15 @@ const STATUS = {
   conflict: 409,
   invalid_state: 422,
   insufficient_credit: 402,
+  plan_required: 403,
+  trial_disabled: 403,
+  trial_quota_exhausted: 429,
+  rate_limited: 429,
+  request_key_conflict: 409,
+  quote_expired: 409,
+  unsupported_options: 422,
+  invalid_asset: 422,
+  service_paused: 503,
   internal: 500,
 } as const satisfies Record<ErrorCode, number>;
 
@@ -18,6 +27,7 @@ export class AppError extends Error {
   constructor(
     readonly code: ErrorCode,
     message: string,
+    readonly details: Omit<ApiError["error"], "code" | "message"> = {},
   ) {
     super(message);
   }
@@ -28,13 +38,13 @@ export const notFound = (what: string) => new AppError("not_found", `Không tìm
 const body = (code: ErrorCode, message: string): ApiError => ({ error: { code, message } });
 
 export function handleError(error: Error, c: Context): Response {
-  if (error instanceof AppError) return c.json(body(error.code, error.message), STATUS[error.code]);
+  if (error instanceof AppError)
+    return c.json({ error: { code: error.code, message: error.message, ...error.details } }, STATUS[error.code]);
   if (error instanceof HTTPException && error.status < 500) {
     return c.json(body("bad_request", error.message || "Yêu cầu không hợp lệ"), 400);
   }
-  // Drizzle bọc lỗi của D1 lại; nguyên nhân thật nằm trong `cause`.
-  const cause = error.cause instanceof Error ? error.cause.message : undefined;
-  console.error({ message: "unhandled error", path: c.req.path, error: error.message, cause, stack: error.stack });
+  // Drizzle và lỗi liên kết có thể chứa tham số, thông tin đăng nhập hoặc nội dung riêng tư.
+  console.error({ message: "unhandled error", method: c.req.method, incident: crypto.randomUUID() });
   return c.json(body("internal", "Máy chủ gặp lỗi"), 500);
 }
 
