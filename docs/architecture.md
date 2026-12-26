@@ -138,7 +138,22 @@ Những điều phải giữ khi sửa phần này:
 - **Không ghi địa chỉ thanh toán, nội dung sự kiện hay lỗi thô của SDK ra log.** Các chỗ đó có email và mã phiên của khách.
 - `services/billing/ledger.ts` là chỗ nối với ví. Chưa gọi `bindLedger` thì không bán được, và đơn đã thu nằm chờ chứ không mất.
 
-Thử ở máy local: đặt `POLAR_ACCESS_TOKEN` và `POLAR_WEBHOOK_SECRET` của **sandbox** trong `apps/api/.dev.vars` (quyền cần có ghi trong `.dev.vars.example`), rồi chạy `polar webhook listen 8787/v1/webhooks/polar`. Test tự động phát lại sự kiện thật đã ghi trong `apps/api/test/fixtures/polar-events.ts` và không gọi mạng.
+### Kiểm thử thanh toán với Polar Sandbox
+
+Các test tự động dùng dữ liệu từ `apps/api/test/fixtures/polar-events.ts`. Để kiểm tra một lần thanh toán qua Checkout và webhook thực sự, dùng **Polar Sandbox** với Worker local, tài khoản thử và D1 riêng. Giữ nguyên cấu hình staging và production.
+
+1. Đặt `POLAR_ENVIRONMENT=sandbox` cho Polar CLI. Dùng `polar auth whoami --json` để kiểm tra môi trường và tổ chức so với `config/environments.ts`. Nếu cần, đăng nhập bằng `polar auth login --sandbox`. Với máy chưa cài CLI có thể dùng `npx --yes @polar-sh/cli@3.8.1` thay cho lệnh `polar`.
+2. Worker đọc `POLAR_ACCESS_TOKEN` và `POLAR_WEBHOOK_SECRET` trong `apps/api/.dev.vars`. Giữ nguyên các biến sẵn có, giới hạn quyền đọc tệp và không đưa vào Git. Nếu chưa có token, dùng `polar auth token` với các quyền trong `.dev.vars.example` và duyệt trên trình duyệt. Khóa ký của CLI lấy bằng `polar webhook listen --print-secret`. Chuyển thẳng đầu ra hai lệnh này vào nơi lưu bí mật, không in ra terminal. Listener dùng phiên đăng nhập CLI riêng. Đừng xuất token của Worker sang shell chạy listener.
+3. Dùng chung `DEV_STATE_DIR` mới và `DEV_PORT_OFFSET` cho `pnpm db:migrate`, `pnpm dev:api`, `pnpm dev:cms` và `pnpm dev:landing`. Tạo ứng dụng trong CMS trước khi mở landing. Không dùng `pnpm db:seed` cho người mua vì lệnh đó cấp sẵn Pro và credit. Với cổng mặc định và offset 300, API ở 9087, CMS ở 5473 và landing ở 4621. Chạy listener ở terminal riêng với cổng API tương ứng.
+
+```sh
+POLAR_ENVIRONMENT=sandbox polar webhook listen 9087/v1/webhooks/polar --org emotion-studio
+```
+
+4. Trong **Thanh toán** của CMS local, gắn hai sản phẩm sandbox, đối chiếu, công bố và mở bán. Dùng địa chỉ thử thuộc tên miền nhận được thư do nhóm kiểm soát. Polar từ chối `localhost.test` và `example.com`. Tạo phiên mua từ app hoặc trang tài khoản. Quay về trước khi trả phải giữ nguyên số dư. Gửi lại cùng mã yêu cầu phải trả về cùng phiên.
+5. Dùng thẻ thử `4242 4242 4242 4242` trên trang sandbox. Với bảng giá khởi tạo, Pro 9,99 USD cấp 2.800.000 credit. Thẻ thử `4000 0000 0000 0002` bị từ chối và số dư không đổi. Nạp thành công 5 USD đưa số dư lên 3.800.000. Đối chiếu đơn, kỳ, lô và sổ theo từng người mua. Thuế không tăng số credit. Kiểm tra portal đúng khách hàng. Webhook trả 202 nghĩa là đã lưu sự kiện, cần kiểm tra thêm trạng thái xử lý và số dư.
+6. Tắt listener rồi mua hoặc hoàn tiền để thử webhook bị bỏ lỡ. Dùng **Đối soát** hoặc gọi cron local bằng `POST {API}/cdn-cgi/local/explorer/api/local/scheduled?worker=app-hub-api` với thân `{"cron":"*/10 * * * *"}`. Chạy hai lần, lần sau không được ghi thêm cho cùng giao dịch. `polar webhook trigger` tạo sự kiện mẫu nên không chứng minh đã nhận thanh toán.
+7. Hoàn tiền và thu hồi thuê bao thử, đối chiếu sổ, tắt listener và dev server. D1 mới có thể gặp đơn sandbox cũ qua cron và ghi `unknown_checkout`. Kiểm tra riêng các đơn không gắn ứng dụng, không cấp credit cho các đơn này. Chỉ xóa dữ liệu thử sau khi đã xác nhận không còn thuê bao tự gia hạn hoặc sự kiện chờ.
 
 `@polar-sh/sdk` ghim ở 1.0.2 vì các bản sau cần Node 24. Webhook endpoint phải chọn phiên bản API `2026-10`.
 
