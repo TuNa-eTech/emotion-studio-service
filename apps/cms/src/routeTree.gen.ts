@@ -14,6 +14,7 @@ import { Route as UsersRouteImport } from './routes/users'
 import { Route as AppsIndexRouteImport } from './routes/apps.index'
 import { Route as AppsAppRouteRouteImport } from './routes/apps.$app/route'
 import { Route as AppsAppIndexRouteImport } from './routes/apps.$app/index'
+import { Route as AppsAppAiRouteImport } from './routes/apps.$app/ai'
 import { Route as AppsAppLicensesRouteImport } from './routes/apps.$app/licenses'
 import { Route as AppsAppPostsIndexRouteImport } from './routes/apps.$app/posts.index'
 import { Route as AppsAppPostsIdRouteImport } from './routes/apps.$app/posts.$id'
@@ -45,6 +46,11 @@ const AppsAppRouteRoute = AppsAppRouteRouteImport.update({
 const AppsAppIndexRoute = AppsAppIndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => AppsAppRouteRoute,
+} as any)
+const AppsAppAiRoute = AppsAppAiRouteImport.update({
+  id: '/ai',
+  path: '/ai',
   getParentRoute: () => AppsAppRouteRoute,
 } as any)
 const AppsAppLicensesRoute = AppsAppLicensesRouteImport.update({
@@ -88,6 +94,7 @@ export interface FileRoutesByFullPath {
   '/users': typeof UsersRoute
   '/apps/$app': typeof AppsAppRouteRouteWithChildren
   '/apps/': typeof AppsIndexRoute
+  '/apps/$app/ai': typeof AppsAppAiRoute
   '/apps/$app/licenses': typeof AppsAppLicensesRoute
   '/apps/$app/': typeof AppsAppIndexRoute
   '/apps/$app/posts/$id': typeof AppsAppPostsIdRoute
@@ -101,6 +108,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/users': typeof UsersRoute
   '/apps': typeof AppsIndexRoute
+  '/apps/$app/ai': typeof AppsAppAiRoute
   '/apps/$app/licenses': typeof AppsAppLicensesRoute
   '/apps/$app': typeof AppsAppIndexRoute
   '/apps/$app/posts/$id': typeof AppsAppPostsIdRoute
@@ -116,6 +124,7 @@ export interface FileRoutesById {
   '/users': typeof UsersRoute
   '/apps/$app': typeof AppsAppRouteRouteWithChildren
   '/apps/': typeof AppsIndexRoute
+  '/apps/$app/ai': typeof AppsAppAiRoute
   '/apps/$app/licenses': typeof AppsAppLicensesRoute
   '/apps/$app/': typeof AppsAppIndexRoute
   '/apps/$app/posts/$id': typeof AppsAppPostsIdRoute
@@ -132,6 +141,7 @@ export interface FileRouteTypes {
     | '/users'
     | '/apps/$app'
     | '/apps/'
+    | '/apps/$app/ai'
     | '/apps/$app/licenses'
     | '/apps/$app/'
     | '/apps/$app/posts/$id'
@@ -145,6 +155,7 @@ export interface FileRouteTypes {
     | '/'
     | '/users'
     | '/apps'
+    | '/apps/$app/ai'
     | '/apps/$app/licenses'
     | '/apps/$app'
     | '/apps/$app/posts/$id'
@@ -159,6 +170,7 @@ export interface FileRouteTypes {
     | '/users'
     | '/apps/$app'
     | '/apps/'
+    | '/apps/$app/ai'
     | '/apps/$app/licenses'
     | '/apps/$app/'
     | '/apps/$app/posts/$id'
@@ -211,6 +223,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/apps/$app/'
       preLoaderRoute: typeof AppsAppIndexRouteImport
+      parentRoute: typeof AppsAppRouteRoute
+    }
+    '/apps/$app/ai': {
+      id: '/apps/$app/ai'
+      path: '/ai'
+      fullPath: '/apps/$app/ai'
+      preLoaderRoute: typeof AppsAppAiRouteImport
       parentRoute: typeof AppsAppRouteRoute
     }
     '/apps/$app/licenses': {
@@ -266,6 +285,7 @@ declare module '@tanstack/react-router' {
 }
 
 interface AppsAppRouteRouteChildren {
+  AppsAppAiRoute: typeof AppsAppAiRoute
   AppsAppLicensesRoute: typeof AppsAppLicensesRoute
   AppsAppIndexRoute: typeof AppsAppIndexRoute
   AppsAppPostsIdRoute: typeof AppsAppPostsIdRoute
@@ -277,6 +297,7 @@ interface AppsAppRouteRouteChildren {
 }
 
 const AppsAppRouteRouteChildren: AppsAppRouteRouteChildren = {
+  AppsAppAiRoute: AppsAppAiRoute,
   AppsAppLicensesRoute: AppsAppLicensesRoute,
   AppsAppIndexRoute: AppsAppIndexRoute,
   AppsAppPostsIdRoute: AppsAppPostsIdRoute,

@@ -1,0 +1,28 @@
+/* Hallmark v2.0.0 | scope: app | theme: App Hub | signature: bảng giá và hoàn credit */
+/* Đặt điều hướng cạnh biểu mẫu dài, giữ viền rõ trong cả hai chế độ. finish-review: in-thread, 2 resolved (viền, thanh cố định). */
+html:has(.studio-ai),
+body:has(.studio-ai) {
+  overflow-x: clip;
+}
+.studio-ai {
+  --input: var(--muted-foreground);
+}
+.studio-ai :is(input, select, button, summary, a):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.studio-ai :is(input, select):disabled {
+  cursor: not-allowed;
+}
+.studio-ai :is(a, summary):active {
+  color: var(--accent-foreground);
+}
+.studio-ai details,
+.studio-ai :is(input, select) {
+  scroll-margin-top: 6rem;
+}
+@media (min-width: 64rem) {
+  header.sticky:has(+ main .studio-ai) {
+    position: relative;
+  }
+}
