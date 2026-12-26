@@ -1,5 +1,8 @@
+import type { BatchItem } from "drizzle-orm/batch";
+import { requireAudience } from "./studio-audience.ts";
+import { guard, stale } from "./ledger.ts";
 import { AI_PART_BYTES, ErrorCode, type AiAsset, type StartAiUpload } from "@app-hub/contracts";
-import { and, asc, eq, gt, inArray, lte, ne, notExists, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, lte, ne, notExists, or, sql, type SQL } from "drizzle-orm";
 import { inspectObject, InvalidMedia } from "../ai/media-metadata.ts";
 import type { Db } from "../db/client.ts";
 import { aiJobs, mediaAssets, mediaJobAssets, mediaOutputs, mediaParts } from "../db/schema/index.ts";
@@ -35,6 +38,16 @@ export function toAsset(row: AssetRow): AiAsset {
   };
 }
 
+// Khóa phiên bản tới lúc ghi D1, kể cả khi R2 vừa nhận xong một phần.
+async function commitUpload(db: Db, audience: SQL, write: BatchItem<"sqlite">) {
+  try {
+    await db.batch([guard(db, audience), write]);
+  } catch (error) {
+    if (stale(error)) throw new AppError("service_paused", "Danh mục vừa thay đổi");
+    throw error;
+  }
+}
+
 export async function startAsset(
   env: Env,
   db: Db,
@@ -42,6 +55,7 @@ export async function startAsset(
   gate: MediaRuntime["requireAiAccess"],
 ) {
   const { appId, userId, sizeBytes, mimeType } = input;
+  const audience = await requireAudience(db, appId, userId);
   await gate(db, appId, userId, env);
   const id = crypto.randomUUID();
   const key = privateKey(id);
@@ -52,16 +66,20 @@ export async function startAsset(
     THEN ${sizeBytes} ELSE 0 END FROM media_assets
     WHERE appId = ${appId} AND userId = ${userId})`;
   try {
-    await db.insert(mediaAssets).values({
-      id,
-      key,
-      appId,
-      userId,
-      sizeBytes: limitedSize,
-      mimeType,
-      expiresAt,
-      state: "uploading",
-    });
+    await commitUpload(
+      db,
+      audience,
+      db.insert(mediaAssets).values({
+        id,
+        key,
+        appId,
+        userId,
+        sizeBytes: limitedSize,
+        mimeType,
+        expiresAt,
+        state: "uploading",
+      }),
+    );
   } catch (error) {
     if (isCheckViolation(error)) throw new AppError("invalid_state", "Đã đạt giới hạn tải lên");
     throw error;
@@ -103,6 +121,7 @@ export async function putAssetPart(
     body: ReadableStream;
   },
 ) {
+  const audience = await requireAudience(db, input.appId, input.userId);
   const row = await owned(db, input);
   if (!row.uploadId || row.state !== "uploading") throw invalidAsset();
   const { part, size } = input;
@@ -112,14 +131,19 @@ export async function putAssetPart(
   }
   const upload = env.FILES.resumeMultipartUpload(row.key, row.uploadId);
   const { etag } = await upload.uploadPart(part, input.body.pipeThrough(new FixedLengthStream(size)));
-  await db
-    .insert(mediaParts)
-    .values({ assetId: row.id, partNumber: part, etag })
-    .onConflictDoUpdate({ target: [mediaParts.assetId, mediaParts.partNumber], set: { etag } });
+  await commitUpload(
+    db,
+    audience,
+    db
+      .insert(mediaParts)
+      .values({ assetId: row.id, partNumber: part, etag })
+      .onConflictDoUpdate({ target: [mediaParts.assetId, mediaParts.partNumber], set: { etag } }),
+  );
   return { part };
 }
 
 export async function completeAsset(env: Env, db: Db, input: UploadRef) {
+  const audience = await requireAudience(db, input.appId, input.userId);
   const row = await owned(db, input);
   if (row.state === "ready") return toAsset(row);
   if (!row.uploadId) throw invalidAsset();
@@ -154,15 +178,19 @@ export async function completeAsset(env: Env, db: Db, input: UploadRef) {
   try {
     if (object.size !== row.sizeBytes) throw new InvalidMedia();
     const { metadata } = await inspectObject(env.FILES, row.key, row.mimeType);
-    await db
-      .update(mediaAssets)
-      .set({
-        state: "ready",
-        uploadId: null,
-        metadata,
-        expiresAt: new Date(Date.now() + 24 * HOUR),
-      })
-      .where(and(checking, gt(mediaAssets.expiresAt, new Date())));
+    await commitUpload(
+      db,
+      audience,
+      db
+        .update(mediaAssets)
+        .set({
+          state: "ready",
+          uploadId: null,
+          metadata,
+          expiresAt: new Date(Date.now() + 24 * HOUR),
+        })
+        .where(and(checking, gt(mediaAssets.expiresAt, new Date()))),
+    );
     return toAsset(await owned(db, input));
   } catch (error) {
     if (!(error instanceof InvalidMedia)) throw error;

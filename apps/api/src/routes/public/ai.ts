@@ -151,8 +151,8 @@ aiRoutes.openapi(
     responses: { 200: jsonResponse(AiCatalog, "Chức năng đã mở"), ...errorResponses },
   }),
   async (c) => {
-    const { app } = await caller(c, c.req.valid("param").app);
-    return c.json(await catalogFor(c.env, c.var.db, app.id), 200, noStore);
+    const { app, user } = await caller(c, c.req.valid("param").app);
+    return c.json(await catalogFor(c.env, c.var.db, app.id, user.id), 200, noStore);
   },
 );
 

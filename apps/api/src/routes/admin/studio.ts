@@ -1,6 +1,9 @@
+import { requireUserByEmail } from "../../services/licenses.ts";
 import { adminLedger } from "../../services/credits.ts";
 import {
   AdminLedgerPage,
+  AudienceLookup,
+  AudienceUser,
   CreditPage,
   AdjustAiJob,
   AdminAiJob,
@@ -57,6 +60,20 @@ async function authorize(c: Context<AppEnv>, slug: string, role: Role) {
   return app;
 }
 export const studioRoutes = createRouter();
+
+studioRoutes.openapi(
+  createRoute({
+    method: "post",
+    path: `${root}/audience/lookup`,
+    request: { params, body: jsonBody(AudienceLookup) },
+    responses: { 200: jsonResponse(AudienceUser, "Mã tài khoản đã đăng nhập"), ...errorResponses },
+  }),
+  async (c) => {
+    await authorize(c, c.req.valid("param").app, "view");
+    const owner = await requireUserByEmail(c.var.db, c.req.valid("json").email);
+    return c.json({ userId: owner.id }, 200, { "Cache-Control": "no-store" });
+  },
+);
 
 studioRoutes.openapi(
   createRoute({

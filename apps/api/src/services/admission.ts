@@ -14,7 +14,7 @@ import type { Db } from "../db/client.ts";
 import { aiJobs, aiQuotes, creditAccounts, deniedIntents, type JobSnapshot } from "../db/schema/index.ts";
 import { AppError, isUniqueViolation } from "../lib/errors.ts";
 import { connections, loadCredential } from "./connections.ts";
-import { constraintNamed, guard } from "./ledger.ts";
+import { constraintNamed, guard, stale } from "./ledger.ts";
 import { media, paused } from "./media-port.ts";
 import { admissionRace, checkFunds, checkPlan, dbTime, readWallet, reserve, type Wallet } from "./studio-access.ts";
 import { activeModels, compatible } from "./studio-config.ts";
@@ -174,8 +174,8 @@ export async function quote(env: Env, db: Db, owner: Owner, input: QuoteInput): 
     const quoteId = crypto.randomUUID(),
       expiresAt = new Date(Date.now() + 5 * 60_000);
     // Ước tính chỉ hiển thị. Không thể dùng mã tạm để tạo job.
-    if (!input.preflight)
-      await db
+    if (!input.preflight) {
+      const insert = db
         .insert(aiQuotes)
         .values({
           id: quoteId,
@@ -188,6 +188,8 @@ export async function quote(env: Env, db: Db, owner: Owner, input: QuoteInput): 
           digest,
           expiresAt,
         });
+      await db.batch([guard(db, currentVersion(owner.appId, "catalog", version)), insert]);
+    }
     return {
       quoteId,
       requiredCredits,
@@ -198,6 +200,7 @@ export async function quote(env: Env, db: Db, owner: Owner, input: QuoteInput): 
       preflight: !!input.preflight,
     };
   } catch (e) {
+    if (stale(e)) throw expired();
     await denied(db, w, input, e);
     throw e;
   }

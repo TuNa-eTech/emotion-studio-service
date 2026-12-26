@@ -1,3 +1,4 @@
+import { audienceLabel } from "./audience";
 import { formatUsd } from "./usd";
 import {
   StudioState,
@@ -42,6 +43,9 @@ function Trial({ v, set }: { v: TrialPolicy; set: (v: TrialPolicy) => void }) {
   );
 }
 const labels: Record<string, string> = {
+  audience: "Phạm vi AI",
+  mode: "Chế độ",
+  userIds: "Mã người dùng",
   enabled: "Bật",
   credits: "Credit",
   limits: "Lượt",
@@ -78,7 +82,8 @@ function flatten(value: unknown, path = "", output: Record<string, string> = {})
   if (value && typeof value === "object")
     for (const [k, v] of Object.entries(value))
       flatten(
-        k === "costMicros" && typeof v === "number" ? formatUsd(v) : v,
+        k === "mode" ? (v === "selected" ? "Chỉ nhóm thử" : "Tất cả tài khoản đủ điều kiện")
+          : k === "costMicros" && typeof v === "number" ? formatUsd(v) : v,
         path + " " + (labels[k] ?? (/^\d+$/.test(k) ? Number(k) + 1 : k)),
         output,
       );
@@ -104,6 +109,7 @@ type State = z.infer<typeof StudioState>;
 function Publish({ state, version }: { state: State; version: StudioVersion }) {
   const { app } = useContext(Studio);
   const action = useAction();
+  const audience = version.settings.scope === "catalog" ? audienceLabel(version.settings.value) : "";
   const title = (version.published ? "Khôi phục" : "Công bố") + " bản " + version.revision;
   return (
     <form
@@ -120,10 +126,11 @@ function Publish({ state, version }: { state: State; version: StudioVersion }) {
               PublishStudio.parse({ reason, revision: state.revision, version: version.id }),
             ),
           "Đã công bố",
-          title + " ngay và thay thế cấu hình hiện tại?",
+          title + " ngay và thay thế cấu hình hiện tại?" + (audience ? " " + audience : ""),
         );
       }}
     >
+      {audience && <p>Phạm vi sau khi áp dụng — {audience}</p>}
       <Reason />
       <Button disabled={action.busy}>{title}</Button>
       {action.feedback}
@@ -149,6 +156,7 @@ function Editor({ state }: { state: State }) {
               ? "Bản " + state.published.revision + (state.published.settings.value.enabled ? " đang bật" : " đang tắt")
               : "Chưa công bố"}
           </Status>
+          {state.published?.settings.scope === "catalog" && <span>{audienceLabel(state.published.settings.value)}</span>}
           {state.draft && (
             <span>
               Nháp {state.draft.revision} của {state.draft.actor} / {state.draft.reason}
@@ -215,5 +223,5 @@ function Editor({ state }: { state: State }) {
 export function Settings({ scope }: { scope: StudioScope }) {
   const { app } = useContext(Studio);
   const query = useRead(app, "settings/" + scope, StudioState);
-  return <Result query={query}>{(state) => <Editor key={state.revision} state={state} />}</Result>;
+  return <Result query={query}>{(state) => <Editor key={app + "/" + state.revision} state={state} />}</Result>;
 }

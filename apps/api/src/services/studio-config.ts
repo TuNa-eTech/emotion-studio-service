@@ -1,3 +1,6 @@
+import { inAudience } from "./studio-audience.ts";
+import { inArray } from "drizzle-orm";
+import { user } from "../db/schema/index.ts";
 import {
   type AiCatalog,
   type AiRequest,
@@ -158,6 +161,11 @@ function validateOptions(m: StudioModel) {
 }
 
 async function validateCatalog(env: Env, db: Db, appId: string, catalog: StudioCatalog) {
+  if (catalog.audience?.mode === "selected" && catalog.audience.userIds.length) {
+    const ids = catalog.audience.userIds;
+    const found = await db.select({ id: user.id }).from(user).where(inArray(user.id, ids));
+    if (found.length !== ids.length) throw new AppError("invalid_state", "Kiểm tra lại mã người dùng trong nhóm thử");
+  }
   if (!catalog.enabled) return;
   const rows = await connections(env, db, appId);
   const models = catalog.models.filter((m) => m.enabled);
@@ -230,9 +238,9 @@ export function activeModels(env: Env, appId: string, catalog: StudioCatalog, ac
   );
 }
 
-export async function catalogFor(env: Env, db: Db, appId: string): Promise<AiCatalog> {
+export async function catalogFor(env: Env, db: Db, appId: string, userId: string): Promise<AiCatalog> {
   const version = await published(db, appId, "catalog");
-  if (version?.settings.scope !== "catalog") return { items: [] };
+  if (version?.settings.scope !== "catalog" || !inAudience(version.settings.value, userId)) return { items: [] };
   const options = activeModels(env, appId, version.settings.value, await connections(env, db, appId));
   return { items: options.map(({ model }) => publicItem(model)) };
 }

@@ -250,7 +250,7 @@ class MediaRun {
         return this.settle("unsubmitted");
       }
       files = await readBoundAssets(env, db, { appId, userId, jobId, request, provider });
-      configuration = await dispatchGuard(env, db, call, request, this.snapshot);
+      configuration = await dispatchGuard(env, db, call, request, this.snapshot, userId);
       if (!configuration) return this.settle("unsubmitted");
       adapter = await this.provider();
       if (

@@ -49,6 +49,18 @@ pnpm --filter @app-hub/landing deploy:staging
 - **AI** cần `studioSecretsEnabled`, `AI_MASTER_KEY` riêng 32 byte base64 và `AI_ALLOWED_MODELS` ban đầu là mảng rỗng. Không thay khóa gốc khi chưa mã hóa lại. Theo [cấu hình](studio-core.md) và [giới hạn media](ai-media.md), xác minh điều khoản, lưu/xóa dữ liệu, thời hạn, kích thước, phí lỗi, quyền dùng key, số lần và USD được duyệt. Đặt trần ngày theo phần triệu USD, giới hạn đồng thời, lượt/phút và xử lý phí chưa biết. Thử nút dừng trước. Chỉ cho phép đúng app, môi trường, provider, model, capability đã duyệt, kiểm tra kết nối, giá và công bố từng khả năng. Trial duyệt riêng.
 - **Bán hàng** cần Polar duyệt tổ chức, sản phẩm và thuế đúng [quy trình](architecture.md#trước-khi-mở-bán), đúng organizationId, `polar.enabled`, `POLAR_ACCESS_TOKEN` và `POLAR_WEBHOOK_SECRET`. Kiểm tra quyền token theo mẫu cấu hình API, webhook `/v1/webhooks/polar` phiên bản 2026-10, đối chiếu ví, giá và kỳ. Chỉ bật bán trong CMS sau khi công bố giá và được phép bán. Không dùng quyền thử AI để mở bán.
 
+## Mở thử theo tài khoản khi đã được duyệt
+
+Trong CMS chọn đúng ứng dụng → **Dịch vụ AI → Model và giá → Phạm vi sử dụng AI**. Danh mục cũ chưa có `audience` tương đương **Tất cả tài khoản đủ điều kiện**. Chỉ dùng CMS và API đã hỗ trợ nhóm thử khi giới hạn đang áp dụng. Bản cũ có thể bỏ qua giới hạn.
+
+1. Giữ bán và nhận mới tắt. Chọn **Chỉ nhóm thử**. Nhập chính xác email đăng nhập → **Tra mã** → kiểm tra mã → **Thêm vào nhóm**. Tài khoản phải từng đăng nhập. Chỉ mã người dùng được lưu vào danh sách của app, tối đa 100 mã khác nhau. Danh sách trống chặn tất cả. Tra mã cần view, sửa cần edit, công bố hoặc khôi phục cần publish.
+2. Thêm nhóm nội bộ trước. Lưu nháp kèm lý do, so thay đổi với bản đang chạy, kiểm tra cả model, giá và danh sách trước khi công bố. Bản nháp chưa có hiệu lực. Khi xung đột phiên bản, tải lại và so lại. Kiểm tra một thành viên và một người ngoài nhóm. Thêm nhóm Pro nhỏ bằng từng mã sau khi đối chiếu từng đơn, job, khoản giữ, số người, chi phí và lỗi. Mở ảnh trước, video cơ bản sau, từng khả năng nâng cao khi đủ bằng chứng. Không tự chọn mọi người dùng Pro.
+3. Phạm vi chỉ thu hẹp quyền. Không cấp gói hoặc credit, không mở Trial, không thay hạn mức hay nhà cung cấp cá nhân. Trong chế độ nhóm thử, người ngoài nhóm không thấy chức năng AI, không thể tải tư liệu, báo giá, tạo việc hoặc mở phiên Pro/nạp mới. Khi danh mục nhóm thử tắt, mua mới cũng bị chặn. Công tắc bán và dừng gửi vẫn độc lập. Đóng bán riêng khi dừng dịch vụ.
+4. Để rút quyền, chọn **Loại**, lưu và công bố. Việc còn chờ sẽ kiểm tra danh sách đang chạy trước khi gửi và trả giữ nếu bị chặn. Việc đã ghi nhận gửi tiếp tục đối soát và cho tải lại. Phiên mua đã mở vẫn có thể thanh toán, tra cứu và phát lại theo mã cũ. Portal, gia hạn và webhook tiếp tục hoạt động. Muốn dừng cả hàng chờ kể cả khi sắp mở lại, dùng nút dừng bên dưới.
+5. **Lịch sử phiên bản → Khôi phục** tạo phiên bản công bố mới của toàn bộ danh mục. Khôi phục bản không giới hạn có thể mở rộng cả phạm vi mua. Kiểm tra phạm vi hiển thị trước khi xác nhận. Không quay Worker về bản thiếu cơ chế giới hạn khi đang mở thử.
+
+Kiểm tra giao diện với Playwright và Chrome trên dữ liệu mẫu cô lập sau `pnpm db:seed`, khi API và CMS local đang chạy cùng offset, bằng `DEV_PORT_OFFSET=800 node apps/cms/test/pilot.cjs`.
+
 ## Dừng, xử lý sự cố và quay lui
 
 1. Khi lệch tiền, sai quyền hoặc chi bất thường, báo người trực và lưu mốc UTC. Qua CMS với quyền publish, đóng bán bằng `PUT /api/apps/{app}/billing/sales` với enabled=false và lý do. Đọc `GET /api/apps/{app}/ai/safety`, PUT lại đầy đủ cấu hình cùng revision, paused=true và reason. Đọc lại, kiểm tra yêu cầu mới bị chặn. Không gỡ binding, khóa đọc, webhook hay tắt cron để dừng bán.

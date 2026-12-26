@@ -120,7 +120,18 @@ export const StudioModel = CatalogItem.extend({
   refundPercent: Percent.nullable(),
 });
 export type StudioModel = z.infer<typeof StudioModel>;
+export const AudienceLookup = z.strictObject({ email: z.email() });
+export const AudienceUser = z.strictObject({ userId: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/) });
+export const StudioAudience = z.discriminatedUnion("mode", [
+  z.strictObject({ mode: z.literal("all") }),
+  z.strictObject({
+    mode: z.literal("selected"),
+    userIds: z.array(AudienceUser.shape.userId).max(100)
+      .refine((ids) => new Set(ids).size === ids.length, "Mã người dùng bị trùng"),
+  }),
+]);
 export const StudioCatalog = z.strictObject({
+  audience: StudioAudience.optional(),
   enabled: z.boolean(),
   creditsPerUsd: Positive.max(1_000_000_000),
   formula: PriceFormula,

@@ -1,3 +1,4 @@
+import { inAudience } from "./studio-audience.ts";
 import { guard, stale } from "./ledger.ts";
 import { AppError } from "../lib/errors.ts";
 import { type AiRequest, MediaSafety, type UpdateMediaSafety } from "@app-hub/contracts";
@@ -184,6 +185,7 @@ export async function dispatchGuard(
   call: ProviderCall,
   request: AiRequest,
   snapshot: JobSnapshot | null,
+  userId: string,
 ) {
   const { appId, providerAccountId, provider, model, credentialVersion } = call;
   if (
@@ -198,6 +200,7 @@ export async function dispatchGuard(
   if (
     catalog?.settings.scope !== "catalog" ||
     !catalog.settings.value.enabled ||
+    !inAudience(catalog.settings.value, userId) ||
     !catalog.settings.value.models.some(
       (m) =>
         m.enabled &&

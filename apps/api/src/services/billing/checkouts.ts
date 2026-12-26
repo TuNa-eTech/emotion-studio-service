@@ -1,3 +1,5 @@
+import { requireAudience } from "../studio-audience.ts";
+import { guard, stale } from "../ledger.ts";
 import type { CheckoutSession, CheckoutState, CheckoutStatus, CreateCheckout, PortalSession, User } from "@app-hub/contracts";
 import { PolarClientError } from "@polar-sh/sdk";
 import { and, count, desc, eq, gt, inArray, isNull, lt, ne, sql } from "drizzle-orm";
@@ -163,6 +165,7 @@ export async function createCheckout(env: Env, db: Db, app: App, user: User, inp
   }
   const client = polarClient(config);
   if (!selling || !offer || !client) throw paused();
+  const audience = await requireAudience(db, app.id, user.id);
   const { values } = offer;
 
   if (input.kind === "topup") {
@@ -184,6 +187,7 @@ export async function createCheckout(env: Env, db: Db, app: App, user: User, inp
       .set({ status: "creating", updatedAt: now })
       .where(
         and(
+          audience,
           eq(billingCheckouts.id, existing.id),
           isNull(billingCheckouts.url),
           eq(billingCheckouts.updatedAt, existing.updatedAt),
@@ -207,7 +211,7 @@ export async function createCheckout(env: Env, db: Db, app: App, user: User, inp
   if (!productId) throw paused();
   const topUp = input.kind === "topup";
   try {
-    const row = await db
+    const insert = db
       .insert(billingCheckouts)
       .values({
         appId: app.id,
@@ -225,10 +229,12 @@ export async function createCheckout(env: Env, db: Db, app: App, user: User, inp
         unitPriceCents: topUp ? UNIT_CENTS : values.proPriceCents,
         unitCredits: topUp ? values.creditsPerUsd : values.proCredits,
       })
-      .returning()
-      .get();
+      .returning();
+    const [, [row]] = await db.batch([guard(db, audience), insert]);
+    if (!row) throw paused();
     return await openOnPolar(env, db, client, config, row, user);
   } catch (error) {
+    if (stale(error)) throw paused();
     if (!isUniqueViolation(error)) throw error;
     // Hai yêu cầu cùng lúc: bên thua dùng phiên của bên thắng.
     const winner = await byKey();

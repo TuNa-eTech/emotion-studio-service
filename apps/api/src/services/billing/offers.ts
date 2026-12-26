@@ -1,3 +1,4 @@
+import { audienceGuard } from "../studio-audience.ts";
 import type { BillingOffer, BillingOffers, CreateOffer, OfferCheck, OfferValues, PublishOffer, SetSales, UpdateOffer } from "@app-hub/contracts";
 import { PolarClientError } from "@polar-sh/sdk";
 import { and, desc, eq, exists, max, ne, sql } from "drizzle-orm";
@@ -83,10 +84,11 @@ export async function salesState(env: Env, db: Db, appId: string) {
   return { config, offer, salesEnabled, selling };
 }
 
-export async function getOffers(env: Env, db: Db, appId: string): Promise<BillingOffers> {
+export async function getOffers(env: Env, db: Db, appId: string, userId: string): Promise<BillingOffers> {
   const { offer, selling } = await salesState(env, db, appId);
   const { proPriceCents, proCredits, minTopUpUsd, maxTopUpUsd, creditsPerUsd } = offer?.values ?? DEFAULT_OFFER;
-  return { enabled: selling, currency: "usd", proPriceCents, proCredits, minTopUpUsd, maxTopUpUsd, creditsPerUsd };
+  const enabled = selling && !!(await audienceGuard(db, appId, userId));
+  return { enabled, currency: "usd", proPriceCents, proCredits, minTopUpUsd, maxTopUpUsd, creditsPerUsd };
 }
 
 export async function listOffers(env: Env, db: Db, appId: string): Promise<BillingOffer[]> {
