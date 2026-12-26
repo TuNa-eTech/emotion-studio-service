@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { afterEach, expect, it, vi } from "vitest";
 import worker, { Admin } from "../src/index.ts";
+import { requireApp } from "../src/services/apps.ts";
 import { billingEvents, billingIssues, billingOrders, creditEntries, creditLots } from "../src/db/schema/index.ts";
 import { assertPolarUrl, describePolarError, polarConfig } from "../src/services/billing/polar.ts";
 import { readWallet } from "../src/services/studio-access.ts";
@@ -281,6 +282,29 @@ it("Access vẫn quản lý được license cũ, quyền ví, AI và thanh toá
     expect((await request(path, "GET", undefined, "")).status).toBe(401);
   }
   expect((await request("billing/offers/init", "POST")).status).toBe(403);
+
+  // Quyền quản trị cấp cho đúng email và UUID. Cho phép quản trị khi chưa mở bán.
+  const app = await requireApp(db, slug);
+  const roles = ["view", "edit", "secrets", "publish", "review"];
+  bindings.AI_MASTER_KEY = crypto.getRandomValues(new Uint8Array(32)).toBase64();
+  bindings.AI_ALLOWED_MODELS = "[]";
+  bindings.AI_ADMIN_GRANTS = JSON.stringify({ [actor]: { [crypto.randomUUID()]: roles } });
+  expect(await (await request("ai/permissions", "GET")).json()).toEqual([]);
+  bindings.AI_ADMIN_GRANTS = JSON.stringify({ [actor]: { [app.id]: roles } });
+  expect(await (await request("ai/permissions", "GET")).json()).toEqual(roles);
+  expect((await request("ai/connections", "GET")).status).toBe(200);
+  expect(await (await request("ai/safety", "GET")).json()).toMatchObject({ paused: true, revision: 0 });
+  expect(await (await request("billing/overview", "GET")).json()).toMatchObject({
+    allowedByConfig: false,
+    selling: false,
+    salesEnabled: false,
+  });
+  const filter = { from: "2026-12-01", to: "2026-12-31" };
+  expect((await request("reports/query", "POST", filter)).status).toBe(200);
+  const other = await signIdentity("other@example.org");
+  expect((await request("reports/query", "POST", filter, other)).status).toBe(403);
+  expect((await request("ai/connections", "GET", undefined, other)).status).toBe(403);
+  expect((await request("billing/overview", "GET", undefined, other)).status).toBe(403);
 });
 
 it("chặn truy cập ẩn danh, sai chủ phiên và không cấp cổng khách hàng cho đơn sai người", async () => {

@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | Local | D1, R2, Queue giả lập, phiên đăng nhập thử, webhook ký bằng khóa thử | Không xác minh thanh toán, hóa đơn hay model thật |
 | Staging | Cấu hình mặc định tắt cả hai tích hợp | Kiểm tra Access, quyền, tài nguyên riêng, cảnh báo và diễn tập liên repo trên bản sẽ phát hành |
-| Production | Có thể build khi tắt cả hai tích hợp | Chưa xác nhận cấu hình đang chạy, duyệt Polar, ngân sách, hợp đồng dịch vụ hoặc đầu mối trực. Giữ tắt |
+| Production | Bật phân quyền CMS và mã hóa kết nối. Khi triển khai lần đầu giữ `AI_ALLOWED_MODELS=[]` và `polar.enabled=false` | Cần xác nhận duyệt Polar, ngân sách, hợp đồng dịch vụ và đầu mối trực trước khi mở tính năng trả phí |
 
 Ghi vào biên bản từng môi trường mã commit, phiên bản Worker trước/sau, mốc UTC, migration, cấu hình không nhạy cảm, số liệu đối chiếu, người trực kỹ thuật và tài chính, kênh báo sự cố, người duyệt và kết quả từng bước. Dừng nếu thiếu bằng chứng hoặc còn lỗi quyền, bí mật, số dư hay cấp trùng. Không lưu token, email, prompt, URL phiên hoặc payload gốc.
 
@@ -44,7 +44,7 @@ pnpm --filter @app-hub/landing deploy:staging
 
 ## Cấp quyền và mở riêng từng dịch vụ
 
-- Giữ nguyên `BETTER_AUTH_SECRET`. Trong `config/environments.ts`, bật một trong hai cờ mới yêu cầu `AI_ADMIN_GRANTS` theo email Access chữ thường → UUID app → mảng quyền. Tách view đọc, edit soạn, secrets quản lý kết nối, publish công bố/dừng, review đối soát. Khi cả hai tắt, Worker không khai báo secret phân quyền này. Không dựa vào quyền mặc định local.
+- Giữ nguyên `BETTER_AUTH_SECRET`. Khi `studioSecretsEnabled` hoặc `polar.enabled` bật trong `config/environments.ts`, Worker yêu cầu `AI_ADMIN_GRANTS` theo email Access chữ thường → UUID app → mảng quyền. Tách view đọc, edit soạn, secrets quản lý kết nối, publish công bố/dừng, review đối soát. Kiểm tra qua `GET /api/apps/{app}/ai/permissions` trong phiên CMS hợp lệ. Khi cả hai cờ tắt, Worker không khai báo secret phân quyền này.
 - Cấp secret theo môi trường qua kênh bảo mật. Khi cần nạp cùng bản API, dùng `pnpm --filter @app-hub/api exec cf deploy --mode staging --secrets-file .env.secrets` thay bước API tương ứng, bảo vệ file và không commit. Xác nhận đúng tên binding, không in giá trị.
 - **AI** cần `studioSecretsEnabled`, `AI_MASTER_KEY` riêng 32 byte base64 và `AI_ALLOWED_MODELS` ban đầu là mảng rỗng. Không thay khóa gốc khi chưa mã hóa lại. Theo [cấu hình](studio-core.md) và [giới hạn media](ai-media.md), xác minh điều khoản, lưu/xóa dữ liệu, thời hạn, kích thước, phí lỗi, quyền dùng key, số lần và USD được duyệt. Đặt trần ngày theo phần triệu USD, giới hạn đồng thời, lượt/phút và xử lý phí chưa biết. Thử nút dừng trước. Chỉ cho phép đúng app, môi trường, provider, model, capability đã duyệt, kiểm tra kết nối, giá và công bố từng khả năng. Trial duyệt riêng.
 - **Bán hàng** cần Polar duyệt tổ chức, sản phẩm và thuế đúng [quy trình](architecture.md#trước-khi-mở-bán), đúng organizationId, `polar.enabled`, `POLAR_ACCESS_TOKEN` và `POLAR_WEBHOOK_SECRET`. Kiểm tra quyền token theo mẫu cấu hình API, webhook `/v1/webhooks/polar` phiên bản 2026-10, đối chiếu ví, giá và kỳ. Chỉ bật bán trong CMS sau khi công bố giá và được phép bán. Không dùng quyền thử AI để mở bán.

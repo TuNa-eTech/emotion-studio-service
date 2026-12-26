@@ -83,7 +83,7 @@ Làm từng môi trường một. Ví dụ dưới đây là `staging`; với pr
    pnpm --filter @app-hub/api exec cf queues create --queue-name app-hub-ai-jobs-staging
    ```
 
-5. Tạo file `apps/api/.env.secrets` (đã nằm trong `.gitignore`) chứa một dòng `BETTER_AUTH_SECRET=<chuỗi ngẫu nhiên>`. Tạo chuỗi bằng `openssl rand -base64 32`, mỗi môi trường một chuỗi riêng. Rồi deploy API lần đầu kèm file đó:
+5. Tạo file `apps/api/.env.secrets` (đã nằm trong `.gitignore`) chứa `BETTER_AUTH_SECRET=<chuỗi ngẫu nhiên>`. Tạo chuỗi bằng `openssl rand -base64 32`, mỗi môi trường một chuỗi riêng. **Production** cần thêm ba secret theo [hướng dẫn phân quyền CMS](docs/studio-core.md#bật-tính-năng). Nếu chưa tạo ứng dụng, khởi tạo `AI_ADMIN_GRANTS` bằng `{}`, sau bước 6 cấp quyền theo đúng UUID. Giữ `AI_ALLOWED_MODELS` bằng `[]` cho đến khi duyệt model. Giữ nguyên các khóa đã cấp khi triển khai lại. Deploy API lần đầu kèm file đó:
 
    ```bash
    pnpm db:migrate --mode staging

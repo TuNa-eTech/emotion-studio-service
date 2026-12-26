@@ -102,8 +102,9 @@ const environments: Record<EnvironmentName, Environment> = {
       aud: "bcf02f47ac1b913063affcb5fa5b17908908a70af2917caa60304f824d73b6a3",
     },
     firebase,
-    // Chưa mở bán: chờ Polar xét duyệt tài khoản thật rồi mới điền tổ chức và bật.
-    studioSecretsEnabled: false,
+    // Cấp quyền quản trị và mã hóa kết nối. Giữ AI_ALLOWED_MODELS là [] trước khi duyệt model.
+    studioSecretsEnabled: true,
+    // Chờ Polar xét duyệt tài khoản thật rồi mới điền tổ chức và bật.
     polar: { environment: "production", organizationId: "", enabled: false },
   },
 };

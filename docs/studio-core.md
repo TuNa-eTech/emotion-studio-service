@@ -8,7 +8,7 @@ Tạo ảnh, video và Trial đều tắt lúc khởi tạo. Mặc định Trial
 
 API quản trị chỉ qua service binding từ CMS. Dùng `GET /api/apps/{app}/ai/permissions` để dựng giao diện. Máy chủ kiểm tra từng thao tác. Ngoài development và test, thiếu phân quyền thì từ chối quản trị AI, cấp credit và thanh toán. Quy trình cấp, sửa và thu hồi license thủ công vẫn dùng Cloudflare Access như trước.
 
-Mặc định `studioSecretsEnabled` và `polar.enabled` đều tắt ở staging và production. Lúc này triển khai không yêu cầu thêm khóa. Bật một trong hai cần có `AI_ADMIN_GRANTS`. Chỉ bật `studioSecretsEnabled` mới cần hai khóa AI còn lại. Bật thanh toán cần thêm cấu hình riêng của Polar, xem [quy trình thanh toán](architecture.md#thanh-toán).
+Ở production, `studioSecretsEnabled` bật để quản trị viên cấu hình dịch vụ qua CMS. Worker cần đủ ba secret bên dưới. Dùng đúng UUID từ bảng `apps`, không dùng slug. Đặt `AI_ALLOWED_MODELS` thành `[]` để chặn mọi model thật trong lúc chuẩn bị. Staging tắt cả hai cờ. Bật một trong hai cờ cần có `AI_ADMIN_GRANTS`. Thanh toán vẫn tắt ở cả hai môi trường. Trước khi bật `polar.enabled`, xem [quy trình thanh toán](architecture.md#thanh-toán).
 
 | Worker secret | Dạng dữ liệu |
 | --- | --- |
