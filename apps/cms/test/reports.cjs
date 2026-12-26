@@ -104,7 +104,17 @@ async function run() {
     await shot("orders");
     await tab("Nhu cầu Pro");
     await see("Mua Pro lần đầu");
+    await see("Hành trình Pro");
+    await see("Polar sandbox");
+    await see("Hiệu quả tạo nội dung");
+    await see("Mô phỏng");
+    await p.locator('[name="observeThrough"]').fill("2026-03-01");
+    await btn("Áp dụng");
+    await see("2026-03-01 23:59:59");
     await shot("adoption");
+    await p.setViewportSize({ width: 1440, height: 900 });
+    await shot("adoption-wide");
+    await p.setViewportSize({ width: 375, height: 760 });
     await tab("Cảnh báo");
     await p.locator('[name="limit"]').fill("5.15");
     await p.locator('[name="cycle"]').selectOption("month");

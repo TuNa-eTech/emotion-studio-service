@@ -1,3 +1,4 @@
+import { KpiPanel } from "@/components/reports/kpis";
 import { Activity, Comparison } from "@/components/reports/comparison";
 import "@/components/reports/reports.css";
 import { ReportFilter, ReportCsv, FinancialReport, StudioPermissions, type ReportJob } from "@app-hub/contracts";
@@ -218,7 +219,7 @@ function Dashboard({ app, roles }: { app: string; roles: string[] }) {
               ...(input.missing ? { missing: true } : {}),
             });
             if (!parsed.success) {
-              setError("Kiểm tra mã và khoảng ngày.");
+              setError("Kiểm tra mã và khoảng ngày. Ngày chốt phải từ ngày kết thúc trở đi.");
               return;
             }
             setError("");
@@ -251,6 +252,13 @@ function Dashboard({ app, roles }: { app: string; roles: string[] }) {
               Đặt lại
             </Button>
           </div>
+          {tab === "adoption" && (
+            <label className="sm:max-w-xs">
+              Quan sát đến hết ngày (UTC)
+              <Input type="date" name="observeThrough" defaultValue={filter.observeThrough ?? ""} />
+              <span className="text-muted-foreground">Để trống để chốt theo ngày kết thúc.</span>
+            </label>
+          )}
           {usage && (
             <details open={Object.keys(filter).some((k) => !["from", "to", "page", "userId"].includes(k))}>
               <summary>Lọc tác vụ theo nguồn, model và dịch vụ</summary>
@@ -438,7 +446,8 @@ function Dashboard({ app, roles }: { app: string; roles: string[] }) {
               )}
               {tab === "adoption" && (
                 <>
-                  <h2 className="text-lg font-semibold">Tài khoản và giao dịch trong kỳ</h2>
+                  <KpiPanel data={data.kpis} />
+                  <h2 className="text-lg font-semibold">Số đếm trong kỳ, gồm cả tác vụ mô phỏng</h2>
                   <Metrics
                     values={Object.fromEntries(
                       Object.entries(data.adoption).map(([k, v]) => [adoption[k as keyof typeof adoption], v]),
