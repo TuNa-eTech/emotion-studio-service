@@ -82,9 +82,13 @@ Firebase chỉ chứng minh danh tính. Hộp thoại và trang `/device` dùng 
 
 Job phát hành trong `TuNa-eTech/emotion-studio/.github/workflows/release.yml` cần quyền `id-token: write`. Job tạo GitHub Release công khai trước, rồi gọi `POST /v1/apps/emotion-studio/github-release` với Bearer JWT do GitHub cấp cho audience `https://api.emotionstudio.dev/releases`. Worker xác minh chữ ký, thời hạn, ID chủ sở hữu, ID và tên repo, đường dẫn workflow và tag trên sự kiện `push` hoặc `workflow_dispatch`. Không cấp token Cloudflare hay quyền CMS cho CI.
 
-Nội dung JSON theo schema `GitHubRelease` gồm `tag` dạng `v1.2.3`, `changelog` và `assets`. Mỗi file có `platform`, `filename`, `size` tính bằng byte và `sha256` gồm 64 chữ số hex thường. Ví dụ tên chuẩn là `Emotion-Studio-1.2.3-macos-arm64.dmg`, `Emotion-Studio-1.2.3-macos-x64.dmg`, `Emotion-Studio-1.2.3-windows-x64.exe` và `Emotion-Studio-1.2.3-linux-x64.tar.gz`.
+Nội dung JSON theo schema `GitHubRelease` gồm `tag` dạng `v1.2.3`, `changelog` và `assets`. Mỗi file có `platform`, `filename`, `size` tính bằng byte và `sha256` gồm 64 chữ số hex thường. Ví dụ tên chuẩn là `Emotion-Studio-1.2.3-macos-arm64.dmg`, `Emotion-Studio-1.2.3-macos-x64.dmg`, `Emotion-Studio-1.2.3-windows-x64.exe` và `Emotion-Studio-1.2.3-linux-x64.deb`.
 
-Từ bản 0.1.1, nút tải Windows trỏ tới bộ cài `.exe` theo tài khoản người dùng. Liên kết trực tiếp tới file ZIP của bản 0.1.0 vẫn hoạt động. Mỗi phiên bản chỉ có một file cho `windows-x64`.
+Từ bản 0.1.1, Windows dùng bộ cài `.exe` theo tài khoản người dùng và Ubuntu 24.04 x64 dùng gói `.deb`. Liên kết trực tiếp tới ZIP và TAR.GZ của bản 0.1.0 vẫn hoạt động. Mỗi phiên bản chỉ có một file cho mỗi nền tảng.
+
+Hộp tải trên landing dùng `file.url` cố định của file đang hiển thị, kể cả khi phải dùng dữ liệu lúc build vì API tạm lỗi. Trang hướng dẫn giữ nguyên tên file, liên kết và SHA-256 của lần chọn đó. Đường dẫn `/download/{platform}` vẫn dành cho các liên kết luôn trỏ tới bản mới nhất, không dùng kèm với mã SHA-256 cố định.
+
+Người dùng có thể so khớp file trong trình duyệt mà không tải file lên máy chủ. Trình duyệt so dung lượng trước khi đọc file rồi dùng Web Crypto tính SHA-256. Với file trên 256 MiB, trang hướng dẫn so mã thủ công vì Web Crypto cần nạp toàn bộ file vào bộ nhớ. Mã trùng chỉ xác nhận nội dung khớp với bản đã công bố. Xem hướng dẫn cảnh báo của [Apple](https://support.apple.com/en-us/102445) và [Microsoft](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation).
 
 Chỉ lượt chạy trên đúng tag `refs/tags/vX.Y.Z` mới có quyền công bố hoặc bổ sung file cho phiên bản đó. API từ chối yêu cầu từ mọi nhánh, kể cả `workflow_dispatch` trên `main`.
 

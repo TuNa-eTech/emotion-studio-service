@@ -45,6 +45,7 @@ async function download(tag: string, asset: Asset) {
 
 function contentType(name: string) {
   if (name.endsWith(".exe")) return "application/vnd.microsoft.portable-executable";
+  if (name.endsWith(".deb")) return "application/vnd.debian.binary-package";
   if (name.endsWith(".zip")) return "application/zip";
   if (name.endsWith(".tar.gz")) return "application/gzip";
   if (name.endsWith(".dmg")) return "application/x-apple-diskimage";

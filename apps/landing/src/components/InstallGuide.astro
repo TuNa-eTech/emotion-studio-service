@@ -1,0 +1,185 @@
+---
+import Icon from "./Icon.astro";
+---
+
+<section data-guide hidden>
+  <button data-back type="button"><Icon name="chevron" size={16} />Back to downloads</button>
+  <p class="muted" data-name></p>
+  <div data-steps></div>
+
+  <template data-kind="mac">
+    <ol>
+      <li>Open the <strong>.dmg</strong> file in Downloads.</li>
+      <li>Drag <strong>Emotion Studio</strong> to <strong>Applications</strong>.</li>
+      <li>Open the app from Applications, then eject the disk image in Finder.</li>
+    </ol>
+  </template>
+  <template data-kind="mac-zip">
+    <ol>
+      <li>Double-click the ZIP file in Downloads.</li>
+      <li>Move <strong>Emotion Studio</strong> to <strong>Applications</strong>.</li>
+      <li>Open Emotion Studio from Applications.</li>
+    </ol>
+  </template>
+  <template data-kind="win">
+    <ol>
+      <li>Open the installer in <strong>Downloads</strong>.</li>
+      <li>Click <strong>Install</strong>, then <strong>Done</strong>.</li>
+      <li>The app opens by default. Next time, find <strong>Emotion Studio</strong> in the Start menu.</li>
+    </ol>
+  </template>
+  <template data-kind="win-zip">
+    <ol>
+      <li>Right-click the ZIP file and choose <strong>Extract All</strong>.</li>
+      <li>Open the extracted folder and keep its files together.</li>
+      <li>Double-click <strong>emotion-studio.exe</strong>.</li>
+    </ol>
+  </template>
+  <template data-kind="ubuntu">
+    <ol>
+      <li>In Downloads, right-click the <strong>.deb</strong> file and choose <strong>Open With</strong>, then <strong>App Center</strong>.</li>
+      <li>Click <strong>Install</strong> and enter your password if asked.</li>
+      <li>Open <strong>Emotion Studio</strong> from Applications.</li>
+    </ol>
+  </template>
+  <template data-kind="archive">
+    <ol>
+      <li>Right-click the archive in Downloads and choose <strong>Extract Here</strong>.</li>
+      <li>Open the extracted folder.</li>
+      <li>Run <strong>emotion-studio</strong> from that folder.</li>
+    </ol>
+  </template>
+  <template data-kind="app-image">
+    <ol>
+      <li>In Downloads, right-click the AppImage and choose <strong>Properties</strong>.</li>
+      <li>Allow the file to run as a program.</li>
+      <li>Double-click the AppImage to open Emotion Studio.</li>
+    </ol>
+  </template>
+
+  <details>
+    <summary>Seeing a security warning?</summary>
+    <p>This preview has no verified publisher. Continue only if you trust this official download and its checksum matches.</p>
+    <p>Stop if the file is damaged, malware is detected or your organization blocks it.</p>
+    <p data-os="windows">If SmartScreen only flags an unrecognized app, choose <strong>More info</strong>, then <strong>Run anyway</strong> if available.</p>
+    <p data-os="macos">If Apple can’t verify the developer, try opening the app from Applications first. In <strong>System Settings</strong>, choose <strong>Privacy &amp; Security</strong>, then <strong>Open Anyway</strong> if available. On older Macs, Control-click the app and choose <strong>Open</strong>.</p>
+  </details>
+
+  <div class="checksum">
+    <div>
+      <span>SHA-256 checksum</span>
+      <button type="button" data-copy aria-label="Copy SHA-256"><Icon name="copy" size={16} />Copy</button>
+    </div>
+    <code tabindex="0"></code>
+    <p role="status" data-feedback></p>
+    <input type="file" hidden />
+    <button type="button" data-verify aria-describedby="local-check">Check downloaded file</button>
+    <p class="muted" id="local-check">Your file stays on this device.</p>
+    <p role="status" data-result></p>
+  </div>
+  <a class="button" data-file><Icon name="download" size={18} /><span>Download</span></a>
+</section>
+
+<style>
+  /* Hallmark v2 · component · Emotion Studio · hướng dẫn cài đặt */
+  /* Các bước chính hiển thị trước, cảnh báo bảo mật mở theo yêu cầu. */
+  section {
+    text-align: start;
+    line-height: 1.5;
+  }
+
+  [data-name] {
+    font-size: 0.9rem;
+    text-align: center;
+    margin: 0.55rem 0 1.5rem;
+  }
+
+  button, .button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    min-height: 2.75rem;
+    font-weight: 550;
+  }
+
+  [data-back] {
+    position: absolute;
+    top: 0.65rem;
+    left: 1.2rem;
+    font-size: 0.875rem;
+    color: var(--muted);
+  }
+
+  [data-back] :global(svg) { transform: rotate(90deg); }
+
+  ol {
+    padding-left: 1.5rem;
+    margin-block: 1rem;
+  }
+
+  li { padding-left: 0.25rem; }
+  li + li { margin-top: 0.65rem; }
+  li::marker { color: var(--accent); font-weight: 700; }
+  strong { font-weight: 620; }
+
+  details { margin-bottom: 0.6rem; }
+
+  summary {
+    cursor: pointer;
+    font-size: 0.95rem;
+    font-weight: 550;
+    padding-block: 0.55rem;
+  }
+
+  details p {
+    color: var(--muted);
+    margin-bottom: 0.65rem;
+    font-size: 0.9rem;
+  }
+
+  .checksum {
+    border-top: 1px solid var(--line);
+    font-size: 0.875rem;
+    margin: 1rem 0 1.4rem;
+  }
+
+  .checksum div {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  code {
+    display: block;
+    max-inline-size: 32ch;
+    user-select: all;
+    color: var(--muted);
+    overflow-wrap: anywhere;
+  }
+
+  [data-verify] {
+    text-decoration: underline;
+    text-underline-offset: 0.2rem;
+    margin-top: 0.3rem;
+  }
+
+  [data-verify]:disabled {
+    color: var(--muted);
+    cursor: progress;
+  }
+
+  :is([data-feedback], [data-result]):not(:empty) {
+    margin-top: 0.5rem;
+    font-weight: 600;
+  }
+
+  .button {
+    border-radius: 2rem;
+    width: 100%;
+  }
+
+  :is(button, summary):hover { color: var(--accent); }
+  :is(button, a, summary, code):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  :is(button, a):active { transform: translateY(1px); }
+</style>

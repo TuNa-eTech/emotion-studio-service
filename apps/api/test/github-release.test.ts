@@ -20,13 +20,13 @@ const intel = (version: string) => ({
   size: contents.length,
   sha256: digest,
 });
-function manifest(version: string, windows: "zip" | "exe" = "zip") {
+function manifest(version: string, windows: "zip" | "exe" = "zip", linux: "tar.gz" | "deb" = "tar.gz") {
   return {
     tag: "v" + version,
     changelog: "Phiên bản thử",
     assets: ["macos-arm64", "windows-x64", "linux-x64"].map((platform, index) => ({
       platform,
-      filename: `Emotion-Studio-${version}-${platform}.${["dmg", windows, "tar.gz"][index]}`,
+      filename: `Emotion-Studio-${version}-${platform}.${["dmg", windows, linux][index]}`,
       size: contents.length,
       sha256: digest,
     })),
@@ -171,28 +171,39 @@ describe("nhận bản phát hành qua GitHub Actions", () => {
     expect(calls).toHaveLength(0);
   });
 
-  it("nút tải Windows chuyển sang bộ cài EXE và giữ nguyên liên kết ZIP đã công bố", async () => {
+  it("nút tải Windows và Linux chuyển sang EXE và DEB, giữ nguyên liên kết ZIP và TAR.GZ", async () => {
     const windows = path + "/download/windows-x64";
+    const linux = path + "/download/linux-x64";
     expect((await publish(manifest("0.1.0"))).status).toBe(200);
     const zip = (await publicFetch(windows)).headers.get("Location")!;
+    const tar = (await publicFetch(linux)).headers.get("Location")!;
     expect(zip).toContain("Emotion-Studio-0.1.0-windows-x64.zip");
+    expect(tar).toContain("Emotion-Studio-0.1.0-linux-x64.tar.gz");
     expect((await publish(manifest("0.1.0", "exe"))).status).toBe(409);
+    expect((await publish(manifest("0.1.0", "zip", "deb"))).status).toBe(409);
 
-    const body = manifest("0.1.1", "exe");
+    const body = manifest("0.1.1", "exe", "deb");
     body.assets.push(intel("0.1.1"));
     const release = await (await publish(body)).json<Release>();
     expect(release.assets).toHaveLength(4);
-    const { file } = release.assets.find(({ platform }) => platform === "windows-x64")!;
-    expect(file.filename).toBe("Emotion-Studio-0.1.1-windows-x64.exe");
-    expect(file.contentType).toBe("application/vnd.microsoft.portable-executable");
-    expect((await publicFetch(windows)).headers.get("Location")).toBe(file.url);
-    const installer = await publicFetch(file.url);
-    expect(installer.headers.get("Content-Type")).toBe(file.contentType);
-    expect(installer.headers.get("Content-Disposition")).toBe(`attachment; filename*=UTF-8''${file.filename}`);
-    expect(await installer.bytes()).toEqual(new TextEncoder().encode(contents));
-    const archive = await publicFetch(zip);
-    expect(archive.headers.get("Content-Type")).toBe("application/zip");
-    expect(await archive.bytes()).toEqual(new TextEncoder().encode(contents));
+    for (const [target, extension, type] of [
+      ["windows-x64", "exe", "application/vnd.microsoft.portable-executable"],
+      ["linux-x64", "deb", "application/vnd.debian.binary-package"],
+    ] as const) {
+      const { file } = release.assets.find(({ platform }) => platform === target)!;
+      expect(file.filename).toBe(`Emotion-Studio-0.1.1-${target}.${extension}`);
+      expect(file.contentType).toBe(type);
+      expect((await publicFetch(path + "/download/" + target)).headers.get("Location")).toBe(file.url);
+      const installer = await publicFetch(file.url);
+      expect(installer.headers.get("Content-Type")).toBe(type);
+      expect(installer.headers.get("Content-Disposition")).toBe(`attachment; filename*=UTF-8''${file.filename}`);
+      expect(await installer.bytes()).toEqual(new TextEncoder().encode(contents));
+    }
+    for (const [url, type] of [[zip, "application/zip"], [tar, "application/gzip"]] as const) {
+      const archive = await publicFetch(url);
+      expect(archive.headers.get("Content-Type")).toBe(type);
+      expect(await archive.bytes()).toEqual(new TextEncoder().encode(contents));
+    }
   });
 
   it("bổ sung nền tảng thiếu, vẫn tải được bản trước và không ghi đè hoặc công bố lại bản đã gỡ", async () => {

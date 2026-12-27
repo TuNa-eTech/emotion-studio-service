@@ -40,6 +40,9 @@ try {
   await withServers({ api: apiOrigin, cms: cmsOrigin }, env, async () => {
     // Lớn hơn một phần 16 MB, để đi qua đường tải lên nhiều phần.
     const installer = new Uint8Array(randomBytes(17 * 1024 * 1024));
+    const sha256 = (data: Uint8Array) => createHash("sha256").update(data).digest("hex");
+    const checksum = sha256(installer);
+    let installerUrl = "";
     let token = "";
 
     await check("CMS tạo nội dung, tải file lên và công bố", async () => {
@@ -49,15 +52,17 @@ try {
     await check("link tải công khai trả về đúng file", async () => {
       const response = await fetch(`${apiOrigin}/v1/apps/${APP}/download/macos-arm64`);
       assert.equal(response.status, 200);
-      const sha256 = (data: Uint8Array) => createHash("sha256").update(data).digest("hex");
-      assert.equal(sha256(new Uint8Array(await response.arrayBuffer())), sha256(installer));
+      installerUrl = response.url;
+      assert.ok(installerUrl.startsWith(`${apiOrigin}/files/`));
+      assert.equal(sha256(new Uint8Array(await response.arrayBuffer())), checksum);
     });
 
     await check("landing build được với nội dung từ API", async () => {
       const out = join(temp, "landing");
       await pnpm(["--filter", "@app-hub/landing", "exec", "astro", "build", "--mode", "development", "--outDir", out]);
       const page = (path: string) => readFileSync(join(out, path, "index.html"), "utf8");
-      assert.ok(page("").includes(`${apiOrigin}/v1/apps/${APP}/download/macos-arm64`));
+      assert.ok(page("").includes(`href="${installerUrl}"`));
+      assert.ok(page("").includes(`data-sha256="${checksum}"`));
       assert.match(page(""), /Câu hỏi mẫu\?/);
       assert.match(page("changelog"), /Bản mẫu đầu tiên/);
       assert.match(page("blog/bai-mau"), /Bài viết mẫu/);
