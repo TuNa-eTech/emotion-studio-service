@@ -1,5 +1,6 @@
 import {
   Connection,
+  mappingKey,
   MediaSafety,
   ModelApproval,
   StudioState,
@@ -30,10 +31,14 @@ export const useCatalog = (app: string) => useRead(app, "settings/catalog", Stud
 
 export const isApproved = (
   approvals: ModelApproval[],
-  m: Pick<StudioModel, "providerAccountId" | "model" | "capability">,
+  m: Pick<StudioModel, "providerAccountId" | "model" | "capability" | "mapping">,
 ) =>
   approvals.some(
-    (a) => a.providerAccountId === m.providerAccountId && a.model === m.model && a.capability === m.capability,
+    (a) =>
+      a.providerAccountId === m.providerAccountId &&
+      a.model === m.model &&
+      a.capability === m.capability &&
+      a.mapping === mappingKey(m.mapping),
   );
 export const isPriced = (m: StudioModel) => m.price.manualCredits !== null || m.price.costMicros !== null;
 

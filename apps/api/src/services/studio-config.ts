@@ -9,6 +9,8 @@ import {
   type StudioModel,
   type StudioScope,
   type StudioProvider,
+  callStyles,
+  isMapped,
   isVisual,
 } from "@app-hub/contracts";
 import { preview, unsupported } from "../ai/pricing.ts";
@@ -124,7 +126,7 @@ function probes(model: StudioModel) {
 }
 
 function compatibleAdapter(provider: StudioProvider, model: StudioModel) {
-  return probes(model).every((request) => media.supportsMedia({ provider, model: model.model, request }));
+  return probes(model).every((request) => media.supportsMedia({ provider, model: model.model, mapping: model.mapping, request }));
 }
 
 const purposes: Record<StudioModel["capability"], string> = {
@@ -150,6 +152,8 @@ function validateOptions(m: StudioModel) {
   const references = m.roles.some((r) => r === "reference" || r === "video_reference");
   const problems: [boolean, string][] = [
     [m.model.includes("..") || m.model.includes("://"), "tên model không hợp lệ"],
+    [!!m.mapping && !callStyles(cap).includes(m.mapping.style), "cách gọi không dùng được cho mục đích này"],
+    [!!m.mapping?.fixedDuration && (!video || m.durationsMs.length !== 1), "thời lượng cố định cần đúng một giá trị"],
     [
       new Set(m.roles).size !== m.roles.length ||
         (m.maxReferences > m.roles.length && !references) ||
@@ -204,6 +208,8 @@ async function validateCatalog(env: Env, db: Db, appId: string, catalog: StudioC
     const account = rows.find((a) => a.id === model.providerAccountId && a.enabled);
     if (!account) throw new AppError("invalid_state", `Kết nối của ${model.model} đang tắt hoặc không còn`);
     validateOptions(model);
+    if (model.mapping && !isMapped(account.provider, model.model, model.mapping))
+      throw reject(model, "kết nối này không dùng cách gọi tự chọn");
     if (!compatibleAdapter(account.provider, model))
       throw reject(model, "có lựa chọn mà nhà cung cấp này chưa hỗ trợ");
     if (model.price.manualCredits === null && model.price.costMicros === null)

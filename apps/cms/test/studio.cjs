@@ -54,6 +54,12 @@ async function test() {
     await btn("Thêm vào danh mục").click();
     await see("Chưa có giá vốn hoặc giá bán.");
     const cost = "Giá vốn mỗi ảnh (USD)";
+    // Kết nối mô phỏng cho xem trọn luồng chạy thử mà không gọi nhà cung cấp nào.
+    await p.locator("summary").filter({ hasText: "Chạy thử tạo ảnh" }).click();
+    await btn("Chạy thử một lần").click();
+    await see("App nhận được kết quả này");
+    await p.getByRole("img", { name: "Ảnh chạy thử" }).waitFor();
+    await p.waitForFunction(() => document.querySelector("main figure img")?.naturalWidth === 1);
     await fill(cost, "0,0000001");
     assert(await btn("Xem trước giá").isDisabled());
     await fill("Giá bán mỗi ảnh (credit)", "20000");
@@ -335,16 +341,20 @@ async function test() {
     let approvals = [];
     await p.route("**/ai/approvals", (r) => {
       if (r.request().method() === "POST") {
-        const { approved, reason: why, ...target } = r.request().postDataJSON();
+        const { approved, reason: why, mapping: m, ...target } = r.request().postDataJSON();
         assert(why);
-        approvals = approved ? [{ ...target, actor: "test", createdAt: now }] : [];
+        const mapping = [m.style, m.size, m.sendQuality ? "quality" : "-", m.fixedDuration ? "fixed" : "-"].join("/");
+        approvals = approved ? [{ ...target, mapping, actor: "test", createdAt: now }] : [];
       }
       return r.fulfill({ json: approvals });
     });
     await p.getByRole("link", { name: "Thêm model", exact: true }).click();
-    await btn("Lấy danh sách model").click();
-    await see("Có 2 model");
-    await p.getByRole("combobox", { name: "Tên model" }).fill("anh-moi-1");
+    // Danh sách tự tải. Tên có vẻ là video không được gợi ý cho mục đích tạo ảnh.
+    await see("Khóa này có 2 model, 1 tên");
+    assert.equal(await p.getByRole("combobox", { name: "Tên model" }).inputValue(), "");
+    assert.equal(await btn("video-moi-1").count(), 0);
+    await btn("anh-moi-1").click();
+    await shot("pick-model");
     await btn("Thêm vào danh mục").click();
     await see("Chưa duyệt.");
     await fill("Lý do duyệt", "Đã đối chiếu giá");
@@ -352,6 +362,65 @@ async function test() {
     await see("Đã duyệt.");
     assert.equal(approvals[0].model, "anh-moi-1");
     assert.equal(approvals[0].capability, "image.generate.v1");
+    assert.equal(approvals[0].mapping, "images/pixels/quality/-");
+    // Đổi cách gọi thì mất hiệu lực duyệt.
+    const pick = (name, value) => p.getByRole("combobox", { name, exact: true }).selectOption(value);
+    await pick("Dạng API", "chat_image");
+    await see("Chưa duyệt.");
+    assert.equal(await p.getByRole("combobox", { name: "Gửi kích thước" }).inputValue(), "ratio");
+    // Giá VND quy đổi theo tỷ giá, đổi tỷ giá thì tính lại.
+    const vnd = "Giá vốn mỗi lần gọi (VND)";
+    assert(await input(vnd).isDisabled());
+    await fill("Tỷ giá: VND cho 1 USD", "25000");
+    await fill(vnd, "450");
+    await see("Tương đương 0,018 USD");
+    await fill("Tỷ giá: VND cho 1 USD", "20000");
+    await see("Tương đương 0,0225 USD");
+    // Lần chạy thử gửi đúng cấu hình đang soạn. Phản hồi ở đây là giả, không gọi nhà cung cấp.
+    const trial = { id: crypto.randomUUID(), externalId: null, files: [], httpStatus: 200 };
+    let sentTrial;
+    await p.route("**/ai/trials", (r) => {
+      sentTrial = r.request().postDataJSON();
+      const problem = "Có phản hồi nhưng không lấy được tệp kết quả.";
+      return r.fulfill({ json: { ...trial, status: "failed", problem, response: '{"choices":[]}' } });
+    });
+    await p.locator("summary").filter({ hasText: "Chạy thử tạo ảnh" }).click();
+    await btn("Chạy thử một lần").click();
+    await see("Chưa đạt");
+    await p.locator("summary").filter({ hasText: "Phản hồi của nhà cung cấp (HTTP 200)" }).click();
+    await see('{"choices":[]}');
+    assert.equal(sentTrial.model, "anh-moi-1");
+    assert.deepEqual(sentTrial.mapping, { style: "chat_image", size: "ratio", sendQuality: false, fixedDuration: false });
+    await p.setViewportSize({ width: 1440, height: 900 });
+    await shot("mapping-desktop");
+    await p.setViewportSize({ width: 375, height: 800 });
+    await shot("mapping-375");
+    // Video đang tạo thì CMS tự tra lại bằng mã, không gửi lệnh tạo lần hai.
+    await btn("Thêm model").click();
+    await p.getByRole("radio", { name: /Tạo video/ }).check();
+    await p.waitForFunction(() => document.querySelector("main input[placeholder^='Tên đúng']")?.value === "video-moi-1");
+    await btn("Thêm vào danh mục").click();
+    let submits = 0;
+    let checks = 0;
+    await p.route("**/ai/trials", (r) => {
+      submits++;
+      return r.fulfill({ json: { ...trial, externalId: "v1", status: "waiting", problem: null, response: null } });
+    });
+    await p.route("**/ai/trials/*/check", (r) => {
+      checks++;
+      assert.equal(r.request().postDataJSON().externalId, "v1");
+      const files = [{ index: 0, mimeType: "video/mp4", sizeBytes: 9, width: 1280, height: 720, durationMs: 20000 }];
+      const problem = "Tệp trả về khác kích thước hoặc thời lượng đã yêu cầu.";
+      return r.fulfill({ json: { ...trial, externalId: "v1", status: "failed", files, problem, response: null } });
+    });
+    await p.locator("summary").filter({ hasText: "Chạy thử tạo video" }).click();
+    await btn("Chạy thử một lần").last().click();
+    await see("Đang tạo");
+    await btn("Đặt cố định 20 giây").waitFor({ timeout: 20000 });
+    assert.deepEqual([submits, checks], [1, 1]);
+    await btn("Đặt cố định 20 giây").click();
+    assert.equal(await input("Model luôn trả bao nhiêu giây").inputValue(), "20");
+    assert(await input("Thời lượng cố định theo model").isChecked());
     await shot("approval");
     let release;
     const hold = new Promise((resolve) => {

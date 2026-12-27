@@ -1,4 +1,4 @@
-import type { AiJobStatus, AiRequest, PriceRule, PriceFormula, StudioProvider } from "@app-hub/contracts";
+import type { AiJobStatus, AiRequest, ModelMapping, PriceRule, PriceFormula, StudioProvider } from "@app-hub/contracts";
 import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 import { createdAt, id, timestamp } from "./columns.ts";
 import { creditAccounts } from "./credits.ts";
@@ -7,6 +7,8 @@ export interface JobSnapshot {
   version: string;
   quality: string;
   model: string;
+  /** Cách gọi lúc nhận job. Đổi danh mục sau đó không đổi cách tra cứu job đang chạy. */
+  mapping?: ModelMapping;
   provider: StudioProvider;
   providerAccountId: string;
   credentialVersion?: string;

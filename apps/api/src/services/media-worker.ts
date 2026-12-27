@@ -90,7 +90,14 @@ class MediaRun {
       .from(providerAccounts)
       .where(eq(providerAccounts.id, providerAccountId))
       .get();
-    return this.deps.provider(this.env, { provider, providerAccountId, model, apiKey, baseUrl: account?.baseUrl });
+    return this.deps.provider(this.env, {
+      provider,
+      providerAccountId,
+      model,
+      apiKey,
+      baseUrl: account?.baseUrl,
+      mapping: this.snapshot?.mapping,
+    });
   }
 
   private async review(reason: string, externalId?: string) {
@@ -185,7 +192,7 @@ class MediaRun {
         : undefined;
     let key: string;
     try {
-      key = await storeDelivery(env, db, { request, model, provider, jobId, lease }, load);
+      key = await storeDelivery(env, db, { request, model, provider, mapping: this.snapshot?.mapping, jobId, lease }, load);
     } catch (error) {
       if (error instanceof InvalidMedia) return this.review("Chưa xác minh được đầy đủ tệp kết quả");
       return this.retry("fetching");
@@ -252,7 +259,8 @@ class MediaRun {
     let files;
     let configuration;
     try {
-      if (this.step.deadline.getTime() <= Date.now() || !supportsMedia({ provider, model, request })) {
+      const selection = { provider, model, request, mapping: this.snapshot?.mapping };
+      if (this.step.deadline.getTime() <= Date.now() || !supportsMedia(selection)) {
         return this.settle("unsubmitted");
       }
       files = await readBoundAssets(env, db, { appId, userId, jobId, request, provider });

@@ -50,6 +50,13 @@
       "when": 1798304405142,
       "tag": "0006_chubby_joshua_kane",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1798338529755,
+      "tag": "0007_open_cardiac",
+      "breakpoints": true
     }
   ]
 }

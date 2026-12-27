@@ -13,6 +13,7 @@ import * as media from "./services/media.ts";
 import { mediaRuntime } from "./services/media-runtime.ts";
 import { sweepMediaFiles } from "./services/media-assets.ts";
 import { processMediaJob, sweepMediaJobs } from "./services/media-worker.ts";
+import { sweepTrials } from "./services/model-trials.ts";
 
 bindLedger(billingLedger);
 connectMedia(media, mediaRuntime);
@@ -45,6 +46,7 @@ export default {
     ctx.waitUntil(sweepWallets(db));
     ctx.waitUntil(sweepMediaFiles(env, db));
     ctx.waitUntil(sweepMediaJobs(env, db));
+    ctx.waitUntil(sweepTrials(env));
     await sweepJobs(env, db);
   },
 } satisfies ExportedHandler<Env, AiJobMessage>;

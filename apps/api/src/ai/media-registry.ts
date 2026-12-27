@@ -39,8 +39,8 @@ const fixture: MediaProvider = {
   },
 };
 
-export function mediaProvider(env: Env, context: ProviderContext) {
-  if (context.provider !== "simulated") return httpProvider(context);
+export function mediaProvider(env: Env, context: ProviderContext, transport?: typeof fetch) {
+  if (context.provider !== "simulated") return httpProvider(context, transport);
   if (env.ENVIRONMENT === "production" || env.ENVIRONMENT === "staging") throw new ProviderFault("unsubmitted");
   return fixture;
 }

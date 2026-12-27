@@ -1,7 +1,7 @@
 import { AI_PART_BYTES } from "@app-hub/contracts";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { byteLimit, inspectObject, InvalidMedia } from "../ai/media-metadata.ts";
-import { imageDimensions, isGeneric, parseMedia, videoDimensions, type MediaSelection } from "../ai/media-options.ts";
+import { imageDimensions, mappingOf, parseMedia, videoDimensions, type MediaSelection } from "../ai/media-options.ts";
 import type { Delivery } from "../ai/media-provider.ts";
 import type { Db } from "../db/client.ts";
 import { mediaJobAssets, mediaOutputs } from "../db/schema/index.ts";
@@ -9,7 +9,7 @@ import { DELIVERY_WINDOW } from "./media-assets.ts";
 
 // Luồng HTTP không nhất thiết có Content-Length. Giữ tối đa một phần 5 MiB,
 // dừng và hủy multipart ngay khi số byte thật vượt trần.
-async function writeStream(bucket: R2Bucket, key: string, file: Delivery) {
+export async function writeStream(bucket: R2Bucket, key: string, file: Delivery) {
   const limit = byteLimit(file.mimeType);
   const options = { httpMetadata: { contentType: file.mimeType } };
   let total = 0;
@@ -47,26 +47,33 @@ async function writeStream(bucket: R2Bucket, key: string, file: Delivery) {
 }
 
 type Target = MediaSelection & { jobId: string; lease: string };
-type MediaInfo = Awaited<ReturnType<typeof inspectObject>>["metadata"];
+export type MediaInfo = Awaited<ReturnType<typeof inspectObject>>["metadata"];
 
-function verify(target: Target, metadata: MediaInfo, source: number | null): "full" | "tail" | null {
+/** Phép kiểm tra chung cho kết quả của người dùng và lần chạy thử trong CMS. */
+export function verify(target: MediaSelection, metadata: MediaInfo, source: number | null): "full" | "tail" | null {
   const data = parseMedia(target.request);
+  const mapping = mappingOf(target);
   const { width, height, durationMs, codec, hasAudio } = metadata;
   const dimensions = width + "x" + height;
   if (data.kind === "image") {
     if (!["png", "jpeg"].includes(codec)) throw new InvalidMedia();
-    if (target.provider === "vilao" && !isGeneric(target.provider, target.model) && dimensions !== imageDimensions(data)) throw new InvalidMedia();
+    if (target.provider === "vilao" && !mapping && dimensions !== imageDimensions(data)) throw new InvalidMedia();
   } else if (data.kind === "audio") {
     if (codec !== "pcm") throw new InvalidMedia();
   } else {
     if (codec !== "h264" || !durationMs) throw new InvalidMedia();
     if (target.provider === "runway" && hasAudio !== !!data.includeAudio) throw new InvalidMedia();
     const fromClip = data.mode === "extend" || data.mode === "edit";
-    if (!fromClip || data.aspectRatio) {
+    if (mapping && mapping.size !== "pixels") {
+      // Không gửi số điểm ảnh nên chỉ so được chiều ngang hay dọc.
+      const [w, h] = data.aspectRatio?.split(":").map(Number) ?? [];
+      if (w && h && w > h !== width > height) throw new InvalidMedia();
+    } else if (!fromClip || data.aspectRatio) {
       if (dimensions !== videoDimensions(data)) throw new InvalidMedia();
     } else if (Math.min(width, height) !== (data.resolution === "1080p" ? 1080 : 720)) throw new InvalidMedia();
+    if (mapping?.fixedDuration) return null;
     // Chưa biết độ lệch của API tự khai báo; từ chối tệp lúc này là mất kết quả đã trả tiền.
-    const tolerance = isGeneric(target.provider, target.model) ? 1000 : 100;
+    const tolerance = mapping ? 1000 : 100;
     const matches = (ms: number | null | undefined) => !!ms && Math.abs(durationMs - ms) <= tolerance;
     if (data.mode === "extend") {
       if (!source || !data.durationMs || source <= 200) throw new InvalidMedia();

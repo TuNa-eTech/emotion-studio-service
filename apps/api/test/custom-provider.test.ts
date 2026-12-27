@@ -3,6 +3,7 @@ import {
   mediaChoices,
   modelSetup,
   providerUrl,
+  suggestMapping,
   type StudioCatalog,
   type StudioModel,
   type StudioProvider,
@@ -227,10 +228,18 @@ describe("cấu hình khởi đầu của CMS", () => {
     const { id } = await connect(provider);
     const usable = capabilities.filter((capability) => mediaChoices(provider, model, capability));
     expect(usable.length).toBeGreaterThan(0);
+    const models = usable.map((capability) => complete(id, model, capability, provider));
     if (provider !== "simulated")
-      for (const capability of usable)
-        await approveModel(context, db, appId, actor, { providerAccountId: id, model, capability, approved: true, reason });
-    await publish(usable.map((capability) => complete(id, model, capability, provider)));
+      for (const { capability, mapping } of models)
+        await approveModel(context, db, appId, actor, {
+          providerAccountId: id,
+          model,
+          capability,
+          mapping,
+          approved: true,
+          reason,
+        });
+    await publish(models);
     const { items } = await catalogFor(context, db, appId, "any-user");
     expect(items.map((item) => item.capability)).toEqual(usable);
   });
@@ -265,12 +274,22 @@ describe("cấu hình khởi đầu của CMS", () => {
     await expect(publish([model])).rejects.toMatchObject({
       message: "studio/any-1 (tạo ảnh, Medium): chưa được duyệt",
     });
-    const approve = (approved: boolean) =>
-      approveModel(context, db, appId, actor, { providerAccountId: id, model: model.model, capability, approved, reason });
+    const approve = (approved: boolean, mapping = model.mapping) =>
+      approveModel(context, db, appId, actor, {
+        providerAccountId: id,
+        model: model.model,
+        capability,
+        mapping,
+        approved,
+        reason,
+      });
     expect(await approve(true)).toMatchObject([{ model: model.model, capability, actor }]);
     await approve(true);
     expect(await listApprovals(context, db, appId)).toHaveLength(1);
-    await publish([model], 1);
+    // Đổi cách gọi là gửi yêu cầu khác, nên lần duyệt cũ không còn dùng được.
+    const chat = { ...model, mapping: suggestMapping("gemini-3.0-pro-image", capability)!, aspectRatios: ["1:1"] };
+    await expect(publish([chat], 1)).rejects.toMatchObject({ message: expect.stringContaining("chưa được duyệt") });
+    await publish([model], 2);
     expect((await catalogFor(context, db, appId, "any-user")).items).toHaveLength(1);
     expect(await approve(false)).toEqual([]);
     expect((await catalogFor(context, db, appId, "any-user")).items).toEqual([]);

@@ -1,4 +1,5 @@
 import type { AiAssetRole } from "./ai.ts";
+import { callStyles, type ModelMapping, standardMapping, suggestMapping } from "./mapping.ts";
 import type { PriceRule, StudioModel, StudioProvider } from "./studio.ts";
 
 /** Nơi gọi của từng loại nhà cung cấp. `null` nghĩa là không gọi mạng hoặc người quản trị tự nhập. */
@@ -78,8 +79,44 @@ export const knownModel = (provider: StudioProvider, capability: Capability) => 
 export const isKnownModel = (provider: StudioProvider, model: string) =>
   Object.values(known[provider] ?? {}).includes(model);
 
+/** Gọi theo dạng API chung, thay vì bộ xử lý viết riêng cho Runway hay ba model ViLao có trong tài liệu. */
+export const isMapped = (provider: string, model: string, mapping?: ModelMapping | null) =>
+  provider === "custom" || (provider === "vilao" && (!!mapping || !isKnownModel(provider, model)));
+/** Cách gọi thật sự được dùng. null khi có bộ xử lý viết riêng hoặc chưa làm được mục đích này. */
+export function resolveMapping(provider: string, model: string, capability: Capability, mapping?: ModelMapping | null) {
+  return isMapped(provider, model, mapping) ? (mapping ?? standardMapping(capability)) : null;
+}
+
+/** Tỷ lệ gửi nguyên văn. Dạng điểm ảnh chỉ có các cỡ mà API ảnh của OpenAI nhận. */
+export const sentRatios = ["1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "16:9", "9:16", "21:9"];
+function mappedChoices(m: ModelMapping, capability: Capability): MediaChoices | null {
+  if (!callStyles(capability).includes(m.style)) return null;
+  if (m.style === "speech") return none;
+  if (m.style === "videos")
+    return {
+      ...none,
+      aspectRatios: m.size === "none" ? [] : ["16:9", "9:16"],
+      resolutions: m.size === "pixels" ? ["720p", "1080p"] : [],
+      durationsMs: seconds(4, 5, 6, 8, 10, 12, 15, 20, 30),
+    };
+  return {
+    ...none,
+    qualities: m.sendQuality ? [...sentQualities, "Auto"] : none.qualities,
+    aspectRatios: m.size === "none" ? [] : m.size === "ratio" ? sentRatios : ["1:1", "2:3", "3:2", "16:9", "9:16"],
+    resolutions: m.size === "pixels" ? ["1K"] : [],
+    // Một lượt chat chỉ chắc chắn trả một ảnh.
+    maxCount: m.style === "images" ? 2 : 1,
+    ...(capability === "image.edit.v1" && { roles: ["reference"], maxReferences: 4 }),
+  };
+}
+
 /** null khi chưa có bộ xử lý cho mục đích này. */
-export function mediaChoices(provider: StudioProvider, model: string, capability: Capability): MediaChoices | null {
+export function mediaChoices(
+  provider: StudioProvider,
+  model: string,
+  capability: Capability,
+  mapping?: ModelMapping | null,
+): MediaChoices | null {
   const image = capability === "image.generate.v1" || capability === "image.edit.v1";
   if (provider === "simulated") {
     if (!knownModel(provider, capability)) return null;
@@ -98,38 +135,40 @@ export function mediaChoices(provider: StudioProvider, model: string, capability
       return { ...video, durationsMs, roles: ["first", "last", "reference", "video_reference"], maxReferences: 4 };
     return { ...video, durationsMs: capability === "video.extend.v1" ? durationsMs : [], roles: ["source"], maxReferences: 1 };
   }
-  const exact = provider === "vilao" && isKnownModel(provider, model);
-  if (exact && !Object.entries(known.vilao!).some(([key, name]) => key === capability && name === model)) return null;
-  if (image) {
+  if (isMapped(provider, model, mapping)) {
+    const used = resolveMapping(provider, model, capability, mapping);
+    return used && mappedChoices(used, capability);
+  }
+  // Còn lại là ba model ViLao có bộ xử lý viết theo tài liệu.
+  if (!Object.entries(known.vilao!).some(([key, name]) => key === capability && name === model)) return null;
+  if (image)
     return {
       ...none,
-      qualities: exact ? ["Low", "Medium", "High"] : [...sentQualities, "Auto"],
-      freeQuality: !exact,
-      aspectRatios: ["1:1", "2:3", "3:2", ...(exact ? [] : ["16:9", "9:16"])],
+      qualities: ["Low", "Medium", "High"],
+      freeQuality: false,
+      aspectRatios: ["1:1", "2:3", "3:2"],
       resolutions: ["1K"],
       maxCount: 2,
       ...(capability === "image.edit.v1" && { roles: ["reference"], maxReferences: 4 }),
     };
-  }
   if (capability === "speech.generate.v1") return none;
-  if (capability === "video.generate.v1") {
-    return {
-      ...none,
-      aspectRatios: ["16:9", "9:16"],
-      resolutions: exact ? ["720p"] : ["720p", "1080p"],
-      durationsMs: exact ? seconds(4, 8, 12) : seconds(4, 5, 6, 8, 10, 12, 15, 20),
-    };
-  }
-  return null;
+  return { ...none, aspectRatios: ["16:9", "9:16"], resolutions: ["720p"], durationsMs: seconds(4, 8, 12) };
 }
 
 /** Cấu hình khởi đầu chạy được cho một model mới. Giá để trống vì chỉ người quản trị biết. */
-export function modelSetup(provider: StudioProvider, model: string, capability: Capability): ModelSetup | null {
-  const choices = mediaChoices(provider, model, capability);
+export function modelSetup(
+  provider: StudioProvider,
+  model: string,
+  capability: Capability,
+  chosen?: ModelMapping | null,
+): ModelSetup | null {
+  const mapping = isMapped(provider, model, chosen) ? (chosen ?? suggestMapping(model, capability)) : null;
+  const choices = mediaChoices(provider, model, capability, mapping);
   if (!choices) return null;
   const image = capability.startsWith("image.");
   const video = capability.startsWith("video.");
-  const unit: PriceRule["unit"] = image
+  // ViLao niêm yết theo lần gọi; nơi khác thường tính theo ảnh, giây hoặc ký tự.
+  const unit: PriceRule["unit"] = provider === "vilao" ? "request" : image
     ? "image"
     : capability === "video.edit.v1"
       ? "input_ms"
@@ -143,13 +182,38 @@ export function modelSetup(provider: StudioProvider, model: string, capability: 
   return {
     capability,
     quality: image && choices.qualities.includes("Medium") ? "Medium" : choices.qualities[0]!,
-    aspectRatios: choices.aspectRatios.filter((ratio) => !["16:9", "9:16"].includes(ratio) || video),
+    ...(mapping && { mapping }),
+    aspectRatios: video
+      ? choices.aspectRatios
+      : choices.aspectRatios.filter((ratio) => (mapping?.size === "ratio" ? ["1:1", "16:9", "9:16"] : ["1:1", "2:3", "3:2"]).includes(ratio)),
     resolutions: video ? choices.resolutions.slice(0, 1) : [],
     durationsMs: durations.length > 3 ? durations.filter((ms) => ms === 5000 || ms === 10_000) : durations,
     roles: edits ? choices.roles : [],
     maxReferences: edits ? 1 : 0,
     allowAudio: false,
     maxCount: 1,
-    price: { unit, per: unit === "image" ? 1 : 1000, costMicros: null, manualCredits: null, formula: null },
+    price: { unit, per: unit === "image" || unit === "request" ? 1 : 1000, costMicros: null, manualCredits: null, formula: null },
+  };
+}
+
+type Fitted = Pick<StudioModel, "aspectRatios" | "resolutions" | "durationsMs" | "maxCount" | "quality">;
+/** Đổi cách gọi thì bỏ những lựa chọn không còn gửi được, giữ lại phần vẫn hợp lệ. */
+export function fitOptions(provider: StudioProvider, m: StudioModel, mapping?: ModelMapping): Fitted | null {
+  const choices = mediaChoices(provider, m.model, m.capability, mapping);
+  const setup = modelSetup(provider, m.model, m.capability, mapping);
+  if (!choices || !setup) return null;
+  const keep = <T>(current: T[], allowed: T[], initial: T[]) => {
+    const kept = current.filter((v) => allowed.includes(v));
+    return kept.length ? kept : initial;
+  };
+  const durationsMs = mapping?.fixedDuration
+    ? [m.durationsMs[0] ?? setup.durationsMs[0]!]
+    : keep(m.durationsMs, choices.durationsMs, setup.durationsMs);
+  return {
+    aspectRatios: keep(m.aspectRatios, choices.aspectRatios, setup.aspectRatios),
+    resolutions: keep(m.resolutions, choices.resolutions, setup.resolutions),
+    durationsMs,
+    maxCount: Math.min(m.maxCount, choices.maxCount),
+    quality: choices.freeQuality || choices.qualities.includes(m.quality) ? m.quality : setup.quality,
   };
 }

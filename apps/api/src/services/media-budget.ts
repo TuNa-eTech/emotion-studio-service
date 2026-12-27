@@ -1,7 +1,7 @@
 import { inAudience } from "./studio-audience.ts";
 import { guard, stale } from "./ledger.ts";
 import { AppError } from "../lib/errors.ts";
-import { type AiRequest, MediaSafety, type UpdateMediaSafety } from "@app-hub/contracts";
+import { type AiRequest, mappingKey, MediaSafety, type UpdateMediaSafety } from "@app-hub/contracts";
 import { getTableColumns, and, eq, isNull, sql } from "drizzle-orm";
 import { parseMedia, supportsMedia, unsupported, type MediaSelection } from "../ai/media-options.ts";
 import type { Db } from "../db/client.ts";
@@ -206,6 +206,7 @@ export async function dispatchGuard(
         m.enabled &&
         m.providerAccountId === providerAccountId &&
         m.model === model &&
+        mappingKey(m.mapping) === mappingKey(snapshot.mapping) &&
         m.quality === snapshot.quality &&
         compatible(m, request),
     )
@@ -229,7 +230,8 @@ export async function dispatchGuard(
       AND a.appId=${appId} AND a.environment=${env.ENVIRONMENT} AND a.provider=${provider}
       AND a.enabled=1 AND a.revision=${account.revision} AND a.secretVersion IS ${credentialVersion})
     AND (${provider} = 'simulated' OR EXISTS (SELECT 1 FROM model_approvals p
-      WHERE p.providerAccountId=${providerAccountId} AND p.model=${model} AND p.capability=${request.capability}))`;
+      WHERE p.providerAccountId=${providerAccountId} AND p.model=${model} AND p.capability=${request.capability}
+        AND p.mapping=${mappingKey(snapshot.mapping)}))`;
 }
 
 /** Chốt quyền gửi ngay trước POST. Tắt khẩn cấp không ảnh hưởng quyền đọc job cũ. */

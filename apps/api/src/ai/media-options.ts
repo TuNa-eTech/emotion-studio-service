@@ -1,9 +1,9 @@
-import { ErrorCode, Id, isKnownModel, type AiAsset, type StudioProvider } from "@app-hub/contracts";
+import { type AiAsset, callStyles, ErrorCode, Id, type ModelMapping, resolveMapping, type StudioModel } from "@app-hub/contracts";
 import { z } from "zod";
 import { AppError } from "../lib/errors.ts";
 
 export type MediaRequest = { capability: string; input: unknown };
-export type MediaSelection = { request: MediaRequest; provider: string; model: string };
+export type MediaSelection = { request: MediaRequest; provider: string; model: string; mapping?: ModelMapping };
 const Role = z.enum(["first", "last", "source", "reference", "video_reference"]);
 export type VerifiedAsset = AiAsset & { role: z.infer<typeof Role> };
 
@@ -101,11 +101,34 @@ export function videoDimensions(input: Extract<ParsedMedia, { kind: "video" }>) 
 // Giọng có trong API lời đọc của OpenAI. Giọng lạ sẽ bị từ chối sau khi đã gửi, nên chặn trước.
 const VOICES = "alloy ash ballad cedar coral echo fable marin nova onyx sage shimmer verse".split(" ");
 
-/** Không có bộ xử lý viết riêng: dùng quy tắc chung của API tương thích OpenAI. */
-export const isGeneric = (provider: string, model: string) =>
-  provider === "custom" || (provider === "vilao" && !isKnownModel(provider satisfies StudioProvider, model));
+/** null khi model có bộ xử lý viết riêng. */
+export const mappingOf = ({ provider, model, mapping, request }: MediaSelection) =>
+  resolveMapping(provider, model, request.capability as StudioModel["capability"], mapping);
 
-export function supportsMedia({ provider, model, request }: MediaSelection): boolean {
+/** Kích thước ghi theo đúng cách model nhận, hoặc undefined khi không gửi. */
+export function sentSize(input: Exclude<ParsedMedia, { kind: "audio" }>, mapping: ModelMapping) {
+  if (mapping.size === "pixels") return input.kind === "image" ? imageDimensions(input) : videoDimensions(input);
+  if (input.resolution || (mapping.size === "none" && input.aspectRatio)) throw unsupported();
+  return input.aspectRatio;
+}
+
+function supportsMapped(data: ParsedMedia, mapping: ModelMapping) {
+  if (data.kind === "audio") return VOICES.includes(data.voice);
+  sentSize(data, mapping);
+  if (data.kind === "image") return mapping.style === "images" || data.count === 1;
+  const ms = data.durationMs;
+  return (
+    data.mode === "generate" &&
+    !data.assets.length &&
+    !data.includeAudio &&
+    ms != null &&
+    ms >= 1000 &&
+    (mapping.fixedDuration || ms % 1000 === 0)
+  );
+}
+
+export function supportsMedia(selection: MediaSelection): boolean {
+  const { provider, model, request } = selection;
   try {
     const data = parseMedia(request);
     if (provider === "simulated") {
@@ -113,13 +136,14 @@ export function supportsMedia({ provider, model, request }: MediaSelection): boo
       if (data.kind === "image") return (data.aspectRatio ?? "1:1") === "1:1" && (data.resolution ?? "1x1") === "1x1";
       return data.durationMs === 5000 && !data.includeAudio && videoDimensions(data) === "1280x720";
     }
-    const generic = isGeneric(provider, model);
+    const mapping = mappingOf(selection);
+    if (mapping) {
+      return callStyles(request.capability as StudioModel["capability"]).includes(mapping.style) && supportsMapped(data, mapping);
+    }
     if (data.kind === "audio") {
-      if (generic) return VOICES.includes(data.voice);
       return provider === "vilao" && model === "tts-1" && ["alloy", "echo", "nova"].includes(data.voice);
     }
     if (data.kind === "image") {
-      if (generic) return Boolean(imageDimensions(data));
       return (
         provider === "vilao" &&
         model === "gpt-image-2" &&
@@ -130,9 +154,6 @@ export function supportsMedia({ provider, model, request }: MediaSelection): boo
     }
     const ms = data.durationMs;
     if (!videoDimensions(data) || (ms != null && ms % 1000 !== 0 && data.mode !== "edit")) return false;
-    if (generic) {
-      return data.mode === "generate" && !data.assets.length && !data.includeAudio && ms != null && ms >= 1000;
-    }
     if (provider === "vilao") {
       return (
         model === "sora-2" &&

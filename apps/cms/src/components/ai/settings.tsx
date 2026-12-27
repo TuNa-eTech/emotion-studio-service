@@ -1,6 +1,8 @@
 import { audienceLabel } from "./audience";
 import { formatUsd } from "./usd";
 import {
+  callStyleInfo,
+  type CallStyle,
   StudioState,
   StudioVersion,
   SaveStudioDraft,
@@ -78,17 +80,25 @@ const labels: Record<string, string> = {
   roles: "Vai trò",
   allowAudio: "Âm thanh",
   maxCount: "Số kết quả",
+  mapping: "Cách gọi",
+  style: "Dạng API",
+  size: "Gửi kích thước",
+  sendQuality: "Gửi chất lượng",
+  fixedDuration: "Thời lượng cố định",
+  costVnd: "Vốn VND",
+  vndPerUsd: "VND/USD",
 };
 function flatten(value: unknown, path = "", output: Record<string, string> = {}) {
   if (value && typeof value === "object")
     for (const [k, v] of Object.entries(value))
       flatten(
         k === "mode" ? (v === "selected" ? "Chỉ nhóm thử" : "Tất cả tài khoản đủ điều kiện")
-          : k === "costMicros" && typeof v === "number" ? formatUsd(v) : v,
+          : k === "costMicros" && typeof v === "number" ? formatUsd(v)
+          : k === "style" ? callStyleInfo[v as CallStyle].name : v,
         path + " " + (labels[k] ?? (/^\d+$/.test(k) ? Number(k) + 1 : k)),
         output,
       );
-  else output[path] = typeof value === "boolean" ? (value ? "Có" : "Không") : String(value ?? "Kế thừa / chưa đặt");
+  else if (value !== undefined) output[path] = typeof value === "boolean" ? (value ? "Có" : "Không") : String(value ?? "Kế thừa / chưa đặt");
   return output;
 }
 function Diff({ before, after }: { before: unknown; after: unknown }) {

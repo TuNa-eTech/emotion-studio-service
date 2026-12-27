@@ -1,4 +1,4 @@
-import type { Connection, ModelApproval, StudioCatalog, StudioModel } from "@app-hub/contracts";
+import { type Connection, mappingKey, type ModelApproval, type StudioCatalog, type StudioModel, vndToMicros } from "@app-hub/contracts";
 import { Link, useSearch } from "@tanstack/react-router";
 import { useContext, useState } from "react";
 import { Status } from "@/components/page";
@@ -8,6 +8,7 @@ import { AudienceEditor } from "./audience";
 import { Approval, ModelFields, overlaps, problems } from "./model-fields";
 import { Formula, Optional, Preview, priceSummary } from "./price";
 import { isApproved, operations, useApprovals, useConnections } from "./setup";
+import { TrialRun } from "./trial-run";
 import { Check, grid, Num, Result, row, Studio } from "./shared";
 
 function Row({
@@ -18,6 +19,7 @@ function Row({
   edit,
   open,
   set,
+  setRate,
 }: {
   index: number;
   catalog: StudioCatalog;
@@ -26,6 +28,7 @@ function Row({
   edit: boolean;
   open: boolean;
   set: (models: StudioModel[]) => void;
+  setRate: (rate: number | undefined) => void;
 }) {
   const m = catalog.models[index]!;
   const account = accounts.find((a) => a.id === m.providerAccountId);
@@ -69,14 +72,20 @@ function Row({
             <Check title="Bật model này" value={m.enabled} set={(enabled) => patch({ enabled })} />
             <Check title="Mặc định cho mục đích này" value={m.isDefault} set={(isDefault) => patch({ isDefault })} />
           </div>
-          <ModelFields key={m.capability} m={m} catalog={catalog} accounts={accounts} patch={patch} />
+          <ModelFields key={m.capability} m={m} catalog={catalog} accounts={accounts} patch={patch} setRate={setRate} />
         </fieldset>
         <Preview
           key={JSON.stringify([m, catalog.creditsPerUsd, catalog.formula, catalog.providerRefunds])}
           catalog={catalog}
           index={index}
         />
-        <Approval key={approved + m.model + m.capability} m={m} account={account} approved={approved} />
+        <TrialRun
+          key={JSON.stringify([m.providerAccountId, m.model, m.capability, m.mapping, m.aspectRatios, m.resolutions, m.durationsMs])}
+          m={m}
+          account={account}
+          patch={edit ? patch : undefined}
+        />
+        <Approval key={approved + m.model + m.capability + mappingKey(m.mapping)} m={m} account={account} approved={approved} />
         {edit && (
           <Button
             type="button"
@@ -101,6 +110,16 @@ export function Catalog({ v, set, edit }: { edit: boolean; v: StudioCatalog; set
   const [adding, setAdding] = useState(!!connection || !v.models.length);
   const [added, setAdded] = useState<number>();
   const patch = (p: Partial<StudioCatalog>) => set({ ...v, ...p });
+  /** Đổi tỷ giá thì tính lại mọi giá vốn đã nhập bằng VND. Bỏ tỷ giá thì giữ số USD đang có. */
+  const setRate = (vndPerUsd: number | undefined) =>
+    patch({
+      vndPerUsd,
+      models: v.models.map((m) => {
+        const { costVnd, ...price } = m.price;
+        if (costVnd === undefined) return m;
+        return { ...m, price: vndPerUsd ? { ...price, costVnd, costMicros: vndToMicros(costVnd, vndPerUsd) } : price };
+      }),
+    });
   return (
     <Result query={connections}>
       {(accounts) => (
@@ -111,7 +130,7 @@ export function Catalog({ v, set, edit }: { edit: boolean; v: StudioCatalog; set
                 <h3 className="section-title">Model</h3>
                 {!v.models.length && (
                   <p className="text-muted-foreground">
-                    Chưa có model. Mỗi model gồm một mục đích, một kết nối, các lựa chọn cho người dùng và giá.
+                    Chưa có model. Mỗi model gồm một mục đích, một kết nối, cách gọi, các lựa chọn cho người dùng và giá.
                   </p>
                 )}
                 {v.models.map((_, i) => (
@@ -123,6 +142,7 @@ export function Catalog({ v, set, edit }: { edit: boolean; v: StudioCatalog; set
                     approvals={approved}
                     edit={edit}
                     open={added === i}
+                    setRate={setRate}
                     set={(models) => {
                       if (models.length < v.models.length) setAdded(undefined);
                       patch({ models });

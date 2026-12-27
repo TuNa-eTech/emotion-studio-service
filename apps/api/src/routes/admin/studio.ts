@@ -10,6 +10,7 @@ import {
   AiAccess,
   ApproveModel,
   ChangeConnection,
+  CheckTrial,
   Connection,
   ConnectionCheck,
   ModelApproval,
@@ -18,6 +19,7 @@ import {
   PreviewPrice,
   PricePreview,
   PublishStudio,
+  RunTrial,
   SaveStudioDraft,
   Slug,
   StudioAuditEntry,
@@ -25,6 +27,7 @@ import {
   StudioScope,
   StudioState,
   StudioVersion,
+  TrialResult,
   WalletAuditRequest,
   WalletMigrateRequest,
   WalletReport,
@@ -47,6 +50,7 @@ import {
 } from "../../services/connections.ts";
 import { adjustJob } from "../../services/settlement.ts";
 import { approveModel, listApprovals } from "../../services/model-approvals.ts";
+import { checkTrial, runTrial, trialFile } from "../../services/model-trials.ts";
 import { publishStudio } from "../../services/studio-config.ts";
 import { appendVersion, history, state } from "../../services/studio-versions.ts";
 import { inspectAccess, inspectWallets } from "../../services/wallet-audit.ts";
@@ -192,6 +196,47 @@ studioRoutes.openapi(
   async (c) => {
     const app = await authorize(c, c.req.valid("param").app, "publish");
     return c.json(await approveModel(c.env, c.var.db, app.id, c.var.admin.email, c.req.valid("json")), 200);
+  },
+);
+
+studioRoutes.openapi(
+  createRoute({
+    method: "post",
+    path: `${root}/trials`,
+    request: { params, body: jsonBody(RunTrial) },
+    responses: { 200: jsonResponse(TrialResult, "Kết quả gọi thật một lần"), ...errorResponses },
+  }),
+  async (c) => {
+    const app = await authorize(c, c.req.valid("param").app, "publish");
+    return c.json(await runTrial(c.env, c.var.db, app.id, c.var.admin.email, c.req.valid("json")), 200);
+  },
+);
+
+studioRoutes.openapi(
+  createRoute({
+    method: "post",
+    path: `${root}/trials/{id}/check`,
+    request: { params: byId, body: jsonBody(CheckTrial) },
+    responses: { 200: jsonResponse(TrialResult, "Trạng thái video chạy thử"), ...errorResponses },
+  }),
+  async (c) => {
+    const { app: slug, id } = c.req.valid("param");
+    const app = await authorize(c, slug, "publish");
+    return c.json(await checkTrial(c.env, c.var.db, app.id, id, c.req.valid("json")), 200);
+  },
+);
+
+studioRoutes.openapi(
+  createRoute({
+    method: "get",
+    path: `${root}/trials/{id}/files/{index}`,
+    request: { params: byId.extend({ index: z.coerce.number().int().min(0).max(1) }) },
+    responses: { 200: { description: "Tệp chạy thử" }, ...errorResponses },
+  }),
+  async (c) => {
+    const { app: slug, id, index } = c.req.valid("param");
+    const app = await authorize(c, slug, "publish");
+    return trialFile(c.env, app.id, id, index);
   },
 );
 
