@@ -82,7 +82,9 @@ Firebase chỉ chứng minh danh tính. Hộp thoại và trang `/device` dùng 
 
 Job phát hành trong `TuNa-eTech/emotion-studio/.github/workflows/release.yml` cần quyền `id-token: write`. Job tạo GitHub Release công khai trước, rồi gọi `POST /v1/apps/emotion-studio/github-release` với Bearer JWT do GitHub cấp cho audience `https://api.emotionstudio.dev/releases`. Worker xác minh chữ ký, thời hạn, ID chủ sở hữu, ID và tên repo, đường dẫn workflow và tag trên sự kiện `push` hoặc `workflow_dispatch`. Không cấp token Cloudflare hay quyền CMS cho CI.
 
-Nội dung JSON theo schema `GitHubRelease` gồm `tag` dạng `v1.2.3`, `changelog` và `assets`. Mỗi file có `platform`, `filename`, `size` tính bằng byte và `sha256` gồm 64 chữ số hex thường. Ví dụ tên chuẩn là `Emotion-Studio-1.2.3-macos-arm64.dmg`, `Emotion-Studio-1.2.3-macos-x64.dmg`, `Emotion-Studio-1.2.3-windows-x64.zip` và `Emotion-Studio-1.2.3-linux-x64.tar.gz`.
+Nội dung JSON theo schema `GitHubRelease` gồm `tag` dạng `v1.2.3`, `changelog` và `assets`. Mỗi file có `platform`, `filename`, `size` tính bằng byte và `sha256` gồm 64 chữ số hex thường. Ví dụ tên chuẩn là `Emotion-Studio-1.2.3-macos-arm64.dmg`, `Emotion-Studio-1.2.3-macos-x64.dmg`, `Emotion-Studio-1.2.3-windows-x64.exe` và `Emotion-Studio-1.2.3-linux-x64.tar.gz`.
+
+Từ bản 0.1.1, nút tải Windows trỏ tới bộ cài `.exe` theo tài khoản người dùng. Liên kết trực tiếp tới file ZIP của bản 0.1.0 vẫn hoạt động. Mỗi phiên bản chỉ có một file cho `windows-x64`.
 
 Chỉ lượt chạy trên đúng tag `refs/tags/vX.Y.Z` mới có quyền công bố hoặc bổ sung file cho phiên bản đó. API từ chối yêu cầu từ mọi nhánh, kể cả `workflow_dispatch` trên `main`.
 

@@ -20,13 +20,13 @@ const intel = (version: string) => ({
   size: contents.length,
   sha256: digest,
 });
-function manifest(version: string) {
+function manifest(version: string, windows: "zip" | "exe" = "zip") {
   return {
     tag: "v" + version,
     changelog: "Phiên bản thử",
     assets: ["macos-arm64", "windows-x64", "linux-x64"].map((platform, index) => ({
       platform,
-      filename: `Emotion-Studio-${version}-${platform}.${["dmg", "zip", "tar.gz"][index]}`,
+      filename: `Emotion-Studio-${version}-${platform}.${["dmg", windows, "tar.gz"][index]}`,
       size: contents.length,
       sha256: digest,
     })),
@@ -169,6 +169,30 @@ describe("nhận bản phát hành qua GitHub Actions", () => {
     calls.length = 0;
     expect(await (await publish(body)).json()).toEqual(data);
     expect(calls).toHaveLength(0);
+  });
+
+  it("nút tải Windows chuyển sang bộ cài EXE và giữ nguyên liên kết ZIP đã công bố", async () => {
+    const windows = path + "/download/windows-x64";
+    expect((await publish(manifest("0.1.0"))).status).toBe(200);
+    const zip = (await publicFetch(windows)).headers.get("Location")!;
+    expect(zip).toContain("Emotion-Studio-0.1.0-windows-x64.zip");
+    expect((await publish(manifest("0.1.0", "exe"))).status).toBe(409);
+
+    const body = manifest("0.1.1", "exe");
+    body.assets.push(intel("0.1.1"));
+    const release = await (await publish(body)).json<Release>();
+    expect(release.assets).toHaveLength(4);
+    const { file } = release.assets.find(({ platform }) => platform === "windows-x64")!;
+    expect(file.filename).toBe("Emotion-Studio-0.1.1-windows-x64.exe");
+    expect(file.contentType).toBe("application/vnd.microsoft.portable-executable");
+    expect((await publicFetch(windows)).headers.get("Location")).toBe(file.url);
+    const installer = await publicFetch(file.url);
+    expect(installer.headers.get("Content-Type")).toBe(file.contentType);
+    expect(installer.headers.get("Content-Disposition")).toBe(`attachment; filename*=UTF-8''${file.filename}`);
+    expect(await installer.bytes()).toEqual(new TextEncoder().encode(contents));
+    const archive = await publicFetch(zip);
+    expect(archive.headers.get("Content-Type")).toBe("application/zip");
+    expect(await archive.bytes()).toEqual(new TextEncoder().encode(contents));
   });
 
   it("bổ sung nền tảng thiếu, vẫn tải được bản trước và không ghi đè hoặc công bố lại bản đã gỡ", async () => {
