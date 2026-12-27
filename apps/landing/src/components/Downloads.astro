@@ -1,95 +1,285 @@
 ---
 import { getCollection } from "astro:content";
 import { Platform } from "@app-hub/contracts";
-import { downloadUrl, PLATFORM_NAMES } from "../lib/hub.ts";
+import { downloadFor } from "../lib/downloads.ts";
+import { downloadUrl } from "../lib/hub.ts";
 import Icon from "./Icon.astro";
 import Dialog from "./Dialog.astro";
+import InstallGuide from "./InstallGuide.astro";
 
-const releases = (await getCollection("releases")).sort((a, b) => a.data.order - b.data.order);
-const latest = releases[0]?.data;
+const releases = (await getCollection("releases")).sort((a, b) => a.data.order - b.data.order).map(({ data }) => data);
+const latest = releases[0];
 const empty = "We’re preparing the first release. Downloads will be available here.";
 ---
 
 <Dialog id="downloads">
-  <Fragment slot="title">Download Emotion Studio</Fragment>
-  <p class="muted" role="status" data-version data-empty={empty}>{latest ? `Version ${latest.version}` : empty}</p>
-  {Platform.options.map((platform) => {
-    const available = releases.find(({ data }) => data.assets.some((item) => item.platform === platform))?.data;
-    return (
-      <a class="button" href={downloadUrl(platform)} data-platform={platform} hidden={!available}>
-        <Icon name="download" />
-        <span>Download for {PLATFORM_NAMES[platform]}<span data-previous>
-          {available && available !== latest ? ` (v${available.version})` : ""}
-        </span></span>
-      </a>
-    );
-  })}
-  <a class="changelog" href="/changelog">View changelog</a>
+  <span slot="title" data-title tabindex="-1">Download Emotion Studio</span>
+  <div data-list>
+    <p class="muted" role="status" data-version data-empty={empty}>{latest ? `Version ${latest.version}` : empty}</p>
+    {Platform.options.map((platform) => {
+      const item = downloadFor(releases, platform);
+      return (
+        <div class="option" hidden={!item}>
+          <div>
+            <strong id={platform}>{item?.label}</strong><span data-previous>{item?.previous}</span>
+            <button type="button" id={`help-${platform}`} aria-labelledby={`help-${platform} ${platform}`}>Install guide &amp; <span>SHA-256</span></button>
+          </div>
+          <a class="button" id={`get-${platform}`} aria-labelledby={`get-${platform} ${platform}`}
+            href={item?.file.url ?? downloadUrl(platform)} data-platform={platform}
+            data-filename={item?.file.filename} data-size={item?.file.size} data-sha256={item?.file.sha256}>
+            <Icon name="download" size={18} /><span>Download</span>
+          </a>
+        </div>
+      );
+    })}
+    <a class="changelog" href="/changelog">View changelog</a>
+  </div>
+  <InstallGuide />
 </Dialog>
 
 <style>
-  p {
-    margin: 0.75rem 0;
-    font-size: 0.95rem;
+  /* Hallmark v2 · component · Emotion Studio · tải bản cài đặt theo hệ điều hành */
+  /* Mỗi nền tảng có một lần bấm để tải và một liên kết xem trước hướng dẫn. */
+  :global(#downloads) {
+    width: min(32rem, 92vw);
+    max-height: 92dvh;
+    padding-block: 1.6rem 1.25rem;
+    overflow-wrap: anywhere;
   }
 
-  .button {
-    display: flex;
-    justify-content: center;
-    gap: 0.5rem;
-    margin-top: 0.85rem;
-    border-radius: 2rem;
-    text-wrap: balance;
+  :global(#downloads:has([data-guide]:not([hidden]))) {
+    padding-top: 4rem;
   }
 
-  .button[hidden] {
+  :global(#downloads:has([data-guide]:not([hidden])) > img) {
     display: none;
   }
 
-  a:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 4px;
+  @media (max-height: 40rem) {
+    :global(#downloads > img) { display: none; }
+    :global(#downloads) { padding-top: 3.4rem; }
   }
 
-  .button:active {
-    border-color: var(--muted);
-    background: var(--muted);
+  [data-title]:focus { outline: none; }
+
+  p {
+    margin: 0.5rem 0 1.25rem;
+    font-size: 0.95rem;
+  }
+
+  .option:not([hidden]) {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.5rem;
+    text-align: start;
+    line-height: 1.35;
+    border-top: 1px solid var(--line);
+    padding-block: 0.9rem 0.55rem;
+  }
+
+  .option strong { font-weight: 600; }
+
+  .option button {
+    display: block;
+    color: var(--muted);
+    text-decoration: underline;
+    text-underline-offset: 0.2rem;
+    font-size: 0.875rem;
+    text-align: start;
+    padding-block: 0.4rem;
+  }
+
+  .option button:hover { color: var(--text); }
+  .option button span { white-space: nowrap; }
+
+  .button {
+    gap: 0.4rem;
+    padding-inline: 1rem;
+    border-radius: 2rem;
+    font-size: 0.9rem;
+    flex: none;
+  }
+
+  .option :is(button, a):focus-visible,
+  .changelog:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+  }
+
+  .option :is(button, a):active { transform: translateY(1px); }
+
+  @media (max-width: 25rem) {
+    .button { padding-inline: 0.75rem; }
+    .button :global(svg) { display: none; }
   }
 
   .changelog {
-    display: inline-block;
-    margin-top: 0.9rem;
+    display: block;
+    padding-top: 0.9rem;
+    border-top: 1px solid var(--line);
     font-size: 0.9rem;
   }
 </style>
 
 <script>
-  const downloads = document.querySelector<HTMLDialogElement>("#downloads")!;
-  const status = downloads.querySelector<HTMLElement>("[data-version]")!;
-  const links = downloads.querySelectorAll<HTMLAnchorElement>("[data-platform]");
+  import type { Platform } from "@app-hub/contracts";
+  import { checkInstaller, downloadFor, guideFor } from "../lib/downloads.ts";
+
+  const dialog = document.querySelector<HTMLDialogElement>("#downloads")!;
+  const title = dialog.querySelector<HTMLElement>("[data-title]")!;
+  const initialTitle = title.textContent;
+  const list = dialog.querySelector<HTMLElement>("[data-list]")!;
+  const status = list.querySelector<HTMLElement>("[data-version]")!;
+  const guide = dialog.querySelector<HTMLElement>("[data-guide]")!;
+  const repeat = guide.querySelector<HTMLAnchorElement>("a[data-file]")!;
+  const format = guide.querySelector<HTMLElement>("[data-steps]")!;
+  const hash = guide.querySelector<HTMLElement>("code")!;
+  const copy = guide.querySelector<HTMLButtonElement>("[data-copy]")!;
+  const feedback = guide.querySelector<HTMLElement>("[data-feedback]")!;
+  const picker = guide.querySelector("input")!;
+  const verify = guide.querySelector<HTMLButtonElement>("[data-verify]")!;
+  const result = guide.querySelector<HTMLElement>("[data-result]")!;
+  let size = 0;
+  let verification = 0;
+  let opener: HTMLElement | undefined;
+  let request = 0;
+
+  const rows = Array.from(list.querySelectorAll<HTMLAnchorElement>("a[data-platform]"), (link) => {
+    const row = link.closest<HTMLElement>(".option")!;
+    const button = row.querySelector("button")!;
+    const name = row.querySelector("strong")!;
+    const previous = row.querySelector<HTMLElement>("[data-previous]")!;
+    const platform = link.dataset.platform as Platform;
+
+    function showGuide(control: HTMLElement) {
+      // Giữ bản người dùng vừa chọn nếu danh sách cập nhật trong lúc đọc.
+      opener = control;
+      const filename = link.dataset.filename!;
+      const template = guide.querySelector<HTMLTemplateElement>(`template[data-kind="${guideFor(platform, filename)}"]`)!;
+      format.replaceChildren(template.content.cloneNode(true));
+      guide.querySelector<HTMLElement>("[data-name]")!.textContent = filename;
+      const warning = guide.querySelector("details")!;
+      warning.open = false;
+      warning.hidden = platform === "linux-x64";
+      for (const note of warning.querySelectorAll<HTMLElement>("[data-os]")) {
+        note.hidden = !platform.startsWith(note.dataset.os!);
+      }
+      hash.textContent = link.dataset.sha256!;
+      size = Number(link.dataset.size);
+      verify.disabled = false;
+      result.textContent = "";
+      feedback.textContent = "";
+      repeat.href = link.href;
+      repeat.querySelector("span")!.textContent = control === button ? "Download" : "Download again";
+      title.textContent = `Install on ${name.textContent}`;
+      list.hidden = true;
+      guide.hidden = false;
+      title.focus({ preventScroll: true });
+      dialog.scrollTop = 0;
+    }
+
+    button.addEventListener("click", () => showGuide(button));
+    link.addEventListener("click", () => showGuide(link));
+    return { row, link, platform, name, previous };
+  });
+
+  function showList() {
+    verification++;
+    title.textContent = initialTitle;
+    list.hidden = false;
+    guide.hidden = true;
+    dialog.scrollTop = 0;
+  }
+
+  guide.querySelector("[data-back]")!.addEventListener("click", () => {
+    showList();
+    if (opener && !opener.closest("[hidden]")) opener.focus();
+    else title.focus();
+  });
+
+  verify.addEventListener("click", () => {
+    verification++;
+    result.textContent = "";
+    picker.click();
+  });
+
+  picker.addEventListener("change", async () => {
+    const selected = picker.files?.[0];
+    picker.value = "";
+    if (!selected || guide.hidden || !dialog.open) return;
+    const id = ++verification;
+    verify.disabled = true;
+    result.textContent = "Checking file…";
+    const message = await checkInstaller(selected, size, hash.textContent!);
+    if (id !== verification || !dialog.open) return;
+    verify.disabled = false;
+    result.textContent = message;
+  });
+
+  copy.addEventListener("click", async () => {
+    const value = hash.textContent!;
+    try {
+      await navigator.clipboard.writeText(value);
+      if (hash.textContent === value) feedback.textContent = "Copied";
+    } catch {
+      if (hash.textContent !== value || guide.hidden || !dialog.open) return;
+      window.getSelection()?.selectAllChildren(hash);
+      feedback.textContent = "Select the code and copy it manually.";
+    }
+  });
 
   async function refresh() {
-    const hasLinks = [...links].some((link) => !link.hidden);
+    const id = ++request;
+    const hasLinks = rows.some(({ row }) => !row.hidden);
     if (!hasLinks) status.textContent = "Checking for downloads…";
     try {
       const { liveReleases } = await import("../lib/releases.ts");
       const releases = await liveReleases();
+      if (id !== request) return;
       const latest = releases[0];
       status.textContent = latest ? `Version ${latest.version}` : status.dataset.empty!;
-      for (const link of links) {
-        const available = releases.find((release) => release.assets.some((item) => item.platform === link.dataset.platform));
-        link.hidden = !available;
-        link.querySelector<HTMLElement>("[data-previous]")!.textContent =
-          available && available !== latest ? ` (v${available.version})` : "";
+      for (const { row, link, platform, name, previous } of rows) {
+        const item = downloadFor(releases, platform);
+        row.hidden = !item;
+        if (!item) {
+          link.removeAttribute("href");
+          continue;
+        }
+        name.textContent = item.label;
+        previous.textContent = item.previous;
+        link.href = item.file.url;
+        link.dataset.filename = item.file.filename;
+        link.dataset.size = String(item.file.size);
+        link.dataset.sha256 = item.file.sha256;
       }
+      const available = rows.some(({ row }) => !row.hidden);
+      if (latest && !available) status.textContent = "No downloads available for this version.";
+
+      // Giữ cả bản cũ nếu vẫn được công bố. Chỉ thu hồi hướng dẫn sau phản hồi thành công.
+      if (!dialog.open || guide.hidden) return;
+      const listed = releases.some((release) => release.status === "published" && release.assets.some(({ file }) =>
+        file.url === repeat.getAttribute("href") && file.sha256 === hash.textContent && file.size === size
+      ));
+      if (listed) return;
+      showList();
+      repeat.removeAttribute("href");
+      verify.disabled = true;
+      hash.textContent = "";
+      result.textContent = "";
+      status.textContent = available
+        ? "This file is no longer available. Choose another download below."
+        : "This file is no longer available. Please check back later.";
+      title.focus({ preventScroll: true });
     } catch {
-      if (!hasLinks) status.textContent = "Couldn’t load downloads. Check your connection and try again.";
+      if (id === request && !hasLinks) status.textContent = "Couldn’t load downloads. Check your connection and try again.";
     }
   }
 
   for (const button of document.querySelectorAll("[data-download]")) {
     button.addEventListener("click", () => {
-      downloads.showModal();
+      showList();
+      dialog.showModal();
       void refresh();
     });
   }

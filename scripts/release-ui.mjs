@@ -1,12 +1,13 @@
 // Chạy bằng Playwright cục bộ trên bản build LANDING_OFFLINE=1, không cần kết nối GitHub hay R2.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 const { chromium } = createRequire(import.meta.url)("playwright");
 const landing = process.env.LANDING_ORIGIN ?? "http://localhost:4321";
 const id = "12345678-1234-4123-a123-123456789012";
 const publishedAt = "2026-01-01T00:00:00.000Z";
 const platforms = ["macos-arm64", "macos-x64", "windows-x64", "linux-x64"];
-const release = (version, targets) => ({
+const release = (version, targets = platforms) => ({
   id,
   version,
   channel: "stable",
@@ -14,73 +15,262 @@ const release = (version, targets) => ({
   publishedAt,
   createdAt: publishedAt,
   changelog: "Release notes <img src=x onerror=alert(1)>",
-  assets: targets.map((platform) => ({
-    platform,
-    file: {
-      id,
-      filename: "example.zip",
-      contentType: "application/zip",
-      size: 10,
-      sha256: "0".repeat(64),
-      url: "https://example.test/unused.zip",
-    },
-  })),
+  assets: targets.map((platform) => {
+    const old = version === "0.1.0";
+    const extension = {
+      "macos-x64": "dmg",
+      "macos-arm64": "dmg",
+      "windows-x64": old ? "zip" : "exe",
+      "linux-x64": old ? "tar.gz" : "deb",
+    }[platform];
+    const filename = `Emotion-Studio-${version}-${platform}.${extension}`;
+    return {
+      platform,
+      file: {
+        id,
+        filename,
+        contentType: "application/octet-stream",
+        size: filename.length,
+        sha256: createHash("sha256").update(filename).digest("hex"),
+      },
+    };
+  }),
 });
 
 const browser = await chromium.launch({ channel: "chrome" });
 try {
-  for (const width of [375, 1440]) {
-    const page = await browser.newPage({ viewport: { width, height: 800 } });
-    page.setDefaultTimeout(5000);
-    let releases = [release("1.0.0", platforms.filter((platform) => platform !== "macos-x64"))];
-    await page.route("**/v1/apps/emotion-studio/releases", (route) =>
-      route.fulfill({
-        json: releases,
-        headers: { "Access-Control-Allow-Origin": "*" },
-      }),
-    );
+  for (const [width, height] of [[375, 812], [1440, 900], [320, 500]]) {
+    const page = await browser.newPage({ viewport: { width, height } });
+    page.setDefaultTimeout(12000);
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(String(error)));
+    page.on("request", (req) => {
+      if (req.method() !== "GET" || req.postDataBuffer()) errors.push(`Unexpected upload: ${req.url()}`);
+    });
+    const capture = async (name) => {
+      if (process.env.CAPTURE_DIR) await page.screenshot({ animations: "disabled", path: `${process.env.CAPTURE_DIR}/${name}-${width}.png` });
+    };
+    let releases = [release("0.1.0", platforms.filter((platform) => platform !== "macos-x64"))];
+    let hold;
+    let offline = false;
+    await page.route("**/v1/apps/emotion-studio/releases", async (route) => {
+      if (offline) return route.abort();
+      const api = new URL(route.request().url()).origin;
+      for (const item of releases) {
+        for (const { file } of item.assets) file.url ??= `${api}/files/${id}/${file.filename}`;
+      }
+      const json = structuredClone(releases);
+      await hold;
+      return route.fulfill({ json, headers: { "Access-Control-Allow-Origin": "*" } });
+    });
+    const requests = [];
+    await page.route("**/files/**", (route) => {
+      const url = route.request().url();
+      requests.push(url);
+      const filename = url.split("/").pop();
+      return route.fulfill({
+        contentType: "application/octet-stream",
+        headers: { "Content-Disposition": "attachment; filename*=UTF-8''" + filename },
+        body: filename,
+      });
+    });
     await page.goto(landing + "/");
     const open = () => page.locator("header [data-download]").click();
     const modal = page.locator("#downloads");
     const close = () => page.keyboard.press("Escape");
     const links = modal.locator("[data-platform]:visible");
+    const back = modal.locator("[data-back]");
+    const guide = modal.locator("[data-guide]");
+    const hash = guide.locator("code");
+    const copy = guide.locator("[data-copy]");
+    const retry = guide.locator("[data-file]");
+    const verify = guide.locator("[data-verify]");
+    const result = guide.locator("[data-result]");
+    const compare = async (content) => {
+      const [picker] = await Promise.all([page.waitForEvent("filechooser"), verify.click()]);
+      await picker.setFiles({ name: "local-test", mimeType: "application/octet-stream", buffer: Buffer.from(content) });
+    };
+    const fits = async () => assert.ok(await modal.evaluate((node) => node.scrollWidth <= node.clientWidth));
     await open();
-    await modal.getByText("Version 1.0.0").waitFor();
+    await modal.getByText("Version 0.1.0").waitFor();
     assert.equal(await links.count(), 3);
     const intel = modal.locator('[data-platform="macos-x64"]');
     assert.equal(await intel.isVisible(), false);
+    await modal.locator("#help-windows-x64").click();
+    await guide.getByText("Extract All").waitFor();
+    await back.click();
+    await modal.locator("#help-linux-x64").click();
+    await guide.getByText("Extract Here").waitFor();
     await close();
-    releases = [release("1.0.0", platforms)];
+
+    releases = [release("0.1.1")];
     await open();
-    await intel.waitFor();
-    assert.match(await intel.innerText(), /macOS \(Intel\)/);
+    await modal.getByText("Version 0.1.1").waitFor();
     assert.equal(await links.count(), 4);
-    for (const platform of platforms) {
+    await modal.locator("img").evaluate((img) => img.decode());
+    await capture("downloads");
+    const steps = ["Applications", "Applications", "Start menu", "App Center"];
+    for (const [index, { platform, file }] of releases[0].assets.entries()) {
       const link = modal.locator(`[data-platform="${platform}"]`);
-      assert.ok((await link.getAttribute("href")).endsWith("/v1/apps/emotion-studio/download/" + platform));
+      assert.equal(await link.getAttribute("href"), file.url);
       assert.ok(await link.isVisible());
-      await link.scrollIntoViewIfNeeded();
       assert.ok(await link.evaluate((node) => node.scrollWidth <= node.clientWidth));
+      const preview = modal.locator(`#help-${platform}`);
+      await preview.press("Enter");
+      assert.equal(requests.length, index);
+      assert.ok((await guide.locator("[data-steps]").innerText()).includes(steps[index]));
+      assert.equal(await hash.textContent(), file.sha256);
+      assert.equal(await retry.getAttribute("href"), file.url);
+      assert.equal(await guide.locator("[data-name]").textContent(), file.filename);
+      await fits();
+      await capture(platform);
+      if (platform === "windows-x64") {
+        await page.evaluate(() => {
+          window.reads = 0;
+          const read = File.prototype.arrayBuffer;
+          File.prototype.arrayBuffer = function () {
+            window.reads++;
+            return read.call(this);
+          };
+        });
+        await compare("wrong size");
+        await result.getByText(/doesn’t match/).waitFor();
+        assert.equal(await page.evaluate(() => window.reads), 0);
+        await compare(file.filename);
+        await result.getByText(/matches this release/).waitFor();
+        await capture("match");
+        await compare("x".repeat(file.size));
+        await result.getByText(/doesn’t match/).waitFor();
+        assert.equal(await page.evaluate(() => window.reads), 2);
+        await capture("mismatch");
+        await back.click();
+        await preview.press("Enter");
+        assert.equal(await result.textContent(), "");
+      }
+      if (platform !== "linux-x64") {
+        await guide.locator("summary").click();
+        await guide.getByText(platform === "windows-x64" ? "Run anyway" : "Open Anyway").waitFor();
+        await capture(platform + "-warning");
+      }
+      await page.evaluate(() => {
+        Object.defineProperty(navigator, "clipboard", {
+          configurable: true,
+          value: { writeText: async (value) => { window.copied = value; } },
+        });
+      });
+      await copy.click();
+      await guide.getByText("Copied", { exact: true }).waitFor();
+      assert.equal(await page.evaluate(() => window.copied), file.sha256);
+      await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { value: undefined }));
+      await copy.click();
+      await guide.getByText(/copy it manually/).waitFor();
+      assert.equal(await page.evaluate(() => window.getSelection().toString()), file.sha256);
+      await retry.scrollIntoViewIfNeeded();
+      assert.ok(await retry.isVisible());
+      await fits();
+      await back.click();
+      assert.ok(await preview.evaluate((node) => document.activeElement === node));
+      const [download] = await Promise.all([page.waitForEvent("download"), link.click()]);
+      assert.equal(download.suggestedFilename(), file.filename);
+      assert.equal(await hash.textContent(), file.sha256);
+      assert.equal(requests[index], file.url);
+      await back.click();
     }
-    assert.ok(await modal.evaluate((node) => node.scrollWidth <= node.clientWidth));
+    // Trả kết quả trễ sau khi quay lại và chọn nền tảng khác.
+    await modal.locator("#help-windows-x64").click();
+    await page.evaluate(() => {
+      const digest = crypto.subtle.digest.bind(crypto.subtle);
+      crypto.subtle.digest = async (...args) => {
+        const bytes = await digest(...args);
+        return new Promise((resolve) => { window.resume = () => resolve(bytes); });
+      };
+    });
+    await compare(releases[0].assets[2].file.filename);
+    await page.waitForFunction(() => window.resume);
+    await back.click();
+    await modal.locator("#help-linux-x64").click();
+    await page.evaluate(() => window.resume());
+    assert.equal(await result.textContent(), "");
     await close();
-    releases.unshift(release("1.0.1", ["linux-x64"]));
+
+    // Phản hồi đến trễ không được đổi file và mã kiểm tra của hướng dẫn đang mở.
+    let resume;
+    hold = new Promise((resolve) => { resume = resolve; });
+    releases.unshift(release("0.1.2", ["linux-x64"]));
     await open();
-    await modal.getByText("Version 1.0.1").waitFor();
+    const selected = releases[1].assets.at(-1).file;
+    await modal.locator("#help-linux-x64").click();
+    resume();
+    await modal.getByText("Version 0.1.2").waitFor({ state: "attached" });
+    assert.equal(await retry.getAttribute("href"), selected.url);
+    assert.equal(await hash.textContent(), selected.sha256);
+    const [again] = await Promise.all([page.waitForEvent("download"), retry.click()]);
+    assert.equal(again.suggestedFilename(), selected.filename);
+    await back.click();
     assert.equal(await links.count(), 4);
-    assert.match(await modal.locator('[data-platform="windows-x64"]').innerText(), /v1\.0\.0/);
-    assert.match(await intel.innerText(), /v1\.0\.0/);
+    assert.match(await modal.locator("#windows-x64 + [data-previous]").innerText(), /v0\.1\.1/);
+    assert.match(await modal.locator("#macos-x64 + [data-previous]").innerText(), /v0\.1\.1/);
+    await close();
+    offline = true;
+    await open();
+    await modal.locator("#help-linux-x64").click();
+    assert.equal(await hash.textContent(), releases[0].assets[0].file.sha256);
+    await close();
+    offline = false;
+
+    // API xác nhận đã gỡ bản đang đọc, kể cả khi mã kiểm tra trả về sau đó.
+    const published = releases;
+    hold = new Promise((resolve) => { resume = resolve; });
+    releases = [];
+    await open();
+    await modal.locator("#help-linux-x64").click();
+    await page.evaluate(() => { delete window.resume; });
+    await compare(published[0].assets[0].file.filename);
+    await page.waitForFunction(() => window.resume);
+    resume();
+    await modal.getByText(/no longer available/).waitFor();
+    await page.evaluate(() => window.resume());
+    assert.equal(await retry.getAttribute("href"), null);
+    assert.ok(await verify.isDisabled());
+    assert.equal(await result.textContent(), "");
+    assert.equal(await links.count(), 0);
+    await close();
+    releases = published;
+    await open();
+    await modal.getByText("Version 0.1.2").waitFor();
+    await close();
+
+    // Cùng nền tảng, cùng địa chỉ nhưng khác SHA-256 cũng cần chọn lại.
+    hold = new Promise((resolve) => { resume = resolve; });
+    releases = structuredClone(published);
+    releases[0].assets[0].file.sha256 = "f".repeat(64);
+    await open();
+    await modal.locator("#help-linux-x64").click();
+    resume();
+    await modal.getByText(/no longer available/).waitFor();
+    assert.equal(await links.count(), 4);
+    await modal.locator("#help-linux-x64").click();
+    assert.equal(await hash.textContent(), "f".repeat(64));
+    assert.ok(await verify.isEnabled());
     await close();
     await page.goto(landing + "/changelog/");
-    await page.getByRole("heading", { name: "1.0.1" }).waitFor();
+    await page.getByRole("heading", { name: "0.1.2" }).waitFor();
     assert.equal(await page.locator("[data-releases] article").count(), 2);
     assert.equal(await page.locator("[data-releases] img").count(), 0);
+    releases = [release("0.1.3", ["windows-x64", "linux-x64"])];
+    releases[0].assets[0].file.url = "https://example.test/next.exe";
+    releases[0].assets[1].file.sha256 = "incomplete";
+    await open();
+    await modal.getByText("No downloads available for this version.").waitFor();
+    assert.equal(await links.count(), 0);
+    await close();
     releases = [];
     await open();
     await modal.getByText(/preparing the first release/).waitFor();
     assert.equal(await links.count(), 0);
+    assert.deepEqual(errors, []);
     await page.close();
-    console.log(`✓ ${width}px: tải file, bổ sung nền tảng, lịch sử và gỡ bản phát hành`);
+    console.log(`✓ ${width}px: tải file, hướng dẫn, sao chép, dự phòng, lịch sử và gỡ bản phát hành`);
   }
 } finally {
   await browser.close();
