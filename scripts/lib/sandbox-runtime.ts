@@ -38,7 +38,7 @@ export async function serveVars(dir: string, contents: string, signal: AbortSign
   }
 }
 
-export function sandboxEnv(dir: string, source: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+export function sandboxEnv(dir: string, source: NodeJS.ProcessEnv, session = dir): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(source)) {
     if (!/^(?:EMOTION_|POLAR_|CLOUDFLARE_|CF_|AI_|BETTER_AUTH_|RUNE_|NODE_ENV$|VITE_)/i.test(key)) env[key] = value;
@@ -48,7 +48,7 @@ export function sandboxEnv(dir: string, source: NodeJS.ProcessEnv): NodeJS.Proce
     NODE_ENV: "development",
     EMOTION_STUDIO_POLAR_SANDBOX: "1",
     DEV_STATE_DIR: join(dir, "worker"),
-    CLOUDFLARE_DEV_REGISTRY_PATH: join(dir, "registry"),
+    CLOUDFLARE_DEV_REGISTRY_PATH: join(session, "registry"),
     DEV_PORT_OFFSET: "300",
     API_PORT: "8787",
     CMS_PORT: "5173",

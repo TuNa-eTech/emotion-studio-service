@@ -96,7 +96,8 @@ async function privateVars(dir: string, polar: PreparedPolar) {
 }
 
 async function launch(group: SandboxProcesses, dir: string, vars: string) {
-  const env = sandboxEnv(dir, process.env);
+  // D1 được giữ lại, còn địa chỉ tiến trình Worker chỉ có giá trị trong phiên hiện tại.
+  const env = sandboxEnv(dir, process.env, vars);
   const { polar } = environmentFor("development");
   if (polar.environment !== "sandbox" || !polar.enabled) throw new Error("Cấu hình development phải bật Polar Sandbox.");
   console.log("Đang kiểm tra Polar Sandbox và quyền đọc sản phẩm…");
@@ -111,10 +112,10 @@ async function launch(group: SandboxProcesses, dir: string, vars: string) {
   await checkPorts();
   group.provideVars(vars, await privateVars(dir, prepared));
   group.start("API", "pnpm", ["dev:api"], { env: { ...env, EMOTION_SANDBOX_ENV_DIR: vars } });
-  group.start("CMS", "pnpm", ["dev:cms"], { env });
   await waitFor("API local", async () => !!(await local(`${api}/health`)), group.signal);
   const info = (await (await local(`${api}/openapi.json`))?.json()) as { servers?: { url?: string }[] } | undefined;
   if (info?.servers?.[0]?.url !== api) throw new Error("Địa chỉ API không khớp với Sandbox.");
+  group.start("CMS", "pnpm", ["dev:cms"], { env });
   await waitFor("CMS local", async () => !!(await local(`${cms}/api/me`)), group.signal);
   console.log("Đang kết nối webhook và đối chiếu giá với Polar Sandbox…");
   await startListener(group, prepared);

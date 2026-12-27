@@ -56,6 +56,13 @@ test("đặt cổng cố định và registry riêng, không truyền cấu hìn
   assert.equal(source.EMOTION_STUDIO_API, "https://api.emotionstudio.dev");
 });
 
+test("khởi động lại sau Ctrl+C dùng cùng D1 nhưng không đọc danh bạ Worker cũ", () => {
+  const first = sandboxEnv("/private", source, "/session-a");
+  const next = sandboxEnv("/private", source, "/session-b");
+  assert.equal(first.DEV_STATE_DIR, next.DEV_STATE_DIR);
+  assert.notEqual(first.CLOUDFLARE_DEV_REGISTRY_PATH, next.CLOUDFLARE_DEV_REGISTRY_PATH);
+});
+
 test("app thử dùng HOME, dự án, thiết lập và API riêng nhưng vẫn dùng được Rust của máy", () => {
   const app = desktopEnv("/private", source);
   assert.equal(app.HOME, "/private/desktop");
