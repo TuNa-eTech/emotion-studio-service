@@ -140,6 +140,18 @@ Những điều phải giữ khi sửa phần này:
 
 ### Kiểm thử thanh toán với Polar Sandbox
 
+#### Chạy từ desktop trên macOS
+
+Chạy `pnpm install --frozen-lockfile` trong repo service. Đăng nhập Polar Sandbox một lần bằng `npx --yes @polar-sh/cli@3.8.1 auth login --sandbox`. Worker cần token Sandbox cho tổ chức trong `config/environments.ts`, với các quyền nêu trong `apps/api/.dev.vars.example`. Bộ chạy ưu tiên `EMOTION_POLAR_SANDBOX_TOKEN`, sau đó đến đường dẫn `EMOTION_POLAR_SANDBOX_TOKEN_FILE` (tệp riêng của bạn, quyền 600), cuối cùng là `POLAR_ACCESS_TOKEN` trong `apps/api/.dev.vars`. Không đưa token vào Git.
+
+Trong repo `emotion-studio` cùng thư mục cha, chạy `cargo xtask dev-sandbox --check` để kiểm tra kết nối, listener, đăng nhập thiết bị, ví Free và quyền mua bằng USD trên D1 tạm. Bộ chạy gửi một sự kiện `sandbox.ping` có chữ ký thẳng đến Worker local để kiểm tra khóa webhook. Lệnh này không tạo checkout.
+
+Chạy `cargo xtask dev-sandbox` để mở editor với D1 riêng được giữ qua các lần chạy. Bộ chạy chỉ mở bán ở CMS local sau khi đối chiếu hai sản phẩm Sandbox và bảng giá mặc định. Khi có xung đột, kiểm tra [Thanh toán](http://localhost:5473/apps/emotion-studio/billing) trong phiên local với cùng D1 trước khi thử lại.
+
+Giữ các cổng 9087, 5473, 4621, 9529 và 9530 trên localhost. Không chia sẻ các cổng ra mạng vì mã đăng nhập cố định là `000000` và khóa webhook của CLI chỉ dành cho thử nghiệm. Thoát app hoặc nhấn `Ctrl+C` để dừng cả listener và xóa tệp biến môi trường tạm. Dùng thẻ thử ở bước 5 dưới đây.
+
+#### Chạy thủ công từng dịch vụ
+
 Các test tự động dùng dữ liệu từ `apps/api/test/fixtures/polar-events.ts`. Để kiểm tra một lần thanh toán qua Checkout và webhook thực sự, dùng **Polar Sandbox** với Worker local, tài khoản thử và D1 riêng. Giữ nguyên cấu hình staging và production.
 
 1. Đặt `POLAR_ENVIRONMENT=sandbox` cho Polar CLI. Dùng `polar auth whoami --json` để kiểm tra môi trường và tổ chức so với `config/environments.ts`. Nếu cần, đăng nhập bằng `polar auth login --sandbox`. Với máy chưa cài CLI có thể dùng `npx --yes @polar-sh/cli@3.8.1` thay cho lệnh `polar`.

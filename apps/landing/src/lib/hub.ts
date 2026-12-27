@@ -11,6 +11,7 @@ export const apiOrigin = __APP_HUB_API_ORIGIN__;
 
 /** Chưa điền cấu hình thì chỉ còn cách đăng nhập bằng mã qua email. */
 export const firebaseConfig = __APP_HUB_FIREBASE__.apiKey ? __APP_HUB_FIREBASE__ : undefined;
+export const polarSandbox = apiOrigin === "http://localhost:9087" && !firebaseConfig;
 
 export const PLATFORM_NAMES: Record<Platform, string> = {
   "macos-arm64": "macOS (Apple silicon)",

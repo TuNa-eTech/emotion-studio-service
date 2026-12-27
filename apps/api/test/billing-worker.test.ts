@@ -376,6 +376,17 @@ it("chặn truy cập ẩn danh, sai chủ phiên và không cấp cổng khách
   expect((await access(shop)).plan).toBe("free");
 });
 
+it("xác minh webhook thử của dev-sandbox mà không ghi sự kiện hoặc cấp credit", async () => {
+  const body = JSON.stringify({ type: "sandbox.ping", timestamp: new Date().toISOString(), data: {} });
+  const headers = await sign(body);
+  const events = await db.select().from(billingEvents);
+  const entries = await db.select().from(creditEntries);
+  expect((await call(webhook, { method: "POST", body: body + " ", headers })).status).toBe(403);
+  expect((await call(webhook, { method: "POST", body, headers })).status).toBe(202);
+  expect(await db.select().from(billingEvents)).toEqual(events);
+  expect(await db.select().from(creditEntries)).toEqual(entries);
+});
+
 it("kiểm tra chữ ký trên nguyên văn UTF-8, không lộ dữ liệu và không nhận giao dịch khi tắt", async () => {
   const shop = await openWorkerShop();
   const step = replay(shop, await buy(shop, "pro"))(proOrder[1]);

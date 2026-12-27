@@ -1,11 +1,12 @@
 ---
 import Base from "../layouts/Base.astro";
 import SignIn from "../components/SignIn.astro";
+import { polarSandbox } from "../lib/hub.ts";
 ---
 
 <Base title="Desktop sign-in | Emotion Studio" description="Confirm your sign-in to the Emotion Studio desktop app." noindex device>
   <div class="panel">
-    <h1>Sign in to the desktop app</h1>
+    <h1>{polarSandbox ? "Sign in to the Polar Sandbox editor" : "Sign in to the desktop app"}</h1>
     <SignIn id="device">
       <form data-step="code">
         <label for="code">Code shown in the app</label>
@@ -29,9 +30,15 @@ import SignIn from "../components/SignIn.astro";
       </form>
 
       <div data-step="approved" hidden>
-        <p>You’re signed in. We’re taking you back to <strong data-client></strong>.</p>
-        <p class="muted">If the app doesn’t open, use the button below. You can close this page afterwards.</p>
-        <a class="button" data-open>Open the app</a>
+        {polarSandbox ? (
+          <p>You’re signed in. Return to the Sandbox window in Emotion Studio.</p>
+        ) : (
+          <>
+            <p>You’re signed in. We’re taking you back to <strong data-client></strong>.</p>
+            <p class="muted">If the app doesn’t open, use the button below. You can close this page afterwards.</p>
+            <a class="button" data-open>Open the app</a>
+          </>
+        )}
       </div>
       <p data-step="denied" hidden>Sign-in denied. The app can no longer use this code to sign in.</p>
     </SignIn>
@@ -71,7 +78,7 @@ import SignIn from "../components/SignIn.astro";
 
   const root = document.querySelector<HTMLElement>("#device")!;
   const codeInput = root.querySelector<HTMLInputElement>("#code")!;
-  const openLink = root.querySelector<HTMLAnchorElement>("[data-open]")!;
+  const openLink = root.querySelector<HTMLAnchorElement>("[data-open]");
   let userCode = "";
 
   async function deviceClient() {
@@ -91,8 +98,10 @@ import SignIn from "../components/SignIn.astro";
       throw error;
     });
     auth.setText("[data-client]", client.name);
-    openLink.href = client.link;
-    openLink.textContent = `Open ${client.name}`;
+    if (openLink) {
+      openLink.href = client.link;
+      openLink.textContent = `Open ${client.name}`;
+    }
     auth.setText("[data-account]", email);
     auth.setText("[data-code]", userCode);
     auth.show("confirm");
@@ -116,7 +125,7 @@ import SignIn from "../components/SignIn.astro";
     const approve = action === "approve";
     await auth.call(approve ? "/device/approve" : "/device/deny", { userCode });
     auth.show(approve ? "approved" : "denied");
-    if (approve) location.assign(openLink.href);
+    if (approve && openLink) location.assign(openLink.href);
   });
 
   // App mở trang kèm mã thì khỏi bấm Continue. Vẫn phải tự bấm Approve, vì ai cũng gửi được link này.

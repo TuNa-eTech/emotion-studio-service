@@ -1,6 +1,6 @@
 ---
 import GoogleIcon from "./GoogleIcon.astro";
-import { apiOrigin, firebaseConfig } from "../lib/hub.ts";
+import { apiOrigin, firebaseConfig, polarSandbox } from "../lib/hub.ts";
 
 interface Props {
   id: string;
@@ -47,16 +47,20 @@ interface Props {
   <form data-step="email" hidden>
     <label for="email">Email address</label>
     <input id="email" name="email" type="email" autocomplete="email" required />
-    <p class="muted">We’ll email you a six-digit code. If you’re new to Emotion Studio, we’ll create an account for you.</p>
-    <button class="button">Send code</button>
+    <p class="muted">
+      {polarSandbox
+        ? "Polar Sandbox uses code 000000. Use a test email you control. No sign-in email will be sent."
+        : "We’ll email you a six-digit code. If you’re new to Emotion Studio, we’ll create an account for you."}
+    </p>
+    <button class="button">{polarSandbox ? "Continue" : "Send code"}</button>
     <button class="link" value="back" formnovalidate hidden>Back to sign in</button>
   </form>
 
   <form data-step="otp" hidden>
-    <label for="otp">Six-digit code from your email</label>
+    <label for="otp">{polarSandbox ? "Enter sandbox code 000000" : "Six-digit code from your email"}</label>
     <input id="otp" name="otp" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required />
     <button class="button">Sign in</button>
-    <button class="link" value="back" formnovalidate>Change email or request a new code</button>
+    <button class="link" value="back" formnovalidate>{polarSandbox ? "Change email" : "Change email or request a new code"}</button>
   </form>
 
   <slot />

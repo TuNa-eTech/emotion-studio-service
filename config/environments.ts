@@ -68,7 +68,8 @@ const local = {
   cmsOrigin: `http://localhost:${devPorts.cms}`,
   emailFrom: "login@emotionstudio.dev",
   access: { teamDomain: "", aud: "" },
-  firebase,
+  // Dùng mã đăng nhập local trong cửa sổ thử thanh toán, tránh đăng nhập Firebase thật.
+  firebase: process.env["EMOTION_STUDIO_POLAR_SANDBOX"] === "1" ? { projectId: "", apiKey: "", authDomain: "" } : firebase,
   studioSecretsEnabled: true,
   polar: { ...polarSandbox, enabled: true },
 } satisfies Partial<Environment>;
