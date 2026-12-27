@@ -14,6 +14,12 @@ const { privateKey, publicKey } = await generateKeyPair("RS256");
 const jwk = { ...(await exportJWK(publicKey)), kid: "test" };
 const contents = "abc";
 const digest = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+const intel = (version: string) => ({
+  platform: "macos-x64",
+  filename: `Emotion-Studio-${version}-macos-x64.dmg`,
+  size: contents.length,
+  sha256: digest,
+});
 function manifest(version: string) {
   return {
     tag: "v" + version,
@@ -125,6 +131,8 @@ describe("nhận bản phát hành qua GitHub Actions", () => {
       { ...body, assets: [body.assets[0]!, body.assets[0]!] },
       { ...body, assets: manifest("1.1.0").assets },
       { ...body, assets: [{ ...body.assets[0]!, filename: "../x.zip" }] },
+      { ...body, assets: [{ ...intel("1.0.0"), filename: body.assets[0]!.filename }] },
+      { ...body, assets: [{ ...intel("1.0.0"), filename: "Emotion-Studio-1.0.0-macos-x64.exe" }] },
     ])
       expect((await publish(other)).status).toBe(400);
     expect(calls).toHaveLength(0);
@@ -144,13 +152,14 @@ describe("nhận bản phát hành qua GitHub Actions", () => {
     expect((await env.FILES.list({ prefix: "emotion-studio/github/v2.0.0/" })).objects).toHaveLength(0);
   });
 
-  it("công bố ba file cùng lúc, tải lại đúng nội dung và không nhân đôi khi chạy lại", async () => {
+  it("công bố bốn file cùng lúc, tải lại đúng nội dung và không nhân đôi khi chạy lại", async () => {
     const body = manifest("3.0.0");
+    body.assets.push(intel("3.0.0"));
     const response = await publish(body);
     const data = await response.json<Release>();
     expect(response.status, JSON.stringify(data)).toBe(200);
     expect(data).toMatchObject({ version: "3.0.0", status: "published", channel: "stable" });
-    expect(data.assets).toHaveLength(3);
+    expect(data.assets).toHaveLength(4);
     for (const { platform, file } of data.assets) {
       const redirect = await publicFetch(path + "/download/" + platform);
       expect(redirect.headers.get("Location")).toBe(file.url);
@@ -206,5 +215,67 @@ describe("nhận bản phát hành qua GitHub Actions", () => {
     expect(release.assets).toEqual(partial.assets);
     expect(release.status).toBe("draft");
     expect((await env.FILES.list({ prefix: "emotion-studio/github/v7.0.0/" })).objects).toHaveLength(1);
+  });
+
+  it("chỉ cho workflow_dispatch trên main bổ sung đúng DMG Intel vào bản GitHub v0.1.0 đã đủ ba file", async () => {
+    const version = "0.1.0";
+    const original = manifest(version);
+    const extra = { tag: original.tag, changelog: "", assets: [intel(version)] };
+    const workflow = repo + "/.github/workflows/release.yml@refs/heads/main";
+    const main = {
+      event_name: "workflow_dispatch",
+      ref_type: "branch",
+      ref: "refs/heads/main",
+      workflow_ref: workflow,
+      job_workflow_ref: workflow,
+    };
+    const auth = "Bearer " + (await token(extra.tag, main));
+    for (const claims of [
+      { ref: "refs/heads/elsewhere" },
+      { ref_type: "tag" },
+      { event_name: "push" },
+      { repository_id: "1" },
+      { repository_owner_id: "2" },
+      { workflow_ref: "other" },
+      { job_workflow_ref: "other" },
+    ]) {
+      const invalid = await token(extra.tag, { ...main, ...claims });
+      expect((await publish(extra, "Bearer " + invalid)).status).toBe(403);
+    }
+    for (const other of [
+      original,
+      { ...extra, assets: [original.assets[0]!] },
+      { ...extra, assets: [...original.assets, ...extra.assets] },
+      { ...extra, tag: "v0.1.1", assets: [intel("0.1.1")] },
+    ]) {
+      expect((await publish(other, auth)).status).toBe(403);
+    }
+    expect((await publish(extra, auth)).status).toBe(409);
+    expect(calls).toHaveLength(0);
+    await publish({ ...original, assets: original.assets.slice(0, 2) });
+    calls.length = 0;
+    expect((await publish(extra, auth)).status).toBe(409);
+    expect(calls).toHaveLength(0);
+
+    const previous = await (await publish(original)).json<Release>();
+    expect(previous.assets).toHaveLength(3);
+    calls.length = 0;
+    const response = await publish(extra, auth);
+    expect(response.status).toBe(200);
+    const result = await response.json<Release>();
+    expect(result).toEqual({ ...previous, assets: expect.arrayContaining(previous.assets) });
+    expect(result.assets).toHaveLength(4);
+    expect(calls).toHaveLength(2);
+    expect(calls[0]).toBe(`https://github.com/${repo}/releases/download/v0.1.0/${extra.assets[0]!.filename}`);
+    const link = await publicFetch(path + "/download/macos-x64");
+    expect(link.headers.get("Location")).toContain(extra.assets[0]!.filename);
+    expect(await admin("GET", `/apps/${app}/releases/${result.id}`)).toEqual(result);
+    calls.length = 0;
+    expect(await (await publish(extra, auth)).json()).toEqual(result);
+    expect(await (await publish(original)).json()).toEqual(result);
+    expect((await publish({ ...extra, assets: [{ ...intel(version), size: 4 }] }, auth)).status).toBe(409);
+    await admin("PATCH", `/apps/${app}/releases/${result.id}`, { status: "draft" });
+    expect((await publish(extra, auth)).status).toBe(409);
+    expect(calls).toHaveLength(0);
   });
 });

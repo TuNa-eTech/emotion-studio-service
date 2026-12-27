@@ -37,6 +37,7 @@ export type CreateRelease = z.infer<typeof CreateRelease>;
 
 const extensions = {
   "macos-arm64": [".dmg", ".zip"],
+  "macos-x64": [".dmg"],
   "windows-x64": [".zip", ".exe", ".msi"],
   "linux-x64": [".tar.gz", ".zip", ".AppImage", ".deb"],
 };
@@ -51,14 +52,14 @@ export const GitHubRelease = z
     assets: z
       .array(
         z.strictObject({
-          platform: Platform.exclude(["macos-x64"]),
+          platform: Platform,
           filename: CreateUpload.shape.filename,
           sha256: CreateUpload.shape.sha256,
           size: CreateUpload.shape.size.max(2 * 1024 * 1024 * 1024),
         }),
       )
       .min(1)
-      .max(3),
+      .max(Platform.options.length),
   })
   .refine(({ assets }) => new Set(assets.map(({ platform }) => platform)).size === assets.length, "Trùng nền tảng")
   .refine(

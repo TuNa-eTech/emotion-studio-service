@@ -30,7 +30,7 @@ githubReleaseRoutes.openapi(
   }),
   async (c) => {
     const manifest = c.req.valid("json");
-    await verifyReleaseWorkflow(c.req.header("Authorization"), manifest.tag);
-    return c.json(await publishGitHubRelease(c.env, c.var.db, manifest), 200);
+    const source = await verifyReleaseWorkflow(c.req.header("Authorization"), manifest);
+    return c.json(await publishGitHubRelease(c.env, c.var.db, manifest, source), 200);
   },
 );
