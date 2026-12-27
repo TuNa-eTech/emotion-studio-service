@@ -84,7 +84,7 @@ Job phát hành trong `TuNa-eTech/emotion-studio/.github/workflows/release.yml` 
 
 Nội dung JSON theo schema `GitHubRelease` gồm `tag` dạng `v1.2.3`, `changelog` và `assets`. Mỗi file có `platform`, `filename`, `size` tính bằng byte và `sha256` gồm 64 chữ số hex thường. Ví dụ tên chuẩn là `Emotion-Studio-1.2.3-macos-arm64.dmg`, `Emotion-Studio-1.2.3-macos-x64.dmg`, `Emotion-Studio-1.2.3-windows-x64.zip` và `Emotion-Studio-1.2.3-linux-x64.tar.gz`.
 
-Riêng tag `v0.1.0` có workflow cũ chỉ đóng gói ba nền tảng. Để bổ sung Mac Intel mà không thay đổi tag, API cho phép `workflow_dispatch` của đúng `release.yml` trên `refs/heads/main` gửi riêng `Emotion-Studio-0.1.0-macos-x64.dmg`. Bản ổn định trên CMS phải còn công khai và có đủ ba file gốc do workflow GitHub tạo. Quyền này không cho tạo phiên bản, sửa ghi chú, thay thế file, công bố lại hoặc phát hành phiên bản khác.
+Chỉ lượt chạy trên đúng tag `refs/tags/vX.Y.Z` mới có quyền công bố hoặc bổ sung file cho phiên bản đó. API từ chối yêu cầu từ mọi nhánh, kể cả `workflow_dispatch` trên `main`.
 
 Worker tự tạo URL GitHub, truyền thẳng từng file tới R2 và yêu cầu kiểm tra SHA-256. D1 chỉ công bố sau khi xác minh đủ các file trong yêu cầu. Gửi lại cùng bộ file trả về cùng phiên bản. Có thể bổ sung nền tảng còn thiếu cho bản do workflow tạo mà vẫn giữ ngày công bố và ghi chú hiện tại. Khi CMS gỡ bản xuống, workflow không được tự khôi phục. Nếu bị ngắt sau khi ghi R2 và chưa rõ D1 đã commit chưa, chạy lại cùng tag rồi đối chiếu các khóa trong `emotion-studio/github/{tag}/` với bảng `files` trước khi dọn file dư.
 

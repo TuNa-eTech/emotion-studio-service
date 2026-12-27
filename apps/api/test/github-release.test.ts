@@ -217,65 +217,23 @@ describe("nhận bản phát hành qua GitHub Actions", () => {
     expect((await env.FILES.list({ prefix: "emotion-studio/github/v7.0.0/" })).objects).toHaveLength(1);
   });
 
-  it("chỉ cho workflow_dispatch trên main bổ sung đúng DMG Intel vào bản GitHub v0.1.0 đã đủ ba file", async () => {
-    const version = "0.1.0";
-    const original = manifest(version);
-    const extra = { tag: original.tag, changelog: "", assets: [intel(version)] };
-    const workflow = repo + "/.github/workflows/release.yml@refs/heads/main";
-    const main = {
-      event_name: "workflow_dispatch",
-      ref_type: "branch",
-      ref: "refs/heads/main",
-      workflow_ref: workflow,
-      job_workflow_ref: workflow,
-    };
-    const auth = "Bearer " + (await token(extra.tag, main));
-    for (const claims of [
-      { ref: "refs/heads/elsewhere" },
-      { ref_type: "tag" },
-      { event_name: "push" },
-      { repository_id: "1" },
-      { repository_owner_id: "2" },
-      { workflow_ref: "other" },
-      { job_workflow_ref: "other" },
-    ]) {
-      const invalid = await token(extra.tag, { ...main, ...claims });
-      expect((await publish(extra, "Bearer " + invalid)).status).toBe(403);
-    }
-    for (const other of [
-      original,
-      { ...extra, assets: [original.assets[0]!] },
-      { ...extra, assets: [...original.assets, ...extra.assets] },
-      { ...extra, tag: "v0.1.1", assets: [intel("0.1.1")] },
-    ]) {
-      expect((await publish(other, auth)).status).toBe(403);
-    }
-    expect((await publish(extra, auth)).status).toBe(409);
-    expect(calls).toHaveLength(0);
-    await publish({ ...original, assets: original.assets.slice(0, 2) });
-    calls.length = 0;
-    expect((await publish(extra, auth)).status).toBe(409);
-    expect(calls).toHaveLength(0);
-
+  it("từ chối workflow_dispatch trên main bổ sung DMG Intel vào bản đã công bố", async () => {
+    const original = manifest("0.1.0");
     const previous = await (await publish(original)).json<Release>();
     expect(previous.assets).toHaveLength(3);
     calls.length = 0;
-    const response = await publish(extra, auth);
-    expect(response.status).toBe(200);
-    const result = await response.json<Release>();
-    expect(result).toEqual({ ...previous, assets: expect.arrayContaining(previous.assets) });
-    expect(result.assets).toHaveLength(4);
-    expect(calls).toHaveLength(2);
-    expect(calls[0]).toBe(`https://github.com/${repo}/releases/download/v0.1.0/${extra.assets[0]!.filename}`);
-    const link = await publicFetch(path + "/download/macos-x64");
-    expect(link.headers.get("Location")).toContain(extra.assets[0]!.filename);
-    expect(await admin("GET", `/apps/${app}/releases/${result.id}`)).toEqual(result);
-    calls.length = 0;
-    expect(await (await publish(extra, auth)).json()).toEqual(result);
-    expect(await (await publish(original)).json()).toEqual(result);
-    expect((await publish({ ...extra, assets: [{ ...intel(version), size: 4 }] }, auth)).status).toBe(409);
-    await admin("PATCH", `/apps/${app}/releases/${result.id}`, { status: "draft" });
-    expect((await publish(extra, auth)).status).toBe(409);
+    const ref = "refs/heads/main";
+    const workflow = repo + "/.github/workflows/release.yml@" + ref;
+    const branch = await token(original.tag, {
+      event_name: "workflow_dispatch",
+      ref_type: "branch",
+      ref,
+      workflow_ref: workflow,
+      job_workflow_ref: workflow,
+    });
+    const extra = { tag: original.tag, changelog: "", assets: [intel("0.1.0")] };
+    expect((await publish(extra, "Bearer " + branch)).status).toBe(403);
     expect(calls).toHaveLength(0);
+    expect(await admin("GET", `/apps/${app}/releases/${previous.id}`)).toEqual(previous);
   });
 });
