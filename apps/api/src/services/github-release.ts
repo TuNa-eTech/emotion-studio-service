@@ -1,6 +1,6 @@
 import type { GitHubRelease } from "@app-hub/contracts";
 import { and, eq, sql } from "drizzle-orm";
-import { repository } from "../auth/github.ts";
+import { repository, type ReleaseSource } from "../auth/github.ts";
 import type { Db } from "../db/client.ts";
 import { files, releaseAssets, releases } from "../db/schema/index.ts";
 import { AppError, isUniqueViolation } from "../lib/errors.ts";
@@ -72,7 +72,7 @@ async function store(env: Env, tag: string, asset: Asset, key: string) {
 }
 
 /** Không sửa file cũ, bản nháp, bản do CMS tạo hay bản đã bị gỡ xuống. */
-async function inspect(db: Db, appId: string, manifest: GitHubRelease) {
+async function inspect(db: Db, appId: string, manifest: GitHubRelease, source: ReleaseSource) {
   const version = manifest.tag.slice(1);
   const release = await db
     .select()
@@ -80,7 +80,10 @@ async function inspect(db: Db, appId: string, manifest: GitHubRelease) {
     .where(and(eq(releases.appId, appId), eq(releases.version, version)))
     .get();
   const uploadedBy = `github:${repository}@${manifest.tag}`;
-  if (!release) return { release, uploadedBy, pending: manifest.assets };
+  if (!release) {
+    if (source === "intel-supplement") throw new AppError("conflict", "Chưa có bản phát hành gốc");
+    return { release, uploadedBy, pending: manifest.assets };
+  }
   const existing = await db
     .select({ platform: releaseAssets.platform, file: files })
     .from(releaseAssets)
@@ -94,6 +97,12 @@ async function inspect(db: Db, appId: string, manifest: GitHubRelease) {
   ) {
     throw new AppError("conflict", "Phiên bản này đã có trong CMS và không thể cập nhật qua GitHub");
   }
+  if (
+    source === "intel-supplement" &&
+    !["macos-arm64", "windows-x64", "linux-x64"].every((name) => existing.some(({ platform }) => platform === name))
+  ) {
+    throw new AppError("conflict", "Cần đủ ba file gốc trước khi bổ sung bản Mac Intel");
+  }
   const pending = manifest.assets.filter((asset) => {
     const file = existing.find(({ platform }) => platform === asset.platform)?.file;
     if (!file) return true;
@@ -105,9 +114,9 @@ async function inspect(db: Db, appId: string, manifest: GitHubRelease) {
   return { release, uploadedBy, pending };
 }
 
-export async function publishGitHubRelease(env: Env, db: Db, manifest: GitHubRelease) {
+export async function publishGitHubRelease(env: Env, db: Db, manifest: GitHubRelease, source: ReleaseSource) {
   const { id: appId } = await requireApp(db, slug);
-  const { release, uploadedBy, pending } = await inspect(db, appId, manifest);
+  const { release, uploadedBy, pending } = await inspect(db, appId, manifest, source);
   if (release && !pending.length) return getRelease(db, appId, release.id, env.API_ORIGIN);
   const id = release?.id ?? crypto.randomUUID();
   const staged = pending.map((asset) => {
@@ -162,7 +171,7 @@ export async function publishGitHubRelease(env: Env, db: Db, manifest: GitHubRel
     // Mất phản hồi D1 chưa chắc là rollback. Chỉ dọn file khi biết chắc không có bản ghi.
     if (isUniqueViolation(error) || (error instanceof Error && error.message.includes("NOT NULL constraint failed"))) {
       await cleanup();
-      const winner = await inspect(db, appId, manifest);
+      const winner = await inspect(db, appId, manifest, source);
       if (winner.release && !winner.pending.length) return getRelease(db, appId, winner.release.id, env.API_ORIGIN);
       throw new AppError("conflict", "Phiên bản vừa thay đổi, hãy thử lại");
     }
