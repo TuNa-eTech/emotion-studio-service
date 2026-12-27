@@ -1,6 +1,6 @@
 /** Bộ chạy dành riêng cho cargo xtask dev-sandbox. Không gọi deploy hoặc seed. */
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
@@ -82,8 +82,7 @@ async function startListener(group: SandboxProcesses, polar: PreparedPolar) {
   console.log("Worker local đã nhận webhook thử có chữ ký của Sandbox.");
 }
 
-// .dev.vars nằm trong thư mục tạm riêng của Vite. Không sửa file của developer.
-async function privateVars(dir: string, vars: string, polar: PreparedPolar) {
+async function privateVars(dir: string, polar: PreparedPolar) {
   const key = join(dir, "auth.key");
   if (!existsSync(key)) await writeFile(key, randomBytes(36).toString("hex"), { mode: 0o600, flag: "wx" });
   const values = {
@@ -91,13 +90,9 @@ async function privateVars(dir: string, vars: string, polar: PreparedPolar) {
     POLAR_ACCESS_TOKEN: polar.token,
     POLAR_WEBHOOK_SECRET: polar.webhookSecret,
   };
-  await writeFile(
-    join(vars, ".dev.vars"),
-    Object.entries(values)
-      .map(([name, value]) => `${name}=${JSON.stringify(value)}`)
-      .join("\n"),
-    { mode: 0o600, flag: "wx" },
-  );
+  return Object.entries(values)
+    .map(([name, value]) => `${name}=${JSON.stringify(value)}`)
+    .join("\n");
 }
 
 async function launch(group: SandboxProcesses, dir: string, vars: string) {
@@ -107,7 +102,6 @@ async function launch(group: SandboxProcesses, dir: string, vars: string) {
   console.log("Đang kiểm tra Polar Sandbox và quyền đọc sản phẩm…");
   const prepared = await preparePolar(polar.organizationId, group.run, group.signal);
   group.signal.throwIfAborted();
-  await privateVars(dir, vars, prepared);
   console.log("Đang chuẩn bị D1 riêng và các dịch vụ localhost…");
   try {
     await group.run("pnpm", ["db:migrate", "--mode", "development"], env);
@@ -115,6 +109,7 @@ async function launch(group: SandboxProcesses, dir: string, vars: string) {
     throw new Error("Không thể migrate D1 local. Kiểm tra pnpm install và phiên bản Node trong emotion-studio-service.");
   }
   await checkPorts();
+  group.provideVars(vars, await privateVars(dir, prepared));
   group.start("API", "pnpm", ["dev:api"], { env: { ...env, EMOTION_SANDBOX_ENV_DIR: vars } });
   group.start("CMS", "pnpm", ["dev:cms"], { env });
   await waitFor("API local", async () => !!(await local(`${api}/health`)), group.signal);
@@ -160,6 +155,7 @@ async function main() {
   await chmod(dir, 0o700);
   const vars = await mkdtemp(join(tmpdir(), "emotion-vars-"));
   const group = new SandboxProcesses();
+  group.signal.addEventListener("abort", () => rmSync(vars, { force: true, recursive: true }), { once: true });
   const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
   for (const sig of signals) process.on(sig, group.interrupt);
   const task = launch(group, dir, vars);

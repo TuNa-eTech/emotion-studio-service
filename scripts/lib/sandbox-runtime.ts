@@ -1,4 +1,5 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { closeSync, constants, fstatSync, openSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -7,6 +8,35 @@ import { root } from "./servers.ts";
 export const api = "http://localhost:9087";
 export const cms = "http://localhost:5473";
 export const landing = "http://localhost:4621";
+
+// Plugin Cloudflare đọc được FIFO. Không ghi token xuống đĩa dù terminal bị đóng
+// trước khi tiến trình giám sát dọn xong. Vite có thể đọc lại khi khởi động lại.
+export async function serveVars(dir: string, contents: string, signal: AbortSignal) {
+  const path = join(dir, ".dev.vars");
+  signal.throwIfAborted();
+  execFileSync("mkfifo", ["-m", "600", path]);
+  try {
+    while (!signal.aborted) {
+      try {
+        const fd = openSync(path, constants.O_WRONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
+        try {
+          if (!fstatSync(fd).isFIFO()) throw new Error("Đường dẫn biến tạm không còn là FIFO.");
+          writeFileSync(fd, contents);
+        } finally {
+          closeSync(fd);
+        }
+      } catch (error) {
+        // Chưa có tiến trình đọc. Không chờ đồng bộ vì phải xử lý được Ctrl+C.
+        if ((error as NodeJS.ErrnoException).code !== "ENXIO") throw error;
+      }
+      await delay(250, undefined, { signal });
+    }
+  } catch (error) {
+    if (!signal.aborted) throw error;
+  } finally {
+    rmSync(path, { force: true });
+  }
+}
 
 export function sandboxEnv(dir: string, source: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
@@ -97,6 +127,11 @@ export class SandboxProcesses {
   private stopped = Promise.withResolvers<Exit>();
   readonly signal = this.abort.signal;
   readonly done = this.stopped.promise;
+  private vars?: Promise<void>;
+
+  provideVars(dir: string, contents: string) {
+    this.vars = serveVars(dir, contents, this.signal).catch(() => this.finish("FIFO của API", false));
+  }
 
   interrupt = () => this.finish("interrupt", true);
 
@@ -152,6 +187,7 @@ export class SandboxProcesses {
     this.abort.abort();
     const groups = [...this.groups].reverse();
     for (const pid of groups) signalGroup(pid, "SIGTERM");
+    await this.vars;
     const until = Date.now() + 3000;
     while (groups.some((pid) => signalGroup(pid, 0)) && Date.now() < until) await delay(60);
     for (const pid of groups) signalGroup(pid, "SIGKILL");

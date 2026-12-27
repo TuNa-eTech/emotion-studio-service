@@ -148,7 +148,7 @@ Trong repo `emotion-studio` cùng thư mục cha, chạy `cargo xtask dev-sandbo
 
 Chạy `cargo xtask dev-sandbox` để mở editor với D1 riêng được giữ qua các lần chạy. Bộ chạy chỉ mở bán ở CMS local sau khi đối chiếu hai sản phẩm Sandbox và bảng giá mặc định. Khi có xung đột, kiểm tra [Thanh toán](http://localhost:5473/apps/emotion-studio/billing) trong phiên local với cùng D1 trước khi thử lại.
 
-Giữ các cổng 9087, 5473, 4621, 9529 và 9530 trên localhost. Không chia sẻ các cổng ra mạng vì mã đăng nhập cố định là `000000` và khóa webhook của CLI chỉ dành cho thử nghiệm. Thoát app hoặc nhấn `Ctrl+C` để dừng cả listener và xóa tệp biến môi trường tạm. Dùng thẻ thử ở bước 5 dưới đây.
+Giữ các cổng 9087, 5473, 4621, 9529 và 9530 trên localhost. Không chia sẻ các cổng ra mạng vì mã đăng nhập cố định là `000000` và khóa webhook của CLI chỉ dành cho thử nghiệm. Worker nhận token và khóa webhook qua FIFO riêng, tránh tạo bản sao chứa khóa trên đĩa. Thoát app hoặc nhấn `Ctrl+C` để dừng cả listener. Dùng thẻ thử ở bước 5 dưới đây.
 
 #### Chạy thủ công từng dịch vụ
 

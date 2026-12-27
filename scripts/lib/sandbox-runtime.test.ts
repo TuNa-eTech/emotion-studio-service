@@ -1,8 +1,31 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { desktopEnv, sandboxEnv, SandboxProcesses } from "./sandbox-runtime.ts";
+import { desktopEnv, sandboxEnv, SandboxProcesses, serveVars } from "./sandbox-runtime.ts";
+
+test("Worker đọc lại biến qua FIFO riêng, không để lại tệp chứa token khi bị dừng", { timeout: 5000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "sandbox-vars-test-"));
+  const stop = new AbortController();
+  const file = join(dir, ".dev.vars");
+  const contents = "KEY=example\n";
+  const serving = serveVars(dir, contents, stop.signal);
+  try {
+    assert(statSync(file).isFIFO());
+    assert.equal(statSync(file).mode & 0o077, 0);
+    assert.equal(await readFile(file, "utf8"), contents);
+    assert.equal(await readFile(file, "utf8"), contents);
+    assert.equal(statSync(file).size, 0);
+  } finally {
+    stop.abort();
+    await serving;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 const source = {
   HOME: "/developer",
