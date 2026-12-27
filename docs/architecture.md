@@ -86,7 +86,7 @@ Nội dung JSON theo schema `GitHubRelease` gồm `tag` dạng `v1.2.3`, `change
 
 Từ bản 0.1.1, Windows dùng bộ cài `.exe` theo tài khoản người dùng và Ubuntu 24.04 x64 dùng gói `.deb`. Liên kết trực tiếp tới ZIP và TAR.GZ của bản 0.1.0 vẫn hoạt động. Mỗi phiên bản chỉ có một file cho mỗi nền tảng.
 
-Hộp tải trên landing dùng `file.url` cố định của file đang hiển thị, kể cả khi phải dùng dữ liệu lúc build vì API tạm lỗi. Trang hướng dẫn giữ nguyên tên file, liên kết và SHA-256 của lần chọn đó. Đường dẫn `/download/{platform}` vẫn dành cho các liên kết luôn trỏ tới bản mới nhất, không dùng kèm với mã SHA-256 cố định.
+Hộp tải trên landing dùng `file.url` cố định của file đang hiển thị, kể cả khi phải dùng dữ liệu lúc build vì API tạm lỗi. Trang hướng dẫn giữ nguyên tên file, liên kết và SHA-256 của lần chọn đó. Nếu API trả về danh sách mới không còn đúng file đã chọn, trang dừng kiểm tra file và quay lại danh sách để người dùng chọn lại. Đường dẫn `/download/{platform}` vẫn dành cho các liên kết luôn trỏ tới bản mới nhất, không dùng kèm với mã SHA-256 cố định.
 
 Người dùng có thể so khớp file trong trình duyệt mà không tải file lên máy chủ. Trình duyệt so dung lượng trước khi đọc file rồi dùng Web Crypto tính SHA-256. Với file trên 256 MiB, trang hướng dẫn so mã thủ công vì Web Crypto cần nạp toàn bộ file vào bộ nhớ. Mã trùng chỉ xác nhận nội dung khớp với bản đã công bố. Xem hướng dẫn cảnh báo của [Apple](https://support.apple.com/en-us/102445) và [Microsoft](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation).
 

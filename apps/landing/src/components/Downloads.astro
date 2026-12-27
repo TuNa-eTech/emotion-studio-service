@@ -242,7 +242,10 @@ const empty = "We’re preparing the first release. Downloads will be available 
       for (const { row, link, platform, name, previous } of rows) {
         const item = downloadFor(releases, platform);
         row.hidden = !item;
-        if (!item) continue;
+        if (!item) {
+          link.removeAttribute("href");
+          continue;
+        }
         name.textContent = item.label;
         previous.textContent = item.previous;
         link.href = item.file.url;
@@ -250,7 +253,24 @@ const empty = "We’re preparing the first release. Downloads will be available 
         link.dataset.size = String(item.file.size);
         link.dataset.sha256 = item.file.sha256;
       }
-      if (latest && rows.every(({ row }) => row.hidden)) status.textContent = "No downloads available for this version.";
+      const available = rows.some(({ row }) => !row.hidden);
+      if (latest && !available) status.textContent = "No downloads available for this version.";
+
+      // Giữ cả bản cũ nếu vẫn được công bố. Chỉ thu hồi hướng dẫn sau phản hồi thành công.
+      if (!dialog.open || guide.hidden) return;
+      const listed = releases.some((release) => release.status === "published" && release.assets.some(({ file }) =>
+        file.url === repeat.getAttribute("href") && file.sha256 === hash.textContent && file.size === size
+      ));
+      if (listed) return;
+      showList();
+      repeat.removeAttribute("href");
+      verify.disabled = true;
+      hash.textContent = "";
+      result.textContent = "";
+      status.textContent = available
+        ? "This file is no longer available. Choose another download below."
+        : "This file is no longer available. Please check back later.";
+      title.focus({ preventScroll: true });
     } catch {
       if (id === request && !hasLinks) status.textContent = "Couldn’t load downloads. Check your connection and try again.";
     }

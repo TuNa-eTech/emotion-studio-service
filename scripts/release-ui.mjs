@@ -217,6 +217,42 @@ try {
     assert.equal(await hash.textContent(), releases[0].assets[0].file.sha256);
     await close();
     offline = false;
+
+    // API xác nhận đã gỡ bản đang đọc, kể cả khi mã kiểm tra trả về sau đó.
+    const published = releases;
+    hold = new Promise((resolve) => { resume = resolve; });
+    releases = [];
+    await open();
+    await modal.locator("#help-linux-x64").click();
+    await page.evaluate(() => { delete window.resume; });
+    await compare(published[0].assets[0].file.filename);
+    await page.waitForFunction(() => window.resume);
+    resume();
+    await modal.getByText(/no longer available/).waitFor();
+    await page.evaluate(() => window.resume());
+    assert.equal(await retry.getAttribute("href"), null);
+    assert.ok(await verify.isDisabled());
+    assert.equal(await result.textContent(), "");
+    assert.equal(await links.count(), 0);
+    await close();
+    releases = published;
+    await open();
+    await modal.getByText("Version 0.1.2").waitFor();
+    await close();
+
+    // Cùng nền tảng, cùng địa chỉ nhưng khác SHA-256 cũng cần chọn lại.
+    hold = new Promise((resolve) => { resume = resolve; });
+    releases = structuredClone(published);
+    releases[0].assets[0].file.sha256 = "f".repeat(64);
+    await open();
+    await modal.locator("#help-linux-x64").click();
+    resume();
+    await modal.getByText(/no longer available/).waitFor();
+    assert.equal(await links.count(), 4);
+    await modal.locator("#help-linux-x64").click();
+    assert.equal(await hash.textContent(), "f".repeat(64));
+    assert.ok(await verify.isEnabled());
+    await close();
     await page.goto(landing + "/changelog/");
     await page.getByRole("heading", { name: "0.1.2" }).waitFor();
     assert.equal(await page.locator("[data-releases] article").count(), 2);
