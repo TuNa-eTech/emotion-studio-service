@@ -72,7 +72,7 @@ contentRoutes.openapi(
   async (c) => {
     const { app: slug, platform } = c.req.valid("param");
     const app = await requireApp(c.var.db, slug);
-    const release = await latestRelease(c.var.db, app.id, c.req.valid("query").channel, c.env.API_ORIGIN);
+    const release = await latestRelease(c.var.db, app.id, c.req.valid("query").channel, c.env.API_ORIGIN, platform);
     const asset = release.assets.find((candidate) => candidate.platform === platform);
     if (!asset) throw notFound(`file cài đặt cho ${platform}`);
     return c.redirect(asset.file.url, 302);

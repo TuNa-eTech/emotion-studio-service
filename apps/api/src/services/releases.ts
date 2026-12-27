@@ -80,8 +80,21 @@ export const listPublishedReleases = (db: Db, appId: string, channel: Channel, a
   find(db, published(appId, channel), apiOrigin);
 
 /** "Mới nhất" tính theo thời điểm công bố, không so số phiên bản. */
-export async function latestRelease(db: Db, appId: string, channel: Channel, apiOrigin: string): Promise<Release> {
-  const [release] = await find(db, published(appId, channel), apiOrigin, 1);
+export async function latestRelease(
+  db: Db,
+  appId: string,
+  channel: Channel,
+  apiOrigin: string,
+  platform?: Platform,
+): Promise<Release> {
+  // Khi một nền tảng chưa build xong, nút tải vẫn lấy được bản trước của chính nền tảng đó.
+  const available =
+    platform &&
+    inArray(
+      releases.id,
+      db.select({ id: releaseAssets.releaseId }).from(releaseAssets).where(eq(releaseAssets.platform, platform)),
+    );
+  const [release] = await find(db, and(published(appId, channel), available), apiOrigin, 1);
   if (!release) throw notFound("bản phát hành nào đã công bố");
   return release;
 }
