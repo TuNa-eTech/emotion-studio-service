@@ -25,7 +25,7 @@ flowchart LR
 
 **CMS** là SPA. Worker của nó chỉ chuyển `/api/*` sang `Admin`, nên trình duyệt chỉ nói chuyện với một tên miền và không cần CORS.
 
-**Landing** là HTML tĩnh. Lượt xem thông thường không chạm tới API hay database. Nội dung mới chỉ hiện sau lần build tiếp theo.
+**Landing** là HTML tĩnh. Hộp tải ứng dụng và trang lịch sử phiên bản đọc thêm danh sách công bố trực tiếp từ API. Blog và FAQ vẫn lấy nội dung khi build.
 
 ## Bên trong API
 
@@ -75,8 +75,16 @@ Firebase chỉ chứng minh danh tính. Hộp thoại và trang `/device` dùng 
 ## Phát hành phiên bản
 
 - Phiên bản đã từng công bố thì không đổi file và không xóa được, kể cả sau khi gỡ xuống. Muốn sửa thì ra phiên bản mới. Nhờ vậy file đã tải về luôn khớp SHA-256 đã công bố.
-- `/v1/apps/{app}/download/{platform}` luôn chuyển hướng tới bản mới nhất, nên link trên landing không bao giờ cũ.
+- `/v1/apps/{app}/download/{platform}` chuyển hướng tới bản mới nhất có file của nền tảng đó. Nếu bản mới chưa có đủ hệ điều hành, landing ghi số phiên bản cũ bên cạnh nút tải tương ứng.
 - "Mới nhất" tính theo ngày công bố, không theo số phiên bản.
+
+### Tự động công bố Emotion Studio
+
+Job phát hành trong `TuNa-eTech/emotion-studio/.github/workflows/release.yml` cần quyền `id-token: write`. Job tạo GitHub Release công khai trước, rồi gọi `POST /v1/apps/emotion-studio/github-release` với Bearer JWT do GitHub cấp cho audience `https://api.emotionstudio.dev/releases`. Worker xác minh chữ ký, thời hạn, ID chủ sở hữu, ID và tên repo, đường dẫn workflow và tag trên sự kiện `push` hoặc `workflow_dispatch`. Không cấp token Cloudflare hay quyền CMS cho CI.
+
+Nội dung JSON theo schema `GitHubRelease` gồm `tag` dạng `v1.2.3`, `changelog` và `assets`. Mỗi file có `platform`, `filename`, `size` tính bằng byte và `sha256` gồm 64 chữ số hex thường. Ví dụ tên chuẩn là `Emotion-Studio-1.2.3-macos-arm64.dmg`, `Emotion-Studio-1.2.3-windows-x64.zip` và `Emotion-Studio-1.2.3-linux-x64.tar.gz`.
+
+Worker tự tạo URL GitHub, truyền thẳng từng file tới R2 và yêu cầu kiểm tra SHA-256. D1 chỉ công bố sau khi xác minh đủ các file trong yêu cầu. Gửi lại cùng bộ file trả về cùng phiên bản. Có thể bổ sung nền tảng còn thiếu cho bản do workflow tạo mà vẫn giữ ngày công bố và ghi chú hiện tại. Khi CMS gỡ bản xuống, workflow không được tự khôi phục. Nếu bị ngắt sau khi ghi R2 và chưa rõ D1 đã commit chưa, chạy lại cùng tag rồi đối chiếu các khóa trong `emotion-studio/github/{tag}/` với bảng `files` trước khi dọn file dư.
 
 ## Credit và job AI
 

@@ -60,7 +60,8 @@ const post = (item: Post) => ({ id: item.slug, markdown: item.body });
 
 export const collections = {
   releases: defineCollection({
-    loader: hubLoader("/releases", Release, (item) => ({ id: item.version, markdown: item.changelog })),
+    // Ghi chú có thể đến từ GitHub. Không chèn thẻ HTML trong ghi chú vào trang tĩnh.
+    loader: hubLoader("/releases", Release, (item) => ({ id: item.version, markdown: item.changelog.replaceAll("<", "&lt;") })),
     schema: Release.extend({ order }),
   }),
   blog: defineCollection({ loader: hubLoader("/posts?kind=blog", Post, post), schema: Post.extend({ order }) }),

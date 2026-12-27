@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { Id, PublishStatus, Timestamp } from "./common.ts";
-import { StoredFile } from "./files.ts";
+import { CreateUpload, StoredFile } from "./files.ts";
 
 export const Channel = z.enum(["stable", "beta"]);
 export type Channel = z.infer<typeof Channel>;
@@ -13,9 +13,7 @@ export const Version = z
   .max(40)
   .regex(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/, "Dạng 1.2.3 hoặc 1.2.3-beta.1");
 
-export const ReleaseAsset = z
-  .object({ platform: Platform, file: StoredFile })
-  .meta({ id: "ReleaseAsset" });
+export const ReleaseAsset = z.object({ platform: Platform, file: StoredFile }).meta({ id: "ReleaseAsset" });
 export type ReleaseAsset = z.infer<typeof ReleaseAsset>;
 
 export const Release = z
@@ -36,6 +34,42 @@ export const CreateRelease = z
   .object({ version: Version, channel: Channel, changelog: z.string().max(50_000) })
   .meta({ id: "CreateRelease" });
 export type CreateRelease = z.infer<typeof CreateRelease>;
+
+const extensions = {
+  "macos-arm64": [".dmg", ".zip"],
+  "windows-x64": [".zip", ".exe", ".msi"],
+  "linux-x64": [".tar.gz", ".zip", ".AppImage", ".deb"],
+};
+
+export const GitHubRelease = z
+  .strictObject({
+    tag: z
+      .string()
+      .max(41)
+      .regex(/^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/, "Tag phải có dạng v1.2.3"),
+    changelog: CreateRelease.shape.changelog,
+    assets: z
+      .array(
+        z.strictObject({
+          platform: Platform.exclude(["macos-x64"]),
+          filename: CreateUpload.shape.filename,
+          sha256: CreateUpload.shape.sha256,
+          size: CreateUpload.shape.size.max(2 * 1024 * 1024 * 1024),
+        }),
+      )
+      .min(1)
+      .max(3),
+  })
+  .refine(({ assets }) => new Set(assets.map(({ platform }) => platform)).size === assets.length, "Trùng nền tảng")
+  .refine(
+    ({ tag, assets }) =>
+      assets.every(({ platform, filename }) =>
+        extensions[platform].some((ext) => filename === `Emotion-Studio-${tag.slice(1)}-${platform}${ext}`),
+      ),
+    "Tên file không khớp với phiên bản hoặc nền tảng",
+  )
+  .meta({ id: "GitHubRelease" });
+export type GitHubRelease = z.infer<typeof GitHubRelease>;
 
 export const UpdateRelease = z
   .object({ changelog: z.string().max(50_000), status: PublishStatus })

@@ -1,28 +1,29 @@
 ---
 import { getCollection } from "astro:content";
+import { Platform } from "@app-hub/contracts";
 import { downloadUrl, PLATFORM_NAMES } from "../lib/hub.ts";
 import Icon from "./Icon.astro";
 import Dialog from "./Dialog.astro";
 
-const [latest] = (await getCollection("releases")).sort((a, b) => a.data.order - b.data.order);
+const releases = (await getCollection("releases")).sort((a, b) => a.data.order - b.data.order);
+const latest = releases[0]?.data;
+const empty = "We’re preparing the first release. Downloads will be available here.";
 ---
 
 <Dialog id="downloads">
   <Fragment slot="title">Download Emotion Studio</Fragment>
-  {
-    latest?.data.assets.length ? (
-      <>
-        <p class="muted">Version {latest.data.version}</p>
-        {latest.data.assets.map(({ platform }) => (
-          <a class="button" href={downloadUrl(platform)}>
-            <Icon name="download" /> Download for {PLATFORM_NAMES[platform]}
-          </a>
-        ))}
-      </>
-    ) : (
-      <p class="muted">We’re preparing the first release. Downloads will be available here.</p>
-    )
-  }
+  <p class="muted" role="status" data-version data-empty={empty}>{latest ? `Version ${latest.version}` : empty}</p>
+  {Platform.options.map((platform) => {
+    const available = releases.find(({ data }) => data.assets.some((item) => item.platform === platform))?.data;
+    return (
+      <a class="button" href={downloadUrl(platform)} data-platform={platform} hidden={!available}>
+        <Icon name="download" />
+        <span>Download for {PLATFORM_NAMES[platform]}<span data-previous>
+          {available && available !== latest ? ` (v${available.version})` : ""}
+        </span></span>
+      </a>
+    );
+  })}
   <a class="changelog" href="/changelog">View changelog</a>
 </Dialog>
 
@@ -41,6 +42,20 @@ const [latest] = (await getCollection("releases")).sort((a, b) => a.data.order -
     text-wrap: balance;
   }
 
+  .button[hidden] {
+    display: none;
+  }
+
+  a:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 4px;
+  }
+
+  .button:active {
+    border-color: var(--muted);
+    background: var(--muted);
+  }
+
   .changelog {
     display: inline-block;
     margin-top: 0.9rem;
@@ -50,7 +65,32 @@ const [latest] = (await getCollection("releases")).sort((a, b) => a.data.order -
 
 <script>
   const downloads = document.querySelector<HTMLDialogElement>("#downloads")!;
+  const status = downloads.querySelector<HTMLElement>("[data-version]")!;
+  const links = downloads.querySelectorAll<HTMLAnchorElement>("[data-platform]");
+
+  async function refresh() {
+    const hasLinks = [...links].some((link) => !link.hidden);
+    if (!hasLinks) status.textContent = "Checking for downloads…";
+    try {
+      const { liveReleases } = await import("../lib/releases.ts");
+      const releases = await liveReleases();
+      const latest = releases[0];
+      status.textContent = latest ? `Version ${latest.version}` : status.dataset.empty!;
+      for (const link of links) {
+        const available = releases.find((release) => release.assets.some((item) => item.platform === link.dataset.platform));
+        link.hidden = !available;
+        link.querySelector<HTMLElement>("[data-previous]")!.textContent =
+          available && available !== latest ? ` (v${available.version})` : "";
+      }
+    } catch {
+      if (!hasLinks) status.textContent = "Couldn’t load downloads. Check your connection and try again.";
+    }
+  }
+
   for (const button of document.querySelectorAll("[data-download]")) {
-    button.addEventListener("click", () => downloads.showModal());
+    button.addEventListener("click", () => {
+      downloads.showModal();
+      void refresh();
+    });
   }
 </script>

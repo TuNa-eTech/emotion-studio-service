@@ -6,6 +6,7 @@ import { accountRoutes } from "./account.ts";
 import { aiRoutes } from "./ai.ts";
 import { billingRoutes } from "./billing.ts";
 import { contentRoutes } from "./content.ts";
+import { githubReleaseRoutes } from "./github-release.ts";
 import { polarWebhookRoutes } from "./polar-webhook.ts";
 import { mediaRoutes } from "./media.ts";
 
@@ -15,8 +16,9 @@ export function createPublicApp() {
 
   app.get("/health", (c) => c.json({ ok: true }));
 
-  // Máy chủ của Polar gọi vào, không phải trình duyệt, nên không cần CORS.
+  // Các máy chủ gọi vào, không phải trình duyệt, nên không cần CORS.
   app.route("/v1", polarWebhookRoutes);
+  app.route("/v1", githubReleaseRoutes);
 
   // Trang /device của landing gọi sang bằng cookie, nên chỉ mở cho đúng nguồn đó.
   app.use(cors({ origin: (_origin, c) => c.env.SITE_ORIGIN, credentials: true }));

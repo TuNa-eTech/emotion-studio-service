@@ -12,10 +12,11 @@ const releases = await Promise.all(
 
 <Base title="Changelog | Emotion Studio" description="See what’s new in each release of Emotion Studio.">
   <h1>Changelog</h1>
-  {releases.length === 0 && <p class="empty muted">No releases yet.</p>}
+  <p class="empty muted" hidden={releases.length > 0}>No releases yet.</p>
+  <div data-releases>
   {
     releases.map(({ version, publishedAt, Content }) => (
-      <article>
+      <article data-version={version}>
         <h2>{version}</h2>
         {publishedAt && (
           <time class="muted" datetime={publishedAt}>
@@ -28,7 +29,45 @@ const releases = await Promise.all(
       </article>
     ))
   }
+  </div>
+  <template id="live-release">
+    <article>
+      <h2></h2>
+      <time class="muted"></time>
+      <div class="prose live-notes"></div>
+    </article>
+  </template>
 </Base>
+
+<script>
+  import { formatDate } from "../lib/hub.ts";
+  import { liveReleases } from "../lib/releases.ts";
+
+  const list = document.querySelector<HTMLElement>("[data-releases]")!;
+  const template = document.querySelector<HTMLTemplateElement>("#live-release")!;
+  const empty = document.querySelector<HTMLElement>(".empty")!;
+  try {
+    const releases = await liveReleases();
+    const entries = releases.map(({ version, publishedAt, changelog }) => {
+      // Giữ Markdown đã render cho bản có sẵn, chỉ dùng văn bản thuần với bản mới.
+      const rendered = list.querySelector(`article[data-version="${version}"]`);
+      if (rendered) return rendered;
+      const entry = template.content.firstElementChild!.cloneNode(true) as HTMLElement;
+      entry.querySelector("h2")!.textContent = version;
+      const time = entry.querySelector("time")!;
+      if (publishedAt) {
+        time.dateTime = publishedAt;
+        time.textContent = formatDate(publishedAt);
+      }
+      entry.querySelector(".prose")!.textContent = changelog;
+      return entry;
+    });
+    list.replaceChildren(...entries);
+    empty.hidden = releases.length > 0;
+  } catch {
+    // Giữ danh sách tĩnh khi mất kết nối.
+  }
+</script>
 
 <style>
   .empty {
@@ -43,5 +82,10 @@ const releases = await Promise.all(
 
   .prose {
     margin-top: 1rem;
+  }
+
+  .live-notes {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
 </style>
