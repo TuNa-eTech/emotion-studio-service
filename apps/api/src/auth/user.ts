@@ -33,6 +33,7 @@ async function sendOtp(env: Env, email: string, otp: string): Promise<void> {
  * App desktop dùng device flow (RFC 8628) rồi gửi token trong header Authorization.
  */
 export function createAuth(env: Env) {
+  const sandbox = env.ENVIRONMENT === "development" && !env.FIREBASE_PROJECT_ID;
   return betterAuth({
     baseURL: env.API_ORIGIN,
     basePath: "/auth",
@@ -41,7 +42,11 @@ export function createAuth(env: Env) {
     database: drizzleAdapter(createDb(env.DB), { provider: "sqlite", schema }),
     // Mỗi Worker isolate có bộ nhớ riêng, nên bộ đếm phải nằm trong database.
     rateLimit: { enabled: env.ENVIRONMENT !== "test", storage: "database" },
-    advanced: { ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] } },
+    advanced: {
+      ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] },
+      // Cookie localhost dùng chung giữa các cổng. Giữ nguyên phiên của pnpm dev.
+      ...(sandbox && { cookiePrefix: "emotion-polar-sandbox" }),
+    },
     telemetry: { enabled: false },
     plugins: [
       emailOTP({
@@ -54,7 +59,7 @@ export function createAuth(env: Env) {
         verificationUri: `${env.SITE_ORIGIN}/device`,
         validateClient: (clientId) => DEVICE_CLIENTS.has(clientId),
       }),
-      firebaseSignIn(env.FIREBASE_PROJECT_ID),
+      ...(!sandbox ? [firebaseSignIn(env.FIREBASE_PROJECT_ID)] : []),
       bearer(),
     ],
   });

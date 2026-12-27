@@ -45,8 +45,11 @@ export const devPorts = {
 
 export const landingDevOffline = landing["LANDING_OFFLINE"] === "1";
 
-/** Chỉ `pnpm smoke` đặt biến này, để không đụng vào dữ liệu đang phát triển. */
+/** Smoke và Polar Sandbox tách dữ liệu khỏi phiên phát triển thông thường. */
 export const devStateDir = env["DEV_STATE_DIR"];
+
+// Vite đặt khóa theo cacheDir và mode, dù hai server đã dùng cổng khác nhau.
+export const sandboxVite = env["EMOTION_STUDIO_POLAR_SANDBOX"] === "1" ? { cacheDir: "node_modules/.vite-polar-sandbox" } : {};
 
 /** Gọi trong vite.config.ts, trước khi plugin Cloudflare khởi động. */
 export function isolateLocalRegistry(): void {

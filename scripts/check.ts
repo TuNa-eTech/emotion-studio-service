@@ -41,6 +41,19 @@ const shared = ["packages/", "config/"];
 const checks = [
   { name: "lint", paths: [""], run: () => pnpm("exec", "oxlint", "--quiet") },
   { name: "scripts: typecheck", paths: ["scripts/", ...shared], run: () => pnpm("exec", "tsc", "-p", ".") },
+  {
+    name: "scripts: Polar Sandbox",
+    paths: ["scripts/", ...shared],
+    run: () =>
+      pnpm(
+        "exec",
+        "node",
+        "--test",
+        "scripts/lib/polar-sandbox.test.ts",
+        "scripts/lib/sandbox-offers.test.ts",
+        "scripts/lib/sandbox-runtime.test.ts",
+      ),
+  },
   { name: "contracts: typecheck", paths: ["packages/contracts/"], run: () => pnpm("--filter", "@app-hub/contracts", "typecheck") },
   { name: "api: typecheck", paths: ["apps/api/", ...shared], run: () => pnpm("--filter", "@app-hub/api", "typecheck") },
   { name: "api: test", paths: ["apps/api/", ...shared], run: () => pnpm("--filter", "@app-hub/api", "test") },
