@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { AiAssetRole, AiRequest, AspectRatio, GenerationCapability, Quality, Reason, Resolution } from "./ai.ts";
 import { Id, Timestamp } from "./common.ts";
+import { ModelMapping } from "./mapping.ts";
 import { providerUrl } from "./providers.ts";
 
 const Positive = z.int().positive();
@@ -129,23 +130,31 @@ export const PriceRule = z.strictObject({
   costMicros: Amount.nullable(),
   manualCredits: Positive.nullable(),
   formula: PriceFormula.nullable(),
+  /** Giá niêm yết bằng VND, khi có thì `costMicros` là số quy đổi theo tỷ giá của danh mục. */
+  costVnd: Amount.max(1_000_000_000).optional(),
 });
 export type PriceRule = z.infer<typeof PriceRule>;
+/** Làm tròn lên để giá vốn không bị tính thiếu. */
+export const vndToMicros = (vnd: number, vndPerUsd: number) => Math.ceil((vnd * 1_000_000) / vndPerUsd);
 export const ModelName = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_./:-]{0,199}$/, "Tên model không hợp lệ");
 export const StudioModel = CatalogItem.extend({
   enabled: z.boolean(),
   providerAccountId: Id,
   model: ModelName,
+  /** Bỏ trống với Runway, mô phỏng và model có bộ xử lý viết riêng. */
+  mapping: ModelMapping.optional(),
   evidence: z.string().trim().max(500),
   price: PriceRule,
   refundPercent: Percent.nullable(),
 });
 export type StudioModel = z.infer<typeof StudioModel>;
-/** Cho phép gửi yêu cầu tính phí bằng một model của một kết nối cho một mục đích. */
+/** Cho phép gửi yêu cầu tính phí bằng một model của một kết nối, cho một mục đích, theo đúng một cách gọi. */
 export const ModelApproval = z.object({
   providerAccountId: Id,
   model: ModelName,
   capability: Capability,
+  /** Kết quả của `mappingKey`. */
+  mapping: z.string(),
   actor: z.string(),
   createdAt: Timestamp,
 });
@@ -154,6 +163,7 @@ export const ApproveModel = z.strictObject({
   providerAccountId: Id,
   model: ModelName,
   capability: Capability,
+  mapping: ModelMapping.optional(),
   approved: z.boolean(),
   reason: Reason,
 });
@@ -175,7 +185,17 @@ export const StudioCatalog = z.strictObject({
   formula: PriceFormula,
   providerRefunds: z.array(z.strictObject({ providerAccountId: Id, percent: Percent })).max(64),
   models: z.array(StudioModel).max(128),
-});
+  /** Tỷ giá người quản trị nhập, dùng cho các giá vốn niêm yết bằng VND. */
+  vndPerUsd: Positive.min(1000).max(1_000_000).optional(),
+}).refine(
+  (c) =>
+    c.models.every(
+      ({ price }) =>
+        price.costVnd === undefined ||
+        (!!c.vndPerUsd && price.costMicros === vndToMicros(price.costVnd, c.vndPerUsd)),
+    ),
+  "Giá vốn VND không khớp tỷ giá",
+);
 export type StudioCatalog = z.infer<typeof StudioCatalog>;
 export const TrialPolicy = z.strictObject({
   enabled: z.boolean(),

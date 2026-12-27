@@ -68,6 +68,9 @@ function jpeg(bytes: Uint8Array) {
   return { ...imageSize(width, height), codec: "jpeg" as const };
 }
 
+/** Đọc một ảnh còn trong bộ nhớ. Tệp của người dùng luôn đi qua `inspectObject`. */
+export const inspectImage = (bytes: Uint8Array) => (bytes[0] === 0x89 ? png(bytes) : jpeg(bytes));
+
 function wav(bytes: Uint8Array) {
   const data = view(bytes);
   check(ascii(bytes, 0) === "RIFF" && ascii(bytes, 8) === "WAVE" && data.getUint32(4, true) === bytes.length - 8);

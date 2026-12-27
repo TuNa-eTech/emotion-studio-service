@@ -1,6 +1,8 @@
 import {
   type Connection,
   ConnectionCheck,
+  guessKind,
+  kindOfCapability,
   knownModel,
   mediaChoices,
   ModelName,
@@ -8,7 +10,7 @@ import {
   providerInfo,
   type StudioModel,
 } from "@app-hub/contracts";
-import { useContext, useId, useState } from "react";
+import { useContext, useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { request } from "@/lib/api";
@@ -50,6 +52,19 @@ export function AddModel({
   const list = useId();
   const hint = useId();
   const account = active.find((a) => a.id === accountId);
+  const canList = roles.includes("secrets") && (account?.provider === "vilao" || account?.provider === "custom");
+  const load = (id: string) =>
+    run(async () =>
+      setFound({
+        accountId: id,
+        check: await request(ConnectionCheck, "POST", base(app) + "connections/" + id + "/models"),
+      }),
+    );
+  // Lệnh đọc, không tính phí. Mỗi khóa chỉ gọi được model đã đăng ký nên cần danh sách trước khi gợi ý tên.
+  useEffect(() => {
+    if (canList) void load(accountId);
+    // oxlint-disable-next-line react/exhaustive-deps
+  }, [accountId, canList]);
   if (!account) return <p>Bật hoặc tạo một kết nối trước khi thêm model.</p>;
   const { provider } = account;
   const purposes = (Object.keys(notes) as Capability[]).filter((c) =>
@@ -57,10 +72,21 @@ export function AddModel({
   );
   const purpose = capability && purposes.includes(capability) ? capability : purposes[0]!;
   const suggested = knownModel(provider, purpose);
-  const model = typed ?? suggested ?? "";
   const check = found?.accountId === account.id ? found.check : undefined;
+  const kind = kindOfCapability(purpose);
+  const listed = check?.status === "ok" ? check.models : null;
+  const fits = (listed ?? []).filter((name) => [kind, null].includes(guessKind(name)));
+  const preset = !listed
+    ? canList && busy
+      ? undefined
+      : suggested
+    : suggested && listed.includes(suggested)
+      ? suggested
+      : fits.find((name) => guessKind(name) === kind);
+  const model = typed ?? preset ?? "";
+  const guessed = guessKind(model);
   const setup = ModelName.safeParse(model).success ? modelSetup(provider, model, purpose) : null;
-  const names = [...new Set([...(suggested ? [suggested] : []), ...(check?.models ?? [])])];
+  const names = listed ?? (suggested ? [suggested] : []);
   const submit = () => {
     if (!setup) return;
     const next: StudioModel = {
@@ -126,40 +152,52 @@ export function AddModel({
           <p id={hint} className="text-sm text-muted-foreground">
             {model && !setup
               ? "Tên model này chưa dùng được cho mục đích đã chọn."
-              : check?.status === "ok"
-                ? `Có ${check.models.length} model, gõ để tìm. ` +
-                  (model && !check.models.includes(model) ? "Tên đang nhập không có trong danh sách." : "")
+              : listed
+                ? `Khóa này có ${listed.length} model, ${fits.length} tên có thể hợp với mục đích đã chọn. ` +
+                  (model && !listed.includes(model)
+                    ? "Tên đang nhập không có trong danh sách nên có thể bị từ chối."
+                    : guessed && guessed !== kind
+                      ? "Tên đang nhập có vẻ dành cho mục đích khác, hãy chạy thử trước khi duyệt."
+                      : "")
+                : canList && busy
+                  ? "Đang lấy danh sách model của khóa này…"
                 : check
                   ? "Chưa lấy được danh sách. Bạn vẫn có thể tự nhập tên."
                   : suggested
                     ? "Đã điền model được hỗ trợ sẵn. Có thể đổi sang tên khác."
                     : "Gõ tên model, hoặc lấy danh sách từ nhà cung cấp."}
           </p>
-          {roles.includes("secrets") && (provider === "vilao" || provider === "custom") && (
+          {fits.length > 0 && (
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Model của khóa này">
+              {fits.slice(0, 12).map((name) => (
+                <Button
+                  key={name}
+                  type="button"
+                  size="sm"
+                  variant={name === model ? "secondary" : "outline"}
+                  aria-pressed={name === model}
+                  className="max-w-full font-mono"
+                  onClick={() => type(name)}
+                >
+                  <span className="truncate">{name}</span>
+                </Button>
+              ))}
+            </div>
+          )}
+          {canList && (
             <Button
               type="button"
               size="sm"
               variant="outline"
               disabled={busy}
-              onClick={() =>
-                void run(async () =>
-                  setFound({
-                    accountId: account.id,
-                    check: await request(
-                      ConnectionCheck,
-                      "POST",
-                      base(app) + "connections/" + account.id + "/models",
-                    ),
-                  }),
-                )
-              }
+              onClick={() => void load(account.id)}
             >
               Lấy danh sách model
             </Button>
           )}
         </div>
       <div className={row}>
-        <Button type="button" disabled={!setup || busy} onClick={submit}>
+        <Button type="button" disabled={!setup} onClick={submit}>
           Thêm vào danh mục
         </Button>
         <Button type="button" variant="ghost" onClick={close}>

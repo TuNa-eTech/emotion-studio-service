@@ -1,4 +1,4 @@
-import type { AiJobOutput, AiRequest, AiAssetRole, StudioProvider } from "@app-hub/contracts";
+import type { AiJobOutput, AiRequest, AiAssetRole, ModelMapping, StudioProvider } from "@app-hub/contracts";
 import type { BatchItem } from "drizzle-orm/batch";
 import type { Db } from "../db/client.ts";
 import { AppError } from "../lib/errors.ts";
@@ -14,7 +14,7 @@ interface OutputInput extends Owner {
   jobId: string;
 }
 export interface MediaPort {
-  supportsMedia(input: { provider: StudioProvider; model: string; request: AiRequest }): boolean;
+  supportsMedia(input: { provider: StudioProvider; model: string; mapping?: ModelMapping; request: AiRequest }): boolean;
   validateMediaAssets(
     db: Db,
     input: MediaInput & { provider?: StudioProvider },
@@ -38,6 +38,7 @@ export interface MediaPort {
       providerAccountId: string;
       provider: StudioProvider;
       model: string;
+      mapping?: ModelMapping;
       estimatedMicros: number | null;
       unit: string;
       units: number;

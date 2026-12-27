@@ -1,11 +1,13 @@
-import { AI_IMAGE_BYTES, providerInfo, providerUrl, sentQualities } from "@app-hub/contracts";
+import { AI_IMAGE_BYTES, isMapped, type ModelMapping, providerInfo, providerUrl, sentQualities } from "@app-hub/contracts";
+import { chatImages, type Found } from "./chat-images.ts";
 import { json, record, type Json } from "./bounded-json.ts";
 import { byteLimit, InvalidMedia } from "./media-metadata.ts";
 import {
   checkAssets,
   imageDimensions,
-  isGeneric,
+  mappingOf,
   parseMedia,
+  sentSize,
   supportsMedia,
   videoDimensions,
   type MediaRequest,
@@ -37,6 +39,7 @@ export type ProviderContext = {
   apiKey: string;
   /** Địa chỉ đã lưu của kết nối `custom`. */
   baseUrl?: string | null;
+  mapping?: ModelMapping;
 };
 
 export class ProviderFault extends Error {
@@ -72,6 +75,8 @@ function embedded(value: string): Delivery {
   return { mimeType: bytes[0] === 137 ? "image/png" : "image/jpeg", body: new Blob([bytes]).stream() };
 }
 
+const dataUri = (file: InputFile) => `data:${file.mimeType};base64,${file.bytes.toBase64()}`;
+
 const VILAO = "https://api.vilao.ai";
 const RUNWAY_OUTPUT = "https://dnznrvs05pmza.cloudfront.net";
 const MAX_JSON = 12 * 1024 * 1024;
@@ -94,6 +99,8 @@ export function httpProvider(context: ProviderContext, transport: typeof fetch =
   const runway = provider === "runway";
   const vilao = provider === "vilao";
   const custom = provider === "custom";
+  // Người bán trên ViLao và API tự khai báo không theo sát ví dụ trong tài liệu.
+  const mapped = isMapped(provider, model, context.mapping);
   const base = custom
     ? providerUrl(context.baseUrl ?? "")
     : runway || vilao
@@ -131,8 +138,8 @@ export function httpProvider(context: ProviderContext, transport: typeof fetch =
   async function outputUrl(value: unknown, video: boolean) {
     if (typeof value !== "string" || value.length > 8192) throw new InvalidMedia();
     const url = new URL(value);
-    // API tự khai báo thường để ảnh ở máy chủ tệp riêng. Vẫn chỉ nhận https công khai và không gửi khóa.
-    if (custom && !video) {
+    // Người bán thường để ảnh ở máy chủ tệp riêng. Vẫn chỉ nhận https công khai và không gửi khóa.
+    if (mapped && !video) {
       if (url.username || url.password || !providerUrl(url.origin)) throw new InvalidMedia();
     } else if (
       url.origin !== (video ? RUNWAY_OUTPUT : VILAO) ||
@@ -147,18 +154,23 @@ export function httpProvider(context: ProviderContext, transport: typeof fetch =
     return delivery(response, video ? ["video/mp4"] : ["image/png", "image/jpeg"]);
   }
 
-  async function images(response: Response, count: number): Promise<Receipt> {
+  /** Images API trả đúng một trong hai: liên kết hoặc base64. */
+  function imageData({ data }: Json, count: number): Found[] {
+    if (!Array.isArray(data) || data.length !== count) throw new InvalidMedia();
+    return data.map((item) => {
+      const { url, b64_json: encoded } = record(item);
+      if ((url != null) === (encoded != null)) throw new InvalidMedia();
+      return typeof encoded === "string" ? { base64: encoded } : { url: String(url) };
+    });
+  }
+
+  async function images(response: Response, count: number, find = imageData): Promise<Receipt> {
     const id = response.headers.get("x-request-id");
     const externalId = validExternalId(id) ? id : undefined;
     try {
-      const { data } = await json(response, MAX_JSON);
-      if (!Array.isArray(data) || data.length !== count) throw new InvalidMedia();
       const files: Delivery[] = [];
-      for (const item of data) {
-        const { url, b64_json: encoded } = record(item);
-        if ((url != null) === (encoded != null)) throw new InvalidMedia();
-        files.push(typeof encoded === "string" ? embedded(encoded) : await outputUrl(url, false));
-      }
+      for (const item of find(await json(response, MAX_JSON), count))
+        files.push("base64" in item ? embedded(item.base64) : await outputUrl(item.url, false));
       return { status: "complete", files, externalId };
     } catch {
       throw new ProviderFault("ambiguous", externalId);
@@ -170,7 +182,7 @@ export function httpProvider(context: ProviderContext, transport: typeof fetch =
     if (
       !validExternalId(externalId) ||
       (expectedId && externalId !== expectedId) ||
-      (!custom && data.model !== undefined && data.model !== model)
+      (!mapped && data.model !== undefined && data.model !== model)
     )
       throw new InvalidMedia();
     const state = data.status;
@@ -195,7 +207,9 @@ export function httpProvider(context: ProviderContext, transport: typeof fetch =
   };
 
   async function submit(request: MediaRequest, files: InputFile[]): Promise<Receipt> {
-    if (!supportsMedia({ request, provider, model })) throw new ProviderFault("unsubmitted");
+    const selection = { request, provider, model, mapping: context.mapping };
+    if (!supportsMedia(selection)) throw new ProviderFault("unsubmitted");
+    const mapping = mappingOf(selection);
     const input = parseMedia(request);
     try {
       checkAssets(input, files, provider);
@@ -219,17 +233,24 @@ export function httpProvider(context: ProviderContext, transport: typeof fetch =
     }
     const { prompt, count, quality } = input;
     if (input.kind === "image") {
-      const body = {
-        prompt,
-        model,
-        n: count,
-        size: imageDimensions(input),
-        // Tên chất lượng tự đặt chỉ để hiện cho người dùng, gửi đi sẽ bị từ chối.
-        ...(quality &&
-          (!isGeneric(provider, model) || sentQualities.some((q) => q.toLowerCase() === quality.toLowerCase())) && {
-            quality: quality.toLowerCase(),
-          }),
+      const size = mapping ? sentSize(input, mapping) : imageDimensions(input);
+      // Tên chất lượng tự đặt chỉ để hiện cho người dùng, gửi đi sẽ bị từ chối.
+      const known = sentQualities.some((q) => q.toLowerCase() === quality?.toLowerCase());
+      const options = {
+        ...(size && { size }),
+        ...(quality && (!mapping || (mapping.sendQuality && known)) && { quality: quality.toLowerCase() }),
       };
+      if (mapping?.style === "chat_image") {
+        const content = files.length
+          ? [
+              { type: "text", text: prompt },
+              ...files.map((file) => ({ type: "image_url", image_url: { url: dataUri(file) } })),
+            ]
+          : prompt;
+        const chat = { model, messages: [{ role: "user", content }], stream: false, ...options };
+        return images(await api("chat/completions", chat), count, chatImages);
+      }
+      const body = { prompt, model, n: count, ...options };
       // Dòng gpt-image của OpenAI luôn trả base64 và từ chối tham số này; ViLao thì cần.
       const format = custom && model.includes("gpt-image") ? {} : { response_format: "b64_json" };
       if (!input.edit) return images(await api("images/generations", { ...body, ...format }), count);
@@ -241,11 +262,17 @@ export function httpProvider(context: ProviderContext, transport: typeof fetch =
       });
       return images(await api("images/edits", form), count);
     }
-    const size = videoDimensions(input);
     if (!runway) {
-      const response = await api("videos", { model, prompt, seconds: String(input.durationMs! / 1000), size });
+      const size = mapping ? sentSize(input, mapping) : videoDimensions(input);
+      const response = await api("videos", {
+        model,
+        prompt,
+        ...(!mapping?.fixedDuration && { seconds: String(input.durationMs! / 1000) }),
+        ...(size && { size }),
+      });
       return status(await json(response));
     }
+    const size = videoDimensions(input);
     const common = {
       model,
       promptText: prompt,
@@ -254,7 +281,7 @@ export function httpProvider(context: ProviderContext, transport: typeof fetch =
     };
     const refs = files.map((file) => ({
       role: file.role,
-      uri: `data:${file.mimeType};base64,${file.bytes.toBase64()}`,
+      uri: dataUri(file),
     }));
     const ratio = size.replace("x", ":");
     if (input.mode === "frames") {

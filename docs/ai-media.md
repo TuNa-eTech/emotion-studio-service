@@ -6,6 +6,19 @@
 
 [ViLao API Reference](https://vilao.ai/docs/api-reference) mô tả các trường khi mở từng mục. Endpoint phụ thuộc tài khoản. Kết nối loại ViLao chỉ dùng `https://api.vilao.ai/v1`. Model ngoài bảng này và kết nối `custom` dùng quy tắc chung của API tương thích OpenAI: tạo và sửa ảnh, tạo video từ chữ, lời đọc. Phần đó mới thử giả, chưa gọi dịch vụ thật. Chất lượng chỉ gửi đi khi là Low, Medium, High, Standard hoặc HD. Cần đối chiếu endpoint và đăng ký model của tài khoản trước khi mở. Giới hạn của Worker dưới đây có thể hẹp hơn khả năng nhà cung cấp.
 
+### Cách gọi từng model
+
+ViLao là chợ có nhiều người bán, nên hai model cùng mục đích có thể nhận hai dạng yêu cầu khác nhau. Mỗi model trong danh mục có thể ghi `mapping` (`packages/contracts/src/mapping.ts`). App vẫn chỉ gửi mục đích và chất lượng.
+
+| Trường | Giá trị | Ảnh hưởng |
+|---|---|---|
+| `style` | `images`, `chat_image`, `videos`, `speech` | Endpoint và cách đọc kết quả. `chat_image` gọi `/chat/completions`, tìm ảnh trong `message.images`, `content` hoặc liên kết trong chữ, và chỉ nhận một ảnh mỗi lần. |
+| `size` | `pixels`, `ratio`, `none` | Gửi `1024x1024`, `1:1` hoặc không gửi. Với video, `pixels` so đúng kích thước tệp, `ratio` chỉ so chiều ngang hay dọc, `none` không so. Ảnh không bị từ chối vì kích thước. |
+| `sendQuality` | có, không | Có gửi mức chất lượng cho nhà cung cấp hay không. |
+| `fixedDuration` | có, không | Không gửi `seconds` và không so thời lượng tệp. Danh mục phải ghi đúng một thời lượng thật để tính giá và hiện cho người dùng. |
+
+Không có `mapping` thì ba model ViLao trong bảng dưới dùng bộ xử lý riêng, model khác dùng dạng chuẩn của OpenAI. Tên model chỉ dùng để gợi ý trong CMS, không dùng để chọn cách gọi lúc chạy. Job chụp lại `mapping` khi nhận, nên đổi danh mục không ảnh hưởng việc tra cứu video đang chạy. Thêm dạng API mới cần viết bộ xử lý trong Worker.
+
 | Dịch vụ và thao tác | Yêu cầu từ Worker | Kết quả, đơn vị và mức kiểm chứng |
 | --- | --- | --- |
 | ViLao `gpt-image-2` tạo ảnh | `POST /images/generations` JSON có model, prompt, n, size, quality, response_format=b64_json | Tài liệu có ví dụ. Thử giả 1–2 ảnh, `1:1`, `2:3`, `3:2` tương ứng 1024×1024, 1024×1536, 1536×1024. Mức Low, Medium, High. Báo giá theo ảnh hoặc yêu cầu. Số token phản hồi chưa đủ để tính USD. |

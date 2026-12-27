@@ -98,7 +98,9 @@ async function evaluate(env: Env, db: Db, w: Wallet, input: QuoteInput) {
   if (choices.length !== 1) throw unsupported();
   const { account, model } = choices[0]!;
   const selected = isVisual(request) ? { ...request, input: { ...request.input, quality: model.quality } } : request;
-  if (!media.supportsMedia({ provider: account.provider, model: model.model, request: selected })) throw unsupported();
+  const { mapping } = model;
+  if (!media.supportsMedia({ provider: account.provider, model: model.model, mapping, request: selected }))
+    throw unsupported();
   const assets: PlannedAsset[] = [];
   if (input.plannedAssets) assets.push(...input.plannedAssets);
   else if (isVisual(request) && request.input.assets?.length) {
@@ -130,6 +132,7 @@ async function evaluate(env: Env, db: Db, w: Wallet, input: QuoteInput) {
     version: version.id,
     quality: model.quality,
     model: model.model,
+    ...(mapping && { mapping }),
     provider: account.provider,
     providerAccountId: account.id,
     credentialVersion: account.secretVersion ?? undefined,
@@ -252,6 +255,7 @@ async function commitManaged(env: Env, db: Db, w: Wallet, input: CreateAiJob) {
     unit: snapshot.price.unit,
     units: snapshot.units,
     model: snapshot.model,
+    mapping: snapshot.mapping,
     credentialVersion: snapshot.credentialVersion,
     estimatedMicros: snapshot.estimatedMicros,
   });

@@ -15,7 +15,9 @@ import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { request } from "@/lib/api";
-import { Cost, Formula, Optional, perUnit, units } from "./price";
+import { CostFields } from "./cost";
+import { MappingFields } from "./mapping-fields";
+import { Formula, Optional, perUnit, units } from "./price";
 import { operations } from "./setup";
 import { base, Check, Chips, Choice, Field, grid, Num, row, Studio, useAction } from "./shared";
 
@@ -43,8 +45,8 @@ export function problems(m: StudioModel, all: StudioModel[], account: Connection
   return [
     !account?.enabled && "Kết nối đang tắt hoặc không còn.",
     account &&
-      !mediaChoices(account.provider, m.model, m.capability) &&
-      `${providerInfo[account.provider].name} chưa hỗ trợ model này cho mục đích ${operations[m.capability].toLowerCase()}.`,
+      !mediaChoices(account.provider, m.model, m.capability, m.mapping) &&
+      `${providerInfo[account.provider].name} chưa hỗ trợ model hoặc cách gọi này cho mục đích ${operations[m.capability].toLowerCase()}.`,
     m.price.manualCredits === null && m.price.costMicros === null && "Chưa có giá vốn hoặc giá bán.",
     !m.isDefault && !rivals.some((x) => x.isDefault) && "Mục đích này chưa có model mặc định.",
     m.isDefault && rivals.some((x) => x.isDefault) && "Có hai model mặc định cho cùng mục đích.",
@@ -69,6 +71,7 @@ export function Approval({ m, account, approved }: { m: StudioModel; account?: C
             providerAccountId: m.providerAccountId,
             model: m.model,
             capability: m.capability,
+            mapping: m.mapping,
             approved: !approved,
             reason,
           }),
@@ -86,7 +89,7 @@ export function Approval({ m, account, approved }: { m: StudioModel; account?: C
         <strong>{approved ? "Đã duyệt." : "Chưa duyệt."}</strong>{" "}
         {approved
           ? "App được gọi model này khi danh mục đã công bố."
-          : "Model chỉ được gọi và tính tiền thật sau khi có người duyệt."}{" "}
+          : "App chỉ được gọi model này sau khi có người duyệt. Đổi cách gọi thì phải duyệt lại."}{" "}
         <span className="text-muted-foreground">
           Gửi tới <span className="font-mono text-sm">{account.baseUrl}</span>
         </span>
@@ -125,6 +128,7 @@ export function Approval({ m, account, approved }: { m: StudioModel; account?: C
 
 function Quality({ m, choices, patch }: { m: StudioModel; choices: MediaChoices; patch: (v: Partial<StudioModel>) => void }) {
   const list = useId();
+  // Danh sách chỉ có một tên nghĩa là không gửi chất lượng đi.
   const sent = choices.qualities.length > 1;
   if (!choices.freeQuality && choices.qualities.includes(m.quality))
     return (
@@ -165,16 +169,18 @@ export function ModelFields({
   patch,
   accounts,
   catalog,
+  setRate,
 }: {
   m: StudioModel;
   patch: (v: Partial<StudioModel>) => void;
   accounts: Connection[];
   catalog: StudioCatalog;
+  setRate: (rate: number | undefined) => void;
 }) {
   const image = m.capability.startsWith("image."),
     video = m.capability.startsWith("video.");
   const account = accounts.find((a) => a.id === m.providerAccountId);
-  const choices = account ? mediaChoices(account.provider, m.model, m.capability) : null;
+  const choices = account ? mediaChoices(account.provider, m.model, m.capability, m.mapping) : null;
   const price = m.price;
   const update = (p: Partial<PriceRule>) => patch({ price: { ...price, ...p } });
   const inherited = catalog.providerRefunds.find((r) => r.providerAccountId === m.providerAccountId)?.percent ?? 100;
@@ -201,14 +207,19 @@ export function ModelFields({
           value={m.capability}
           set={(capability) => {
             const next = account && modelSetup(account.provider, m.model, capability);
-            if (next && window.confirm("Đổi mục đích sẽ đặt lại lựa chọn và giá của model này?")) patch(next);
+            if (next && window.confirm("Đổi mục đích sẽ đặt lại cách gọi, lựa chọn và giá của model này?"))
+              patch({ mapping: undefined, ...next });
           }}
         />
         <Choice
           title="Kết nối"
           options={Object.fromEntries(accounts.map((a) => [a.id, a.label + (a.enabled ? "" : " (đã tắt)")]))}
           value={m.providerAccountId}
-          set={(providerAccountId) => patch({ providerAccountId })}
+          set={(providerAccountId) => {
+            const provider = accounts.find((a) => a.id === providerAccountId)?.provider;
+            // Runway và mô phỏng có bộ xử lý riêng, không nhận cách gọi tự chọn.
+            patch({ providerAccountId, ...(provider !== "vilao" && provider !== "custom" && { mapping: undefined }) });
+          }}
         />
         <Field title="Tên model">
           <Input
@@ -222,6 +233,8 @@ export function ModelFields({
           />
         </Field>
       </div>
+
+      {account && <MappingFields m={m} provider={account.provider} patch={patch} />}
 
       {choices && (
         <section className="space-y-4">
@@ -252,13 +265,15 @@ export function ModelFields({
               set={(resolutions) => patch({ resolutions })}
             />
           )}
-          <Chips
-            title="Thời lượng"
-            value={m.durationsMs}
-            options={choices.durationsMs}
-            label={seconds}
-            set={(durationsMs) => patch({ durationsMs })}
-          />
+          {!m.mapping?.fixedDuration && (
+            <Chips
+              title="Thời lượng"
+              value={m.durationsMs}
+              options={choices.durationsMs}
+              label={seconds}
+              set={(durationsMs) => patch({ durationsMs })}
+            />
+          )}
           <Chips
             title="Tệp người dùng gửi kèm"
             value={m.roles}
@@ -301,14 +316,17 @@ export function ModelFields({
                   unit,
                   per: ["request", "image"].includes(unit) ? 1 : 1000,
                   costMicros: null,
+                  costVnd: undefined,
                   manualCredits: null,
                 });
             }}
           />
-          <Cost
-            title={"Giá vốn " + perUnit(price) + " (USD)"}
-            value={price.costMicros}
-            set={(costMicros) => update({ costMicros })}
+          <CostFields
+            price={price}
+            provider={account?.provider}
+            rate={catalog.vndPerUsd}
+            setRate={setRate}
+            update={update}
           />
           <div className="space-y-2">
             <Optional

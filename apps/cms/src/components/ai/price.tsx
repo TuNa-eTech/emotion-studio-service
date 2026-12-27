@@ -7,7 +7,7 @@ import { base, Choice, Facts, Field, Num, Studio, useAction } from "./shared";
 import { formatUsd, parseUsd } from "./usd";
 
 export const units: Record<PriceRule["unit"], string> = {
-  request: "Mỗi yêu cầu",
+  request: "Mỗi lần gọi",
   image: "Mỗi ảnh",
   input_ms: "Theo thời lượng video nguồn",
   output_ms: "Theo thời lượng kết quả",
@@ -17,13 +17,14 @@ export const units: Record<PriceRule["unit"], string> = {
 const timed = (unit: PriceRule["unit"]) => unit.endsWith("_ms");
 /** Đơn vị lưu là mili giây và nhóm; người nhập giá nghĩ theo giây hoặc 1.000 ký tự. */
 export function perUnit({ unit, per }: PriceRule) {
-  if (unit === "request") return "mỗi yêu cầu";
+  if (unit === "request") return "mỗi lần gọi";
   if (unit === "image") return "mỗi ảnh";
   if (timed(unit)) return per === 1000 ? "mỗi giây" : "mỗi " + (per / 1000).toLocaleString("vi-VN") + " giây";
   return "mỗi " + per.toLocaleString("vi-VN") + " ký tự";
 }
 export function priceSummary(price: PriceRule) {
   if (price.manualCredits !== null) return price.manualCredits.toLocaleString("vi-VN") + " credit " + perUnit(price);
+  if (price.costVnd !== undefined) return "Vốn " + price.costVnd.toLocaleString("vi-VN") + " ₫ " + perUnit(price);
   if (price.costMicros !== null) return "Vốn " + formatUsd(price.costMicros) + " USD " + perUnit(price);
   return "Chưa có giá";
 }
@@ -85,17 +86,20 @@ export function Optional({
   set,
   max,
   min = 0,
+  disabled,
 }: {
   title: string;
   value: number | null;
   set: (v: number | null) => void;
   max?: number;
   min?: number;
+  disabled?: boolean;
 }) {
   return (
     <Field title={title}>
       <Input
         type="number"
+        disabled={disabled}
         min={min}
         max={max}
         value={value ?? ""}
@@ -118,7 +122,7 @@ export function Preview({ catalog, index }: { catalog: StudioCatalog; index: num
       <div className="flex flex-wrap items-end gap-3">
         <Num
           title={
-            price.unit === "character" ? "Thử với số ký tự" : seconds ? "Thử với số giây" : "Thử với số " + (price.unit === "image" ? "ảnh" : "yêu cầu")
+            price.unit === "character" ? "Thử với số ký tự" : seconds ? "Thử với số giây" : "Thử với số " + (price.unit === "image" ? "ảnh" : "lần gọi")
           }
           min={seconds ? 0.001 : 1}
           max={seconds ? 1e4 : 1e7}

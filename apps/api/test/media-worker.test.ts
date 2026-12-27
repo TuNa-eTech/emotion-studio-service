@@ -10,6 +10,7 @@ import {
   mediaAssets,
   mediaOutputs,
   mediaSteps,
+  modelApprovals,
   providerCalls,
 } from "../src/db/schema/index.ts";
 import worker from "../src/index.ts";
@@ -468,5 +469,30 @@ describe("đảm bảo không gửi lệnh tính phí lần hai", () => {
     await processMediaJob(env, db, id, deps);
     expect((await job(id))?.status).toBe("needs_review");
     expect(settle).not.toHaveBeenCalled();
+  });
+});
+
+describe("cách gọi của model", () => {
+  const mapping = { style: "chat_image", size: "ratio", sendQuality: false, fixedDuration: false } as const;
+  const request = { capability: "image.generate.v1", input: { prompt: "Cửa sổ", aspectRatio: "1:1" } };
+
+  it("job gửi theo đúng cách gọi đã chụp lại lúc nhận", async () => {
+    const { admit, deps, submit, provider } = await setup();
+    const id = await admit(request, { provider: "vilao", model: "anh-1", mapping });
+    await processMediaJob(env, db, id, deps);
+    expect(submit).toHaveBeenCalledTimes(1);
+    expect(provider.mock.calls[0]![1]).toMatchObject({ model: "anh-1", mapping });
+    expect((await job(id))?.status).toBe("succeeded");
+  });
+
+  it("cách gọi chưa được duyệt thì không gửi", async () => {
+    const { admit, deps, submit, providerAccountId } = await setup();
+    const id = await admit(request, { provider: "vilao", model: "anh-1", mapping });
+    await db
+      .update(modelApprovals)
+      .set({ mapping: "" })
+      .where(eq(modelApprovals.providerAccountId, providerAccountId));
+    await processMediaJob(env, db, id, deps);
+    expect(submit).not.toHaveBeenCalled();
   });
 });

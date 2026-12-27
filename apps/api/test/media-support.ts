@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { type AiRequest, type StudioModel, isVisual, StudioProvider } from "@app-hub/contracts";
+import { type AiRequest, mappingKey, type StudioModel, isVisual, StudioProvider } from "@app-hub/contracts";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { vi } from "vitest";
 import type { MediaRequest } from "../src/ai/media-options.ts";
@@ -115,6 +115,7 @@ export async function setup() {
         version: crypto.randomUUID(),
         quality: "Standard",
         model: input.model,
+        ...(input.mapping && { mapping: input.mapping }),
         provider,
         providerAccountId,
         credentialVersion: input.credentialVersion,
@@ -142,6 +143,7 @@ export async function setup() {
       capability: row.request.capability,
       quality: snapshot.quality,
       model: input.model,
+      mapping: input.mapping,
       providerAccountId,
       isDefault: true,
       enabled: true,
@@ -172,7 +174,13 @@ export async function setup() {
         .onConflictDoNothing(),
       db
         .insert(modelApprovals)
-        .values({ providerAccountId, model: input.model, capability: row.request.capability, actor: "test" })
+        .values({
+          providerAccountId,
+          model: input.model,
+          capability: row.request.capability,
+          mapping: mappingKey(input.mapping),
+          actor: "test",
+        })
         .onConflictDoNothing(),
       db.insert(studioVersions).values({
         id: snapshot.version,

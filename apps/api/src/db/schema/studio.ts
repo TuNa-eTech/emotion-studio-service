@@ -56,10 +56,12 @@ export const modelApprovals = sqliteTable(
       .references(() => providerAccounts.id),
     model: text().notNull(),
     capability: text().$type<StudioModel["capability"]>().notNull(),
+    /** Kết quả của `mappingKey`. Đổi cách gọi thì phải duyệt lại. */
+    mapping: text().notNull().default(""),
     actor: text().notNull(),
     createdAt: createdAt(),
   },
-  (t) => [uniqueIndex("model_approval").on(t.providerAccountId, t.model, t.capability)],
+  (t) => [uniqueIndex("model_approval").on(t.providerAccountId, t.model, t.capability, t.mapping)],
 );
 
 export const studioAudit = sqliteTable(
