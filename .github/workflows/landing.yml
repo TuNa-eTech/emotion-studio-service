@@ -1,0 +1,43 @@
+name: Landing production
+
+on:
+  workflow_dispatch:
+    inputs:
+      task:
+        description: Tạo bản tĩnh từ API thật hoặc kiểm tra trang đang phục vụ
+        type: choice
+        options: [build, verify]
+        required: true
+
+# Chỉ đọc nội dung công khai. Việc triển khai vẫn chạy riêng với quyền Cloudflare.
+permissions:
+  contents: read
+
+jobs:
+  landing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      ASTRO_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        if: inputs.task == 'build'
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+      - if: inputs.task == 'build'
+        run: |
+          pnpm install --frozen-lockfile --filter @app-hub/landing...
+          pnpm --filter @app-hub/landing exec astro build --mode production
+      - if: inputs.task == 'build'
+        uses: actions/upload-artifact@v4
+        with:
+          name: landing-${{ github.sha }}
+          path: apps/landing/dist/
+          if-no-files-found: error
+          retention-days: 1
+      - if: inputs.task == 'verify'
+        run: node scripts/verify-landing.ts

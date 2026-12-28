@@ -1,0 +1,30 @@
+// Kiểm tra trang công khai từ bên ngoài, không cần quyền Cloudflare.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { legal, legalLinks } from "../apps/landing/src/lib/legal.ts";
+import { environmentFor } from "../config/environments.ts";
+
+const { siteOrigin } = environmentFor("production");
+
+async function get(path: string, redirect: "error" | "follow" = "follow") {
+  const res = await fetch(new URL(path, siteOrigin), { redirect, signal: AbortSignal.timeout(15_000) });
+  assert.equal(res.status, 200, `${path} trả về ${res.status}`);
+  assert.equal(new URL(res.url).origin, siteOrigin);
+  const body = await res.text();
+  console.log(`✓ ${path} HTTP ${res.status}`);
+  return body;
+}
+
+for (const { href } of legalLinks) {
+  const page = await get(href);
+  assert.ok(page.includes(`href="mailto:${legal.contactEmail}"`));
+  assert.ok(page.includes(`datetime="${legal.effectiveDate}"`));
+  assert.ok(page.includes(`href="${href}" aria-current="page"`), `Sai trang chính sách tại ${href}`);
+  assert.doesNotMatch(page, /<mark\b|noindex|this is a draft/i);
+}
+assert.match(await get("/"), /\/paper\/whale\.webp/);
+assert.match(await get("/download/"), /\/paper\/balloon\.webp/);
+assert.match(await get("/pricing/"), /href="\/refunds"/);
+assert.match(await get("/profile/"), /noindex/);
+const verification = "/googlef3be232bd59640f7.html";
+assert.equal(await get(verification, "error"), readFileSync(new URL(`../apps/landing/public${verification}`, import.meta.url), "utf8"));
