@@ -23,7 +23,7 @@ export const legal = {
 } as const;
 
 export const legalLinks = [
-  { href: "/terms", text: "Terms" },
-  { href: "/privacy", text: "Privacy" },
-  { href: "/refunds", text: "Refunds" },
+  { href: "/terms/", text: "Terms" },
+  { href: "/privacy/", text: "Privacy" },
+  { href: "/refunds/", text: "Refunds" },
 ] as const;

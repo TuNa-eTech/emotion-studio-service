@@ -69,6 +69,24 @@ try {
       assert.match(page(""), /Câu hỏi mẫu\?/);
       assert.match(page("changelog"), /Bản mẫu đầu tiên/);
       assert.match(page("blog/bai-mau"), /Bài viết mẫu/);
+      assert.ok(readFileSync(join(out, "robots.txt"), "utf8").includes(`Sitemap: ${siteOrigin}/sitemap.xml`));
+      const sitemap = readFileSync(join(out, "sitemap.xml"), "utf8");
+      const urls = [...sitemap.matchAll(/<loc>(.*?)<\/loc>/g)].map(match => match[1]);
+      assert.equal(new Set(urls).size, urls.length);
+      assert.doesNotMatch(sitemap, /\/(profile|device)\/|404\.html|google.*\.html|#/);
+      for (const slug of ["bai-mau", "edit-video-with-ai-chat", "reframe-video-for-shorts", "export-4k-mp4"]) {
+        const path = `/blog/${slug}/`;
+        assert.ok(urls.includes(siteOrigin + path));
+        assert.ok(page("blog").includes(`href="${path}"`));
+        const post = page(`blog/${slug}`);
+        assert.ok(post.includes(`rel="canonical" href="${siteOrigin}${path}"`));
+        assert.match(post, /"@type":"BlogPosting"/);
+      }
+      assert.match(page(""), /"@type":"WebSite"/);
+      assert.match(page(""), /href="\/blog\/edit-video-with-ai-chat\/"/);
+      assert.match(page(""), /srcset="\/paper\/mobile\/whale\.webp"/);
+      assert.match(downloads, /srcset="\/paper\/mobile\/balloon\.webp"/);
+      assert.doesNotMatch(page(""), /href="\/(pricing|blog|changelog|terms|privacy|refunds)"/);
       for (const path of ["terms", "privacy", "refunds"]) {
         const html = page(path);
         assert.match(html, /href="mailto:contact@emotionstudio\.dev"/);

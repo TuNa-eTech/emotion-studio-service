@@ -1,0 +1,129 @@
+<p>
+  To export a 4K MP4 in Emotion Studio, open <strong>Export video</strong>, choose
+  <strong>Entire timeline</strong>, set the resolution to <strong>4K</strong> and
+  select a folder on your computer. Local editing and export are free without signing in.
+  For a long project, check a short section first.
+</p>
+
+<figure>
+  <div class="sample">
+    <img src="/reel/peak.webp" width="1104" height="622" alt="A small sailboat crosses a sunlit sea beneath a snow-covered mountain." />
+    <div class="range" aria-hidden="true">
+      <span>In 00:05</span>
+      <span>Out 00:15</span>
+    </div>
+  </div>
+  <figcaption>
+    A ten-second range in a twenty-second edit. In this shot, check the detail in the
+    waves and the outline of the sail before exporting the full film.
+  </figcaption>
+</figure>
+
+<h2>1. Pick a test range</h2>
+<p>
+  Look for a demanding stretch of footage. Fast camera moves, fine lettering and rippling
+  water make good tests. On the timeline, move to the first frame you want and press
+  <kbd>I</kbd>. Move to the frame just after the last one you want and press <kbd>O</kbd>.
+  Studio includes the In frame and stops just before the Out frame.
+</p>
+<p>
+  Click <strong>Export video</strong> in the toolbar. Under <strong>Range</strong>,
+  choose <strong>In / Out</strong>. For the example above, check that the duration
+  is ten seconds. If you see twenty, the export still covers the entire timeline.
+</p>
+
+<h2>2. Match the resolution to your project</h2>
+<p>
+  The project’s aspect ratio determines the shape of the file. These are the output
+  sizes in Emotion Studio 0.1.4. For square and 4:5 projects, the top resolution
+  appears as <strong>2160p</strong> in the dialog.
+</p>
+<table>
+  <caption>MP4 dimensions in pixels, width × height</caption>
+  <thead>
+    <tr><th scope="col">Ratio</th><th scope="col">1080p</th><th scope="col">4K / 2160p</th></tr>
+  </thead>
+  <tbody>
+    <tr><th scope="row">16:9</th><td>1920 × 1080</td><td>3840 × 2160</td></tr>
+    <tr><th scope="row">9:16</th><td>1080 × 1920</td><td>2160 × 3840</td></tr>
+    <tr><th scope="row">1:1</th><td>1080 × 1080</td><td>2160 × 2160</td></tr>
+    <tr><th scope="row">4:5</th><td>1080 × 1350</td><td>2160 × 2700</td></tr>
+  </tbody>
+</table>
+<p>
+  Check the dimensions in the dialog before you continue. If you need a vertical file,
+  <a href="/blog/reframe-video-for-shorts/">switch the project to 9:16 and reframe the shot</a>
+  first. A 4K file has room for more pixels, but enlarging a soft 1080p clip can’t recover
+  detail the camera missed.
+</p>
+
+<h2>3. Compare quality settings</h2>
+<p>
+  Start with <strong>Balanced</strong>, the default. Choose <strong>Browse…</strong>
+  to pick a folder, give your test a name such as <em>coast-balanced</em> and click
+  <strong>Export video</strong>. Studio adds the .mp4 extension.
+</p>
+<p>
+  If the waves break into blocks or fine edges look blurred, try the same range at
+  <strong>High</strong>. It uses a higher bitrate and generally produces a larger file.
+  Compare the two at the same playback size. Use <strong>Draft</strong> for a smaller
+  copy when you only need to check timing. The file size shown before export is an estimate.
+</p>
+
+<h2>4. Render the full timeline</h2>
+<p>
+  Reopen <strong>Export video</strong>, switch <strong>Range</strong> back to
+  <strong>Entire timeline</strong> and check the duration, dimensions and audio.
+  Give the final file its own name. If that name is already in use,
+  <strong>Keep both</strong> adds a number to the new file.
+</p>
+<p>
+  Start the export. Choose <strong>Run in background</strong> to keep editing.
+  Leave Studio open and keep your source drive connected. The export uses the edit
+  as it was when you started rendering. Changes you make afterward need a new export.
+</p>
+<p>
+  Play the finished file on the device you plan to use. Check the first and last frames
+  and listen for audio sync. In version 0.1.4, the Mac app encodes H.264 video, while
+  Windows and Ubuntu encode MPEG-4 Part 2 video. Both use the MP4 container. Check the
+  required codec if you’re delivering to a client.
+</p>
+
+<h2>Can I export offline?</h2>
+<p>
+  Yes, once your media and any required project tools are on your computer.
+  For example, a project with editable Rust scenes needs the scene engine, which
+  <a href="/changelog/">version 0.1.4 downloads on Mac</a> at first launch.
+  Finish any online AI requests before disconnecting. Connected providers may
+  <a href="/pricing/">charge separately for AI use</a>.
+</p>
+
+<style>
+  .sample { position: relative; border-radius: .65rem; overflow: hidden; }
+  img { display: block; width: 100%; aspect-ratio: 2.8/1; object-fit: cover; object-position: 50% 75%; }
+  .range {
+    position: absolute;
+    inset: 0 25%;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    border-inline: 2px solid #ff955f;
+    box-shadow: 0 0 0 100vmax #06102280;
+    font-variant-numeric: tabular-nums;
+    font-size: clamp(.68rem, 2vw, .86rem);
+    font-weight: 650;
+    color: #081b38;
+  }
+  .range span { padding: .2em .5em; background: #ffad79; }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: clamp(.8rem, 2.5vw, 1rem);
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+  }
+  th, td { padding: .7em .2em; border-bottom: 1px solid var(--line); }
+  th { color: var(--text); font-weight: 600; }
+  th:first-child { text-align: left; }
+  caption { text-align: left; color: var(--muted); font-size: .94em; }
+</style>

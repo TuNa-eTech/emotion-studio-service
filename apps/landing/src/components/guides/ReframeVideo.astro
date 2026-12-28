@@ -1,0 +1,125 @@
+<p>
+  When you turn a widescreen video into a Short, a face near the right edge can disappear.
+  In Emotion Studio, make a copy of the edit, change its aspect ratio to 9:16 and position each
+  shot for the smaller frame. Try both crops on this still to see why the position matters.
+</p>
+
+<figure>
+  <fieldset>
+    <legend>Compare the vertical crops</legend>
+    <label><input type="radio" name="crop" checked /> Centered</label>
+    <label><input type="radio" name="crop" id="subject" /> Framed on the subject</label>
+    <div class="comparison">
+      <div class="source">
+        <img src="/reel/sun.webp" width="1672" height="941" alt="A woman on the right of a widescreen shot looks left across an orange sun." />
+      </div>
+      <img class="vertical" src="/reel/sun.webp" width="1672" height="941" alt="" />
+    </div>
+  </fieldset>
+  <figcaption>
+    Both crops use the full height of the shot. The centered crop misses the face.
+    Shifting the crop to the right brings her eyes into view and leaves room in front of her gaze.
+  </figcaption>
+</figure>
+
+<h2>1. Keep your widescreen edit</h2>
+<p>
+  In the Emotion Studio 0.1.4 sidebar, open the project menu and choose
+  <strong>Duplicate</strong>. Rename the copy so you can tell the versions apart, for example
+  “Sunrise — Shorts”. Open that copy and check the name before you change the frame.
+  Studio saves your edits automatically.
+</p>
+
+<h2>2. Switch the project to 9:16</h2>
+<p>
+  In Preview, open <strong>⋯ → Aspect ratio → 9:16</strong>. Press <kbd>0</kbd>
+  to fit the whole canvas in the panel. The project keeps each element’s distance from
+  the center, so inspect text and logos that used to sit near the edges.
+</p>
+<p>
+  A full-height 9:16 crop keeps about 32% of a 16:9 shot’s width.
+  If a speaker and a product are at opposite ends of a desk, decide which one matters
+  at each point in the story. A cut between two framings can show both clearly.
+</p>
+
+<h2>3. Follow the subject through the shot</h2>
+<p>
+  Pause and select the video layer in Preview. Drag it until the subject sits where you
+  want it. In the example above, drag the image left to bring the face toward the middle.
+  Drag a corner to adjust the size. Check all four edges for gaps.
+</p>
+<p>
+  Play through the clip, then check the first and last frames. If a subject moves out of
+  view, split the clip at a natural pause and reposition the second part. Watch the cut
+  at normal speed. A jump in the background can be more distracting than a little extra
+  space around the subject.
+</p>
+
+<h2>4. Check the Shorts safe zones</h2>
+<p>
+  Choose <strong>⋯ → Safe zones → Shorts</strong> in Preview. If the option is unavailable,
+  check that the project is set to 9:16. Move important words away from the bottom and
+  right edges where playback controls can cover them. Check your longest caption and
+  your final title. The guides stay out of the exported file.
+</p>
+<p>
+  For a second destination, switch the overlay to <strong>Reels</strong> or
+  <strong>TikTok</strong> and repeat the check. If you want help with a particular title,
+  <a href="/blog/edit-video-with-ai-chat/">mark that frame and ask your editing agent</a>.
+</p>
+
+<h2>5. Export a vertical MP4</h2>
+<p>
+  Click <strong>Export video</strong>, select <strong>Entire timeline</strong> and choose
+  <strong>1080p</strong>. Check that the dimensions read <strong>1080 × 1920</strong>,
+  with the smaller number first. Choose a filename such as <em>sunrise-shorts.mp4</em>
+  and start the export. Play the file on a phone before publishing.
+</p>
+<p>
+  If the image looks soft, check how much you enlarged the source. Cropping a 1920 × 1080
+  clip to a full-height vertical slice leaves only about 608 source pixels across.
+  A higher-resolution original gives you more room to reframe. See
+  <a href="/blog/export-4k-mp4/">how resolution and export quality affect the file</a>.
+</p>
+
+<style>
+  fieldset { min-width: 0; border: 0; padding: 0; margin: 0; }
+  legend { padding: 0; font-weight: 600; color: var(--text); }
+  label {
+    display: inline-flex;
+    align-items: center;
+    gap: .45rem;
+    min-height: 2.75rem;
+    margin-right: 1em;
+    font-size: .94rem;
+    cursor: pointer;
+  }
+  input { margin: 0; width: 1rem; height: 1rem; accent-color: #ff955f; }
+  .comparison {
+    --offset: 50%;
+    display: grid;
+    grid-template-columns: minmax(0, 256fr) minmax(0, 81fr);
+    gap: clamp(.6rem, 3vw, 1.2rem);
+    margin-top: .35rem;
+  }
+  fieldset:has(#subject:checked) .comparison { --offset: 83%; }
+  .source, .vertical { border-radius: .55rem; overflow: hidden; }
+  .source { position: relative; aspect-ratio: 16/9; }
+  .source::after {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 var(--offset);
+    transform: translateX(calc(-1 * var(--offset)));
+    width: calc(100% * 81 / 256);
+    box-shadow: 0 0 0 100vmax #03060e9c, inset 0 0 0 2px white;
+  }
+  img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    object-fit: cover;
+    object-position: var(--offset) center;
+  }
+  .vertical { aspect-ratio: 9/16; }
+</style>

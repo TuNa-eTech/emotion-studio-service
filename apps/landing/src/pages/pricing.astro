@@ -4,6 +4,7 @@ import Icon from "../components/Icon.astro";
 import { formatNumber, legal, pricing } from "../lib/legal.ts";
 
 const { proUsd, proCredits, creditsPerUsd, minTopUpUsd, maxTopUpUsd } = pricing;
+const proStatus = "Pro isn’t on sale yet.";
 const usd = (value: number) => `$${formatNumber(value)}`;
 const examples = [minTopUpUsd, 20, 100, maxTopUpUsd];
 
@@ -63,11 +64,11 @@ const details = [
 ---
 
 <Base
-  title="Pricing | Emotion Studio"
-  description={`Emotion Studio is free to edit with. Pro is $${proUsd} per month and includes ${formatNumber(proCredits)} Emotion credits for creating images and video.`}
+  title="Emotion Studio Pricing — Free Editing and AI Options"
+  description={`Edit on a desktop timeline and export MP4 up to 4K for free. Connect your own AI account. Provider fees may apply. ${proStatus}`}
 >
   <h1>Pricing<span class="dot">.</span></h1>
-  <p class="intro muted">Editing is free. Pro adds image and video creation through Emotion.</p>
+  <p class="intro muted">Edit and export up to 4K for free. Pro adds image and video creation through Emotion.</p>
 
   <div class="plans">
     {plans.map(({ name, price, summary, features }) => (
@@ -79,7 +80,7 @@ const details = [
           {features.map((feature) => <li><Icon name="check" />{feature}</li>)}
         </ul>
         {name === "Pro"
-          ? <p class="action muted">Pro isn’t on sale yet.</p>
+          ? <p class="action muted">{proStatus}</p>
           : <a class="button action" data-download href="/download/">Download</a>}
       </section>
     ))}
@@ -111,7 +112,7 @@ const details = [
       ))}
     </dl>
     <p class="more muted">
-      Read the <a href="/refunds">refund policy</a> and <a href="/terms">terms of service</a>.
+      Read the <a href="/refunds/">refund policy</a> and <a href="/terms/">terms of service</a>.
       For help, email <a href={`mailto:${legal.contactEmail}`}>{legal.contactEmail}</a>.
     </p>
   </section>

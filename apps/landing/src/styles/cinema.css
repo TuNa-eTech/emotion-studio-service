@@ -1,6 +1,19 @@
 /* Các mốc nằm trên trang thật để liên kết, lịch sử và thanh cuộn hoạt động tự nhiên.
    Chỉ khung tranh đứng yên. Chế độ giảm chuyển động giữ bố cục tài liệu thông thường. */
 .cinema .glider { display: none; }
+/* Khi ghim, mọi ảnh đều ở gần viewport dù còn cách vài cảnh. Giữ nguyên
+   khung và văn bản để đo cuộn, chỉ trì hoãn các lớp hình chưa dùng. */
+@media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
+  .cinema:not(.sky-ready) {
+    --paper-night: none;
+    --paper-port: none;
+  }
+  .cinema:not(.studio-ready) {
+    --paper-dusk: none;
+  }
+  .cinema:not(.studio-ready) :is(.attachments, .assembly) img,
+  .cinema:not(.prints-ready) #examples img { display: none; }
+}
 .cinema.pinned {
   position: relative;
   overflow-anchor: none;
@@ -9,7 +22,7 @@
   content: "";
   position: fixed;
   inset: 0;
-  background: #f8cf89 url(/paper/port.webp) left top / 180% 240% no-repeat;
+  background: #f8cf89 var(--paper-port) left top / 180% 240% no-repeat;
   background-blend-mode: multiply;
 }
 .cinema.pinned .scene {
@@ -166,7 +179,7 @@ body:has(.cinema.pinned) { overflow-x: clip; }
     min-height: 100dvh;
     display: flex;
     flex-direction: column;
-    background: url(/paper/coast.webp) left top / 270% 105% no-repeat;
+    background: var(--paper-coast) left top / 270% 105% no-repeat;
   }
   .cinema.pinned .hero .copy {
     flex: 1;
@@ -191,8 +204,7 @@ body:has(.cinema.pinned) { overflow-x: clip; }
 }
 @media (max-width: 50rem) and (max-height: 47rem) {
   .cinema.pinned #studio .container { padding-block: 1.2rem; }
-  .cinema.pinned #studio .subtitle { display: none; }
-  .cinema.pinned #studio h2 { margin-bottom: .82em; }
+  .cinema.pinned #studio .subtitle { margin-block: .8rem 1rem; }
   .cinema.pinned #studio .demo { gap: .9rem; font-size: .9rem; }
   .cinema.pinned #studio .message { padding-block: .62rem; }
   .cinema.pinned #studio .answer { margin-top: .6em; }

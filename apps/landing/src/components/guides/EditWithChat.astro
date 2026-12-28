@@ -1,0 +1,141 @@
+<p>
+  Five seconds into a trailer, the astronaut looks up and the title lands across her eyes.
+  You can point to the exact spot in Emotion Studio’s Preview and send that frame to your
+  AI editing agent with a short instruction. Here’s how to move the title and keep the shot intact.
+</p>
+
+<figure>
+  <div class="study" aria-hidden="true">
+    <div>
+      <span>Original · 00:05</span>
+      <div class="frame">
+        <img src="/reel/orbit.webp" alt="" width="1104" height="622" />
+        <b>Beyond</b>
+        <svg viewBox="0 0 1104 622" fill="none" stroke="#ffbd56" stroke-linecap="round" stroke-width="8">
+          <path d="M894 140C820 88 704 164 725 237C751 311 922 270 928 192C931 151 869 104 802 128" />
+        </svg>
+      </div>
+    </div>
+    <div>
+      <span>Target · 00:05</span>
+      <div class="frame target">
+        <img src="/reel/orbit.webp" alt="" width="1104" height="622" />
+        <b>Beyond</b>
+      </div>
+    </div>
+  </div>
+  <figcaption>
+    Title placement study at 00:05. The circle marks the astronaut’s face. Moving “Beyond”
+    into the empty sky on the left keeps her expression visible.
+  </figcaption>
+</figure>
+
+<h2>1. Check the project and the agent</h2>
+<p>
+  Start with a project where the title is a separate text layer. Pause and click the title to
+  check that you can select it. If you can’t, check whether its track is locked. Text already
+  baked into a video file needs a different approach. For this exercise, use a clean clip and
+  a title you can move independently.
+</p>
+<p>
+  In Emotion Studio 0.1.4, open <strong>Settings → Chat agents</strong> and choose
+  <strong>Check</strong> for your agent. Follow the setup or sign-in instructions if needed.
+  In Chat, use the selector beside <strong>+</strong> to choose the agent and model.
+  An online agent can send project data to its provider and use your account balance.
+  Check the <a href="/pricing/">AI account options</a> before sending private or paid work.
+</p>
+
+<h2>2. Mark the frame in Preview</h2>
+<p>
+  Move the playhead to five seconds and pause. Use <kbd>,</kbd> and <kbd>.</kbd> to step
+  backward and forward one frame at a time. Stop where the overlap is clearest.
+</p>
+<ul>
+  <li>
+    Press <kbd>D</kbd> for <strong>Draw</strong>. Circle the area that should stay clear,
+    then choose <strong>Add to chat</strong> to attach the drawing to your draft.
+  </li>
+  <li>
+    For a note at a single point, press <kbd>C</kbd> for <strong>Comment</strong>,
+    click the frame, type your note and press <kbd>Enter</kbd> to add it to the draft.
+  </li>
+</ul>
+<p>
+  You can also select the title with <kbd>V</kbd> and choose <strong>Add to chat</strong>
+  to identify the layer. This helps when two titles appear in the same shot.
+</p>
+
+<h2>3. Describe one change</h2>
+<p>
+  Check that the draft includes the right frame. Name the layer, say where it should go
+  and specify what should stay the same. Try this prompt with your own title.
+</p>
+<blockquote>
+  Move the “Beyond” title at 00:05 into the open sky on the left. Keep it clear of the face
+  I circled for the whole shot. Keep the title size, timing and all other clips unchanged.
+</blockquote>
+<p>
+  Send the request and review any permission prompt. A connected agent can edit project files
+  directly. Choosing <strong>Trust this project</strong> lets later requests proceed without
+  the same check. You can change that choice in <strong>Settings → Chat agents</strong>.
+</p>
+
+<h2>4. Check the shot in motion</h2>
+<p>
+  Return to 00:05 and compare the title with your marked area. Play from just before the
+  title appears until it disappears. A clear view at five seconds can still turn into an
+  overlap as the subject moves. If the title needs a small adjustment, pause, select it
+  and drag it in Preview. If the edit changed other clips, check the project menu for
+  <strong>Undo last agent edit</strong>.
+</p>
+<p>
+  The comments and drawing stay out of your rendered video. When the shot works,
+  <a href="/blog/export-4k-mp4/">export a short MP4 test</a> or
+  <a href="/blog/reframe-video-for-shorts/">make a vertical version for Shorts</a>.
+</p>
+
+<style>
+  .study {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1rem;
+    font-size: .84rem;
+    font-weight: 550;
+  }
+
+  .frame {
+    position: relative;
+    margin-top: .4rem;
+    overflow: hidden;
+    border-radius: .6rem;
+    container-type: inline-size;
+  }
+
+  img { display: block; }
+  svg { position: absolute; inset: 0; width: 100%; }
+  b {
+    position: absolute;
+    top: 26%;
+    right: 5%;
+    font-size: 7.9cqw;
+    line-height: 1;
+    font-weight: 750;
+    color: white;
+    letter-spacing: .05em;
+    text-transform: uppercase;
+    text-shadow: 0 1px 7px #0009;
+  }
+  .target b { left: 7%; right: auto; }
+  blockquote {
+    margin: 1.5em 0;
+    padding-left: 1.1em;
+    border-left: 3px solid #ff955f;
+    color: var(--text);
+    font-size: 1.12em;
+    letter-spacing: -.02em;
+    line-height: 1.58;
+  }
+  li + li { margin-top: .7rem; }
+  li::marker { color: #ff955f; }
+  @media (max-width: 32rem) { .study { grid-template-columns: 1fr; } }
+</style>

@@ -24,13 +24,27 @@ for (const { href } of legalLinks) {
 }
 const home = await get("/");
 assert.match(home, /\/paper\/whale\.webp/);
+assert.match(home, /srcset="\/paper\/mobile\/whale\.webp"/);
+assert.match(home, /"@type":"WebSite"/);
+assert.ok((await get("/robots.txt")).includes(`Sitemap: ${siteOrigin}/sitemap.xml`));
+const sitemap = await get("/sitemap.xml");
+assert.doesNotMatch(sitemap, /\/(profile|device)\/|404\.html|google.*\.html|#/);
+const blog = await get("/blog/");
+for (const slug of ["edit-video-with-ai-chat", "reframe-video-for-shorts", "export-4k-mp4"]) {
+  const path = `/blog/${slug}/`;
+  assert.ok(blog.includes(`href="${path}"`));
+  assert.ok(sitemap.includes(`<loc>${siteOrigin}${path}</loc>`));
+  const post = await get(path, "error");
+  assert.ok(post.includes(`rel="canonical" href="${siteOrigin}${path}"`));
+  assert.match(post, /"@type":"BlogPosting"/);
+}
 // Kiểm tra cả tệp JS mà trang thực sự tham chiếu để phát hiện HTML cũ hoặc thiếu mã cuộn sau khi deploy.
 const scripts = [...home.matchAll(/<script\b[^>]*\bsrc="(\/_astro\/[^"]+\.js)"/g)];
 const sources = await Promise.all(scripts.map(([, path]) => get(path!)));
 assert.ok([home, ...sources].some(source => source.includes("scrollend") && source.includes("ResizeObserver")),
   "Trang chủ chưa tải bản tối ưu cuộn");
 assert.match(await get("/download/"), /\/paper\/balloon\.webp/);
-assert.match(await get("/pricing/"), /href="\/refunds"/);
+assert.match(await get("/pricing/"), /href="\/refunds\/"/);
 assert.match(await get("/profile/"), /noindex/);
 const verification = "/googlef3be232bd59640f7.html";
 assert.equal(await get(verification, "error"), readFileSync(new URL(`../apps/landing/public${verification}`, import.meta.url), "utf8"));

@@ -7,6 +7,8 @@ let destination = { x: 0, y: 0, scale: 1 };
 const route = cinema.querySelector<SVGElement>(".flight svg")!;
 const masthead = document.querySelector("header")!;
 const film = cinema.querySelector<HTMLElement>("[data-film]")!;
+const trailer = cinema.querySelector<HTMLVideoElement>("video[data-poster]")!;
+const prints = cinema.querySelectorAll<HTMLImageElement>("#examples img");
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 const scenes = Array.from(cinema.querySelectorAll<HTMLElement>("[data-stop]"), section => ({
   section,
@@ -28,6 +30,23 @@ let pending = false;
 let needsLayout = true;
 let playhead = 0;
 let lastTick = 0;
+
+// Bắt đầu tải trước cảnh kế tiếp. Nhảy thẳng bằng liên kết hoặc lịch sử
+// cũng đi qua đây, giữ lại ảnh đã tải cho chiều cuộn ngược.
+let prepared = -1;
+function prepare(chapter: number) {
+  if (chapter <= prepared) return;
+  if (prepared < 0) cinema.classList.add("sky-ready");
+  if (prepared < 1 && chapter >= 1) {
+    cinema.classList.add("studio-ready");
+    trailer.poster = trailer.dataset.poster!;
+  }
+  if (prepared < 2 && chapter >= 2) {
+    cinema.classList.add("prints-ready");
+    for (const img of prints) void img.decode().catch(() => {});
+  }
+  prepared = chapter;
+}
 
 function clamp(t: number) { return Math.min(1, Math.max(0, t)); }
 function ease(t: number) {
@@ -190,6 +209,7 @@ function draw(now: number) {
   const chapter = stops.findLastIndex(stop => y >= stop);
   const t = progressAt(chapter, y);
   const highlighted = t < .5 ? chapter : chapter + 1;
+  if (y > 0) prepare(highlighted);
   if (selected !== highlighted) {
     links[selected]?.removeAttribute("aria-current");
     links[highlighted]!.setAttribute("aria-current", "step");
@@ -263,6 +283,7 @@ function configure() {
     return;
   }
   masthead.inert = false;
+  prepare(chapters.length - 1);
   masthead.style.opacity = "";
   masthead.style.translate = "";
   route.style.opacity = "";
@@ -323,7 +344,25 @@ window.addEventListener("scroll", () => {
   schedule();
   if (!nativeEnd) onRelease();
 }, { passive: true });
-window.addEventListener("pageshow", measure);
+window.addEventListener("pageshow", event => {
+  measure();
+  // Khi tải lại giữa hai cảnh, trình duyệt có thể khôi phục đúng giữa vết xé.
+  // Chỉ ghép nốt nếu liên kết trỏ vào một trong hai cảnh đang chuyển.
+  if (event.persisted || reduced.matches || !location.hash ||
+      (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined)?.type !== "reload") return;
+  requestAnimationFrame(() => {
+    if (reduced.matches || needsLayout || !stops.length) return;
+    const chapter = stops.findLastIndex(stop => targetY >= stop);
+    const progress = progressAt(chapter, targetY);
+    const anchor = [...links].findIndex(link => link.hash === location.hash);
+    if (progress > 0 && progress < 1 && (anchor === chapter || anchor === chapter + 1)) {
+      window.scrollTo({ top: origin + stops[anchor]!, behavior: "instant" });
+    }
+  });
+});
+// Chờ ảnh mở đầu tải xong mới lấy phông cảnh đêm. Nếu cuộn sớm, draw sẽ yêu cầu ngay.
+if (document.readyState === "complete") prepare(0);
+else window.addEventListener("load", () => prepare(0), { once: true });
 const observer = new ResizeObserver(measure);
 observer.observe(hero.frame);
 observer.observe(film);

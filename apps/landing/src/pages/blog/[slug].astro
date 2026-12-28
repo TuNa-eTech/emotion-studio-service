@@ -1,48 +1,135 @@
 ---
 import type { InferGetStaticPropsType } from "astro";
-import { getCollection, render } from "astro:content";
+import { render } from "astro:content";
+import EditWithChat from "../../components/guides/EditWithChat.astro";
+import ExportVideo from "../../components/guides/ExportVideo.astro";
+import ReframeVideo from "../../components/guides/ReframeVideo.astro";
 import Base from "../../layouts/Base.astro";
+import { getBlogEntries } from "../../lib/guides.ts";
 import { formatDate } from "../../lib/hub.ts";
 
 export async function getStaticPaths() {
-  return (await getCollection("blog")).map((post) => ({ params: { slug: post.id }, props: { post } }));
+  return (await getBlogEntries()).map((post) => ({ params: { slug: post.id }, props: { post } }));
 }
 
 type Props = InferGetStaticPropsType<typeof getStaticPaths>;
 
+const guides = {
+  "edit-video-with-ai-chat": EditWithChat,
+  "reframe-video-for-shorts": ReframeVideo,
+  "export-4k-mp4": ExportVideo,
+};
+
 const { post } = Astro.props;
-const { Content } = await render(post);
+const Content = "collection" in post ? (await render(post)).Content : guides[post.id];
+const { title, excerpt, publishedAt } = post.data;
+const image = "image" in post.data ? post.data.image : undefined;
+const url = new URL(`/blog/${post.id}/`, Astro.site).href;
+const author = { "@type": "Organization", name: "Emotion Studio", url: Astro.site?.href };
+const article = {
+  "@context": "https://schema.org",
+  "@type": "BlogPosting",
+  headline: title,
+  description: excerpt,
+  url,
+  mainEntityOfPage: url,
+  inLanguage: "en",
+  author,
+  publisher: author,
+  image: image && new URL(image, Astro.site).href,
+  datePublished: publishedAt ?? undefined,
+  dateModified: "updatedAt" in post.data ? post.data.updatedAt : undefined,
+};
 ---
 
-<Base title={`${post.data.title} | Emotion Studio`} description={post.data.excerpt}>
+<Base title={`${title} | Emotion Studio`} description={excerpt} image={image} article structuredData={article}>
   <article>
-    <h1>{post.data.title}</h1>
-    {
-      post.data.publishedAt && (
-        <time class="muted" datetime={post.data.publishedAt}>
-          {formatDate(post.data.publishedAt)}
-        </time>
-      )
-    }
+    <header>
+      <nav aria-label="Breadcrumb">
+        <a href="/blog/">Blog</a>
+        {"topic" in post.data && <span>{post.data.topic}</span>}
+      </nav>
+      <h1>{title}</h1>
+      <div class="byline">
+        <span>By Emotion Studio</span>
+        {publishedAt && <time datetime={publishedAt}>{formatDate(publishedAt)}</time>}
+      </div>
+    </header>
     <div class="prose"><Content /></div>
+    <footer>
+      <a href="/download/" class="button">Download Emotion Studio</a>
+      <a href="/blog/">All articles</a>
+    </footer>
   </article>
 </Base>
 
 <style>
   article {
-    max-width: 42rem;
+    max-width: 48rem;
+    margin-inline: auto;
+    overflow-wrap: anywhere;
   }
+
+  nav, .byline, footer {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .5rem 1.25rem;
+  }
+
+  .byline, nav {
+    color: var(--muted);
+    font-size: .9rem;
+  }
+
+  nav a { color: #ff955f; }
+  nav a:hover { color: var(--text); }
+  nav span::before { content: "/"; margin-right: 1.25rem; color: #727987; }
 
   h1 {
-    font-size: clamp(1.75rem, 1.4rem + 1.8vw, 2.5rem);
+    margin-block: .42em .52em;
+    font-size: clamp(2.1rem, 4.7vw, 3.4rem);
+    letter-spacing: -.05em;
+    line-height: 1.07;
   }
 
-  time {
-    display: block;
-    margin-top: 0.75rem;
-  }
+  header { margin-bottom: clamp(1.75rem, 4vw, 2.75rem); }
 
   .prose {
-    margin-top: 2rem;
+    font-size: clamp(1rem, .94rem + .36vw, 1.125rem);
+    line-height: 1.75;
+    color: #d1d4da;
+    max-width: none;
+  }
+
+  .prose :global(:is(h2, h3, strong, a)) { color: var(--text); }
+  .prose :global(a:hover) { color: #ff955f; }
+  .prose :global(h2) {
+    font-size: clamp(1.42rem, 2.8vw, 1.85rem);
+    letter-spacing: -.035em;
+    margin-top: 1.7em;
+  }
+  .prose :global(p) { max-width: 65ch; }
+  .prose :global(figure) { margin: 2rem 0; }
+  .prose :global(figcaption) {
+    font-size: .9rem;
+    color: var(--muted);
+    line-height: 1.55;
+    margin-top: .8rem;
+  }
+  .prose :global(kbd) {
+    display: inline-block;
+    border: 1px solid #444c57;
+    border-radius: .28rem;
+    padding: .12em .32em;
+    font: 600 .85em/1.2 ui-monospace, monospace;
+    color: var(--text);
+  }
+
+  footer {
+    border-top: 1px solid var(--line);
+    padding-top: 2rem;
+    margin-top: 3rem;
+    gap: 1.5rem;
   }
 </style>

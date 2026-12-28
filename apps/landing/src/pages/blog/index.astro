@@ -1,55 +1,105 @@
 ---
-import { getCollection } from "astro:content";
 import Base from "../../layouts/Base.astro";
+import { getBlogEntries } from "../../lib/guides.ts";
 import { formatDate } from "../../lib/hub.ts";
 
-const posts = (await getCollection("blog")).sort((a, b) => a.data.order - b.data.order);
+const posts = await getBlogEntries();
 ---
 
-<Base title="Blog | Emotion Studio" description="Video editing tutorials and stories from the Emotion Studio team.">
-  <h1>Blog</h1>
-  {posts.length === 0 && <p class="empty muted">No posts yet.</p>}
-  <ul>
-    {
-      posts.map(({ id, data }) => (
-        <li>
-          <h2>
-            <a href={`/blog/${id}`}>{data.title}</a>
-          </h2>
-          <p class="muted">{data.excerpt}</p>
-          {data.publishedAt && (
-            <time class="muted" datetime={data.publishedAt}>
-              {formatDate(data.publishedAt)}
-            </time>
+<Base
+  title="Video editing guides and blog | Emotion Studio"
+  description="Learn how to edit video with AI chat, reframe widescreen footage for Shorts and export a 4K MP4 on your desktop with Emotion Studio."
+  image="/reel/orbit.webp"
+>
+  <header>
+    <span class="kicker">Emotion Studio blog</span>
+    <h1>Video editing guides<span class="dot" aria-hidden="true">.</span></h1>
+    <p>Follow along with your own footage in <a href="/download/">Emotion Studio for desktop</a>.</p>
+  </header>
+  <ul role="list">
+    {posts.map(({ id, data }, index) => (
+      <li>
+        <a href={`/blog/${id}/`}>
+          {"image" in data && (
+            <img
+              src={data.image}
+              width="1104"
+              height="622"
+              alt=""
+              loading={index < 2 ? "eager" : "lazy"}
+            />
           )}
-        </li>
-      ))
-    }
+          <div>
+            <div class="meta">
+              {"topic" in data && <span class="kicker">{data.topic}</span>}
+              {data.publishedAt && <time datetime={data.publishedAt}>{formatDate(data.publishedAt)}</time>}
+            </div>
+            <h2>{data.title}</h2>
+            <p>{data.excerpt}</p>
+          </div>
+        </a>
+      </li>
+    ))}
   </ul>
 </Base>
 
 <style>
-  .empty {
-    margin-top: 1.5rem;
+  h1 {
+    margin: .25em 0;
+    font-size: clamp(2.4rem, 5.5vw, 4rem);
+    letter-spacing: -.055em;
+    line-height: 1.06;
   }
 
+  p, time { color: var(--muted); }
+  header p { font-size: clamp(1rem, 1.8vw, 1.15rem); }
+  header a { color: var(--text); }
+  header a:hover { color: var(--accent); }
+  .kicker { font-size: .85rem; font-weight: 600; color: #ff955f; }
+
   ul {
-    display: grid;
-    gap: 2rem;
-    margin: 2.5rem 0 0;
+    margin: clamp(2rem, 5vw, 3.75rem) 0 0;
     padding: 0;
     list-style: none;
   }
 
   li {
-    max-width: 42rem;
+    border-top: 1px solid var(--line);
+    padding-block: clamp(1.5rem, 3.5vw, 2.6rem);
   }
 
-  h2 a {
+  li a {
+    display: flex;
+    align-items: center;
+    gap: clamp(1.5rem, 4vw, 3.25rem);
     text-decoration: none;
+    overflow-wrap: anywhere;
   }
 
-  time {
-    font-size: 0.875rem;
+  img {
+    width: 38%;
+    aspect-ratio: 16/9;
+    object-fit: cover;
+    border-radius: .75rem;
+    flex: none;
+  }
+
+  .meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .2rem 1rem;
+    font-size: .85rem;
+  }
+
+  h2 {
+    font-size: clamp(1.45rem, 2.75vw, 2rem);
+    line-height: 1.14;
+    letter-spacing: -.04em;
+    margin-block: .35em .4em;
+  }
+
+  @media (max-width: 43rem) {
+    li a { flex-direction: column; align-items: stretch; gap: 1rem; }
+    img { width: 100%; }
   }
 </style>

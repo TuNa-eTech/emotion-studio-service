@@ -8,8 +8,8 @@ import PaperPassage from "../components/PaperPassage.astro";
 ---
 
 <Base
-  title="Download Emotion Studio — AI Video Editor"
-  description="Get Emotion Studio for your desktop. Choose a release, follow the installation guide and verify your download on your device."
+  title="Download Emotion Studio for Mac, Windows and Ubuntu"
+  description="Get the Emotion Studio desktop video editor for Apple silicon or Intel Macs, Windows x64, or Ubuntu 24.04 x64. Choose your installer and verify the download."
 >
   <PaperPassage />
   <PaperCuts />
@@ -36,7 +36,10 @@ import PaperPassage from "../components/PaperPassage.astro";
               <svg viewBox="0 0 80 70" aria-hidden="true">
                 <path d="M2 56C8 53 38 59 44 65 26 61 1 64 2 56ZM18 19C23 13 42 39 51 50 42 46 15 24 18 19ZM58 1C67-2 69 34 69 39 65 35 54 3 58 1Z"/>
               </svg>
-              <img src="/paper/balloon.webp" width="900" height="1154" alt="" fetchpriority="high" />
+              <picture>
+                <source media="(max-width: 44rem)" srcset="/paper/mobile/balloon.webp" />
+                <img src="/paper/balloon.webp" width="900" height="1154" alt="" fetchpriority="high" />
+              </picture>
               <span aria-hidden="true">Watch reel</span>
             </button>
             <img class="cloud near" src="/paper/cloud.webp" alt="" width="540" height="180" />
@@ -72,10 +75,10 @@ import PaperPassage from "../components/PaperPassage.astro";
   .ribbon { inset-inline: -4.35%; }
   .landscape {
     z-index: -1;
-    background: #f8cf89 url(/paper/port.webp) left top / 180% 240% no-repeat;
+    background: #f8cf89 var(--paper-port) left top / 180% 240% no-repeat;
     background-blend-mode: multiply;
   }
-  .print { background: #ffefd4 url("/paper/valley.webp") center / 100% 100% no-repeat; }
+  .print { background: #ffefd4 var(--paper-valley) center / 100% 100% no-repeat; }
   :global(html:not(.arriving, .departing)) .ribbon + .ribbon { display: none; }
   :global(html:is(.arriving, .departing)) .paper { clip-path: var(--piece); }
 
@@ -243,7 +246,7 @@ import PaperPassage from "../components/PaperPassage.astro";
       position: absolute;
       inset: -2.5rem 0 auto;
       height: calc(var(--horizon) + 4.9rem);
-      background: url("/paper/valley.webp") left top / 265% auto;
+      background: var(--paper-valley) left top / 265% auto;
       clip-path: url(#page-edges);
     }
     .copy { width: min(100%, 34rem); margin-inline: auto; }

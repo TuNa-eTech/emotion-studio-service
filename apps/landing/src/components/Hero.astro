@@ -15,10 +15,10 @@ import PaperFilm from "./PaperFilm.astro";
               <path d="M1 27C43 10 115 0 163 7l-6 3 11 3C102 14 45 21 7 33l4-5Zm31 4c29-8 85-18 119-16C89 24 65 26 25 37Z"/>
             </svg></span>
           </h1>
-          <p>Turn a prompt into a first cut. Refine every frame on your desktop timeline and export in 4K.</p>
+          <p>Start with your clips. Mark a frame, ask AI for an edit in chat, then refine the timeline and export up to 4K.</p>
           <div class="actions">
-            <a href="#prompts">Try a prompt <Icon name="diagonal" /></a>
-            <button data-watch aria-haspopup="dialog"><Icon name="play" size={18} /> Watch reel</button>
+            <a href="/blog/edit-video-with-ai-chat/" data-sample>Try a sample edit <Icon name="diagonal" /></a>
+            <a href="/showreel.mp4" data-watch aria-haspopup="dialog"><Icon name="play" size={18} /> Watch reel</a>
           </div>
         </div>
         <div class="prompts" inert>
@@ -125,7 +125,8 @@ import PaperFilm from "./PaperFilm.astro";
     font-size: clamp(.95rem, 1.19vw, 1.25rem);
   }
 
-  .actions :is(a, button) {
+  .actions a {
+    text-decoration: none;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -138,14 +139,13 @@ import PaperFilm from "./PaperFilm.astro";
     transition: transform .2s, background-color .2s;
   }
 
-  .actions a {
+  .actions [data-sample] {
     background: var(--blue);
     color: white;
-    text-decoration: none;
     box-shadow: 0 3px 0 #063daa;
   }
 
-  .actions button {
+  .actions [data-watch] {
     border: 1.5px solid currentColor;
     background: #fff9ea5c;
   }
@@ -156,9 +156,9 @@ import PaperFilm from "./PaperFilm.astro";
     stroke-width: 2.2;
   }
 
-  .actions a:hover { background: #073fb6; transform: translateY(-2px); }
-  .actions button:hover { background: #fffdf5; transform: translateY(-2px); }
-  .actions :is(a, button):active { transform: translateY(1px); }
+  .actions [data-sample]:hover { background: #073fb6; transform: translateY(-2px); }
+  .actions [data-watch]:hover { background: #fffdf5; transform: translateY(-2px); }
+  .actions a:active { transform: translateY(1px); }
 
   .prompts h2 { font-size: clamp(2.35rem, 4.75vw, 5.5rem); outline: none; }
   .prompts span { color: var(--blue); }
@@ -215,7 +215,7 @@ import PaperFilm from "./PaperFilm.astro";
     .copy p { width: min(38vw, 25em); font-size: clamp(.85rem, 1.65vw, 1rem); }
     .intro p { margin-top: 1.5em; }
     .actions { font-size: .865rem; margin-top: 1.25em; }
-    .actions :is(a, button) { padding-inline: 1.1em; gap: .4em; }
+    .actions a { padding-inline: 1.1em; gap: .4em; }
     .prompts { font-size: .82rem; }
     .prompts h2 { font-size: 4.9vw; }
     .prompts p { font-size: 1em; }
@@ -228,7 +228,7 @@ import PaperFilm from "./PaperFilm.astro";
       --stage: min(85vw, 45rem);
     }
     .story {
-      background: #fff2da url(/paper/coast.webp) left top / 270% 105% no-repeat;
+      background: #fff2da var(--paper-coast) left top / 270% 105% no-repeat;
     }
 
     .copy {
@@ -248,7 +248,7 @@ import PaperFilm from "./PaperFilm.astro";
     }
 
     .actions { justify-content: center; margin-top: 1.45em; font-size: clamp(.85rem, 3.75vw, 1.1rem); }
-    .actions :is(a, button) { min-height: 3.18em; padding: 0 1.12em; gap: .4em; }
+    .actions a { min-height: 3.18em; padding: 0 1.12em; gap: .4em; }
     .prompts p { width: auto; margin-top: .55em; font-size: 1em; }
     .choices { margin: .85em 0 .5em; }
     .choices button { padding: .75em; gap: .6em; min-height: 44px; }
@@ -258,6 +258,6 @@ import PaperFilm from "./PaperFilm.astro";
 
   @media (max-width: 23rem) {
     .actions { gap: .55rem; }
-    .actions :is(a, button) { padding-inline: .8em; }
+    .actions a { padding-inline: .8em; }
   }
 </style>

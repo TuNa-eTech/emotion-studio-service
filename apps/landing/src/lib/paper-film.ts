@@ -168,7 +168,7 @@ function parallax() {
     prompts.inert = !editing;
     if (!manual) preview(editing ? 2 : 1);
     if (moveFocus) {
-      const target = editing ? prompts.querySelector("h2")! : intro.querySelector("a")!;
+      const target = editing ? prompts.querySelector("h2")! : sample;
       target.focus({ preventScroll: true });
     }
   }
@@ -205,8 +205,11 @@ film.addEventListener("pointerleave", () => {
   schedule();
 });
 
+const sample = intro.querySelector<HTMLAnchorElement>("[data-sample]")!;
 hero.classList.add("ready");
-intro.querySelector("a")!.addEventListener("click", (event) => {
+sample.href = "#prompts";
+sample.addEventListener("click", (event) => {
+  if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button) return;
   // Giữ tiêu điểm ở phần giới thiệu cho đến khi các lựa chọn hiện ra.
   event.preventDefault();
   marker.scrollIntoView();

@@ -42,15 +42,15 @@ const pieces = cuts.slice(0, -1).map((start, i) => {
     --size: 100% 100%;
     --position: center;
   }
-  .sky { --image: url(/paper/coast.webp); }
-  .night { --image: url(/paper/night.webp); }
-  .mountains, .questions { --image: url(/paper/dusk.webp); }
+  .sky { --image: var(--paper-coast); }
+  .night { --image: var(--paper-night); }
+  .mountains, .questions { --image: var(--paper-dusk); }
   .prints {
-    --image: url(/paper/coast.webp);
+    --image: var(--paper-coast);
     --size: 265% 145%;
     --position: left top;
   }
-  .harbor { --image: url(/paper/port.webp); }
+  .harbor { --image: var(--paper-port); }
   .piece {
     inset-inline: -4.35%;
     overflow: clip;
@@ -71,6 +71,8 @@ const pieces = cuts.slice(0, -1).map((start, i) => {
     background: var(--image) var(--position) / var(--size) no-repeat;
     background-color: #ffefd0;
   }
+  .night::after { background-color: #203c6a; }
+  .mountains .piece::after, .questions .piece::after { background-color: #122544; }
   :global(.film:not(.moonlit):not(.changing)) .night,
   :global(.film.moonlit:not(.changing)) .day { visibility: hidden; }
   @media (max-width: 50rem) {

@@ -7,22 +7,32 @@ import "../styles/global.css";
 interface Props {
   title: string;
   description: string;
+  image?: string;
+  article?: boolean;
+  structuredData?: object;
   noindex?: boolean;
   home?: boolean;
   device?: boolean;
 }
 
-const { title, description, noindex = false, home = false, device = false } = Astro.props;
-const downloadPage = Astro.url.pathname.replace(/\/$/, "") === "/download";
+const { title, description, image = "/paper/cover.webp", article, structuredData, home = false, device = false } = Astro.props;
+const noindex = Astro.props.noindex || import.meta.env.MODE === "staging";
+const path = Astro.url.pathname.replace(/\/?$/, "/");
+const downloadPage = path === "/download/";
 const illustrated = home || downloadPage;
-const canonical = new URL(Astro.url.pathname, Astro.site);
+const canonical = new URL(path, Astro.site);
+const socialImage = new URL(image, Astro.site);
+const schemas = [
+  home && { "@context": "https://schema.org", "@type": "WebSite", name: "Emotion Studio", url: canonical.href, inLanguage: "en" },
+  structuredData,
+].filter(Boolean);
 const links = [
   { href: "/#studio", text: "Studio" },
   { href: "/#showcase", text: "Showcase" },
-  { href: "/pricing", text: "Pricing" },
+  { href: "/pricing/", text: "Pricing" },
   { href: "/#faq", text: "FAQ" },
-  { href: "/blog", text: "Blog" },
-  { href: "/changelog", text: "Changelog" },
+  { href: "/blog/", text: "Blog" },
+  { href: "/changelog/", text: "Changelog" },
 ];
 const footerLinks = links.filter(({ href }) => !href.startsWith("/#"));
 ---
@@ -31,7 +41,7 @@ const footerLinks = links.filter(({ href }) => !href.startsWith("/#"));
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    {Astro.url.pathname.replace(/\/$/, "") === "/profile" && <>
+    {path === "/profile/" && <>
       <meta name="referrer" content="no-referrer" />
       <script is:inline>
         (() => {
@@ -46,25 +56,35 @@ const footerLinks = links.filter(({ href }) => !href.startsWith("/#"));
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     {/* Khai báo ngay trong head để trình duyệt giữ khung cũ trước khi tải CSS của cảnh mới. */}
     {illustrated && <style is:inline>
-      @media (prefers-reduced-motion: no-preference) {
+      @media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
         @view-transition { navigation: auto; }
       }
     </style>}
     <meta name="theme-color" content={illustrated ? "#fff3dd" : "#06080b"} />
     <title>{title}</title>
     <meta name="description" content={description} />
-    <link rel="canonical" href={canonical} />
+    {!noindex && <link rel="canonical" href={canonical} />}
     <link rel="icon" href="/logo.svg" type="image/svg+xml" />
-    {illustrated && <link rel="preload" href={home ? "/paper/coast.webp" : "/paper/valley.webp"} as="image" fetchpriority="high" />}
+    {illustrated && <>
+      <link rel="preload" as="image" fetchpriority="high" media="(max-width: 44rem)"
+        href={home ? "/paper/mobile/coast.webp" : "/paper/mobile/valley.webp"} />
+      <link rel="preload" as="image" fetchpriority="high" media="(width > 44rem)"
+        href={home ? "/paper/coast.webp" : "/paper/valley.webp"} />
+    </>}
     <meta property="og:site_name" content="Emotion Studio" />
     <meta property="og:locale" content="en_US" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta property="og:type" content="website" />
+    <meta property="og:type" content={article ? "article" : "website"} />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
-    <meta property="og:url" content={canonical} />
-    <meta property="og:image" content={new URL(home ? "/paper/cover.webp" : "/reel/sun.webp", Astro.site)} />
+    {!noindex && <meta property="og:url" content={canonical} />}
+    <meta property="og:image" content={socialImage} />
+    <meta name="twitter:image" content={socialImage} />
     {noindex && <meta name="robots" content="noindex" />}
+    {/* Dữ liệu bài viết từ CMS có thể chứa thẻ đóng script. */}
+    {!noindex && schemas.map(schema => (
+      <script is:inline type="application/ld+json" set:html={JSON.stringify(schema).replaceAll("<", "\\u003c")} />
+    ))}
   </head>
   <body id="top">
     <header class:list={["container", { home: illustrated }]}>
@@ -83,7 +103,7 @@ const footerLinks = links.filter(({ href }) => !href.startsWith("/#"));
               <Icon name="user" />Sign in
             </button>
             <a class="account" data-profile-link href="/profile/" hidden
-              aria-current={Astro.url.pathname === "/profile/" ? "page" : undefined}>
+              aria-current={path === "/profile/" ? "page" : undefined}>
               <Icon name="user" />Account
             </a>
           </>

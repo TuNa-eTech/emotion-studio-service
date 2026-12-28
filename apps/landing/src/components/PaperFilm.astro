@@ -12,7 +12,10 @@ const chapters = ["coast", "whale", "tide"];
         <PaperSheet scene="sky" />
       </div>
       <div class="whale" data-art="whale">
-        <img src="/paper/whale.webp" width="1400" height="717" fetchpriority="high" alt="" />
+        <picture>
+          <source media="(max-width: 44rem)" srcset="/paper/mobile/whale.webp" />
+          <img src="/paper/whale.webp" width="1400" height="717" fetchpriority="high" alt="" />
+        </picture>
       </div>
       <svg class="birds" viewBox="0 0 248 94" aria-hidden="true" data-art="birds">
         <g fill="currentColor">
@@ -29,7 +32,10 @@ const chapters = ["coast", "whale", "tide"];
         <path class="rays" fill="#f6631e" d="M21 43 0 30Q-2 26 4 26L23 41ZM29 32 14 12Q14 7 19 9L31 31ZM41 27 37 4Q41 0 43 5L44 27Z"/>
       </svg>
       <div class="tide" data-art="tide">
-        <div class="waves"><img src="/paper/tide.webp" width="2172" height="724" alt="" /></div>
+        <picture class="waves">
+          <source media="(max-width: 44rem)" srcset="/paper/mobile/tide.webp" />
+          <img src="/paper/tide.webp" width="2172" height="724" alt="" />
+        </picture>
       </div>
     </div>
     <div class="edge"></div>
@@ -75,7 +81,7 @@ const chapters = ["coast", "whale", "tide"];
 
 <style>
   .film {
-    --coast: url(/paper/coast.webp);
+    --coast: var(--paper-coast);
     position: relative;
     color: var(--text);
     background: var(--bg);
@@ -103,11 +109,11 @@ const chapters = ["coast", "whale", "tide"];
   }
 
   .sky {
-    background: url(/paper/night.webp) center / 100% 100%;
+    background: var(--paper-night) center / 100% 100%;
   }
-  .moonlit .sky { background-image: url(/paper/coast.webp); }
+  .moonlit .sky { background-image: var(--paper-coast); }
 
-  .film.moonlit { --coast: url(/paper/night.webp); }
+  .film.moonlit { --coast: var(--paper-night); }
   .moonlit .birds { color: #fff9de; }
   .moonlit .tide { filter: hue-rotate(26deg) brightness(.85); }
 
@@ -165,9 +171,9 @@ const chapters = ["coast", "whale", "tide"];
     content: "";
     width: 100%;
     transform: scaleX(-1);
-    background: url(/paper/tide.webp) center / 100% 100%;
+    background: var(--paper-tide) center / 100% 100%;
   }
-  .waves { position: relative; }
+  .waves { position: relative; display: block; }
 
   .edge {
     width: 100%;
@@ -245,10 +251,10 @@ const chapters = ["coast", "whale", "tide"];
     background: var(--coast) 90% 55% / 205% auto no-repeat;
   }
   .film:not(:has(.whale[hidden])) [data-shot="whale"] span {
-    background: url(/paper/whale.webp) center / 104% auto no-repeat, var(--coast) 90% 35% / 200% auto;
+    background: var(--paper-whale) center / 104% auto no-repeat, var(--coast) 90% 35% / 200% auto;
   }
   .film:not(:has(.tide[hidden])) [data-shot="tide"] span {
-    background: url(/paper/tide.webp) 77% 95% / 340% auto no-repeat, var(--coast) 98% 100% / 255% auto;
+    background: var(--paper-tide) 77% 95% / 340% auto no-repeat, var(--coast) 98% 100% / 255% auto;
   }
   .clip span + span { box-shadow: inset 1px 0 #081b3880; }
 

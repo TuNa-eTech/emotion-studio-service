@@ -1,3 +1,25 @@
+/* Ảnh nền, lớp giấy và hình thu nhỏ trên timeline dùng chung một bản tải.
+   Giữ mốc 44rem khớp với preload và picture ở cả hai trang. */
+:root {
+  --paper-coast: url(/paper/coast.webp);
+  --paper-valley: url(/paper/valley.webp);
+  --paper-whale: url(/paper/whale.webp);
+  --paper-tide: url(/paper/tide.webp);
+  --paper-port: url(/paper/port.webp);
+  --paper-night: url(/paper/night.webp);
+  --paper-dusk: url(/paper/dusk.webp);
+}
+@media (max-width: 44rem) {
+  :root {
+    --paper-coast: url(/paper/mobile/coast.webp);
+    --paper-valley: url(/paper/mobile/valley.webp);
+    --paper-whale: url(/paper/mobile/whale.webp);
+    --paper-tide: url(/paper/mobile/tide.webp);
+    --paper-port: url(/paper/mobile/port.webp);
+    --paper-night: url(/paper/mobile/night.webp);
+  }
+}
+
 /* Tách riêng từng lớp của khung hình cũ để xé và thả theo nhịp. */
 @media (prefers-reduced-motion: no-preference) {
   .departing header { view-transition-name: masthead; }

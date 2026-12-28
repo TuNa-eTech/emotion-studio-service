@@ -11,6 +11,14 @@ import PaperSeam from "../components/PaperSeam.astro";
 import "../styles/cinema.css";
 import PaperPassage from "../components/PaperPassage.astro";
 
+const plane = {
+  src: "/paper/plane.webp",
+  srcset: "/paper/mobile/plane.webp 288w, /paper/plane.webp 560w",
+  sizes: "(max-width: 44rem) 96px, 14vw",
+  width: 560, height: 361, alt: "",
+  fetchpriority: "low",
+} as const;
+
 const faq = await Promise.all(
   (await getCollection("faq"))
     .sort((a, b) => a.data.order - b.data.order)
@@ -23,8 +31,8 @@ const commonQuestions = [
     answer: "Yes. Your projects and source files stay on your computer, so you can keep editing on the timeline offline. You'll need a connection for online AI tools.",
   },
   {
-    title: "Can I review AI edits before applying them?",
-    answer: "Yes. Preview the suggested changes, ask for adjustments and approve the edits you want to keep.",
+    title: "Do I need an account?",
+    answer: "You can edit on the timeline and export MP4 files locally for free without signing in. Connected AI services may require an account and charge for use.",
   },
   {
     title: "Which export formats are supported?",
@@ -32,7 +40,7 @@ const commonQuestions = [
   },
   {
     title: "Can I reuse my brand assets?",
-    answer: "Save your logo, colors and fonts in a brand kit, then use it across projects.",
+    answer: "Save a PNG logo, colors, text sizes and placement in a brand kit. Preview the changes before applying them to another project.",
   },
 ];
 ---
@@ -82,7 +90,7 @@ const commonQuestions = [
             <path d="M1 114C90 85 239 180 272 96C315-16 166 36 237 103C282 146 386 119 487 32"
               stroke="#13438b" stroke-dasharray="10 12" stroke-width="3.5" stroke-linecap="round" />
           </svg>
-          <img src="/paper/plane.webp" width="560" height="361" alt="" loading="lazy" />
+          <img {...plane} loading="lazy" />
         </div>
         <div class="container">
           <h2 class="section-heading" id="ending-title">What will you create<span>?</span></h2>
@@ -90,7 +98,7 @@ const commonQuestions = [
         </div>
       </div>
     </section>
-    <img class="glider" src="/paper/plane.webp" width="560" height="361" alt="" aria-hidden="true" />
+    <img class="glider" {...plane} aria-hidden="true" />
   </div>
 </Base>
 
