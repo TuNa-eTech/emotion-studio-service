@@ -21,7 +21,9 @@ export interface JobSnapshot {
   estimatedMicros: number | null;
   units: number;
   digest: string;
-  plan: "pro" | "trial";
+  plan: "free" | "pro" | "trial";
+  /** Lượt chat giữ trọn từ lô cấp tay vẫn chạy khi số dư khả dụng đã về 0. */
+  manualOnly?: boolean;
 }
 
 export const aiJobs = sqliteTable(

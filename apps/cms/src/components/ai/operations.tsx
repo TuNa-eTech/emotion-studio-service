@@ -16,6 +16,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { useContext, useState } from "react";
 import { z } from "zod";
+import { GrantDialog } from "@/components/grants/dialog";
 import { Section } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -166,7 +167,7 @@ function Access({ id }: { id: string }) {
   );
 }
 export function Wallet() {
-  const { app } = useContext(Studio);
+  const { app, roles } = useContext(Studio);
   const users = useQuery(usersQuery);
   const [user, pick] = useState("");
   const [pages, set] = useState<string[]>([]);
@@ -193,6 +194,7 @@ export function Wallet() {
             )
           }
         </Result>
+        {roles.includes("review") && <GrantDialog app={app} mode="credit" email={users.data?.find((u) => u.id === user)?.email} />}
         {user && <Access id={user} />}
       </Section>
       {user && <Ledger key={user} user={user} />}

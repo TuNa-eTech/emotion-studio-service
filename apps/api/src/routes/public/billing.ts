@@ -1,9 +1,7 @@
 import { BillingOffers, CheckoutSession, CheckoutState, CreateCheckout, Id, PortalSession, Slug } from "@app-hub/contracts";
 import { createRoute, z } from "@hono/zod-openapi";
-import type { Context } from "hono";
-import { requireUser } from "../../auth/user.ts";
-import { type AppEnv, createRouter, errorResponses, jsonBody, jsonResponse } from "../../lib/http.ts";
-import { requireApp } from "../../services/apps.ts";
+import { caller } from "./caller.ts";
+import { createRouter, errorResponses, jsonBody, jsonResponse } from "../../lib/http.ts";
 import { createCheckout, createPortal, getCheckout } from "../../services/billing/checkouts.ts";
 import { getOffers } from "../../services/billing/offers.ts";
 
@@ -14,10 +12,6 @@ const security = [{ bearer: [] }];
 const params = z.object({ app: Slug });
 const noStore = { "Cache-Control": "no-store" };
 
-async function caller(c: Context<AppEnv>, slug: string) {
-  const user = await requireUser(c.env, c.req.raw.headers);
-  return { user, app: await requireApp(c.var.db, slug) };
-}
 
 billingRoutes.openapi(
   createRoute({

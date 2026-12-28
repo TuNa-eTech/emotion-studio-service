@@ -202,7 +202,9 @@ export async function loadBilling(root: HTMLElement, user: string, signal: Abort
       if (document.querySelector<HTMLElement>("[data-status]")!.hidden)
         expiry.textContent = "Personal tools are included.";
     }
-    if (!a.enabled && a.plan !== "free") root.append(node("p", "Media generation is unavailable."));
+    if (a.manualCredits && !pro)
+      root.append(node("p", "Manual credits work without Pro and are separate from trial limits."));
+    if (!a.enabled && (a.plan !== "free" || a.manualCredits)) root.append(node("p", "Media generation is unavailable."));
     if (a.lockedCredits || (!pro && a.topUpCredits))
       root.append(node("p", "Locked credits cannot be spent. Unused top-ups require active Pro."));
     for (const q of trialRows(a.quotas))
@@ -323,5 +325,6 @@ export async function loadBilling(root: HTMLElement, user: string, signal: Abort
         button("Upgrade to Pro", () => void navigate({ kind: "pro", requestKey: crypto.randomUUID() }), true),
       );
   }
-  if (p || a?.plan === "pro") root.append(button("Manage billing", () => void navigate()));
+  if ((p || a?.plan === "pro") && a?.hasPolarCredits !== false)
+    root.append(button("Manage billing", () => void navigate()));
 }

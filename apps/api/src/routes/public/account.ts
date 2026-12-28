@@ -2,7 +2,7 @@ import { Entitlement, Slug, User } from "@app-hub/contracts";
 import { createRoute, z } from "@hono/zod-openapi";
 import { requireUser } from "../../auth/user.ts";
 import { createRouter, errorResponses, jsonResponse } from "../../lib/http.ts";
-import { requireApp } from "../../services/apps.ts";
+import { caller } from "./caller.ts";
 import { getEntitlement } from "../../services/licenses.ts";
 
 /** Dữ liệu riêng của người đang đăng nhập. */
@@ -33,8 +33,7 @@ accountRoutes.openapi(
     responses: { 200: jsonResponse(Entitlement, "Quyền dùng"), ...errorResponses },
   }),
   async (c) => {
-    const user = await requireUser(c.env, c.req.raw.headers);
-    const app = await requireApp(c.var.db, c.req.valid("param").app);
+    const { user, app } = await caller(c, c.req.valid("param").app);
     return c.json(await getEntitlement(c.var.db, app.id, user.id), 200, { "Cache-Control": "no-store" });
   },
 );

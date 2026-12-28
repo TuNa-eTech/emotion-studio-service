@@ -2,6 +2,7 @@ import { reportRoutes } from "./reports.ts";
 import type { AuthenticateAdmin } from "../../auth/access.ts";
 import { createRootRouter } from "../../lib/http.ts";
 import { accountRoutes } from "./accounts.ts";
+import { manualGrantRoutes } from "./manual-grants.ts";
 import { studioRoutes } from "./studio.ts";
 import { aiRoutes } from "./ai.ts";
 import { appRoutes } from "./apps.ts";
@@ -22,6 +23,7 @@ export function createAdminApp(authenticate: AuthenticateAdmin) {
   });
   for (const routes of [
     accountRoutes,
+    manualGrantRoutes,
     appRoutes,
     fileRoutes,
     releaseRoutes,

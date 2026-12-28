@@ -122,6 +122,10 @@ Bảng giá `PRICES` và `registry.ts` dành cho audio giả lập. Nhà cung c�
 
 ## Thanh toán
 
+[Bán ngoài Polar và cấp credit](manual-sales.md) dùng biên nhận riêng trong `manual_grants`. API nhận đơn chờ khi tài khoản đã xác minh truy cập ứng dụng tương ứng. Trạng thái đã nhận, license, lô credit và sổ ví cùng được ghi trong một giao dịch D1.
+
+### Đơn qua Polar
+
 Polar thu tiền, tính thuế và quản lý thuê bao. API của mình quyết định giá, quyền Pro và credit. Mã nằm trong `apps/api/src/services/billing`.
 
 1. App gọi `POST /v1/me/apps/{app}/billing/checkouts`. API chép giá và tỷ lệ credit đang công bố vào `billing_checkouts`, rồi xin Polar một địa chỉ thanh toán.

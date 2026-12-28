@@ -24,6 +24,7 @@ export const AiAccess = z
     lockedCredits: Credits.nonnegative(),
     expiredCredits: Credits.nonnegative(),
     manualCredits: Credits.nonnegative(),
+    hasPolarCredits: z.boolean().optional(),
     periodEnd: Timestamp.nullable(),
     quotas: z.array(AiQuota),
   })
@@ -70,12 +71,13 @@ export const CreditEntry = z
   .meta({ id: "CreditEntry" });
 export type CreditEntry = z.infer<typeof CreditEntry>;
 
+export const GrantAmount = Credits.positive().max(10_000_000);
 export const GrantCredits = z
   .object({
     /** Tạo một lần cho mỗi lần bấm nút. Gửi lại cùng mã thì không cộng thêm. */
     requestKey: z.uuid(),
     email: z.email(),
-    amount: Credits.positive().max(10_000_000),
+    amount: GrantAmount,
     note: z.string().max(500),
   })
   .meta({ id: "GrantCredits" });

@@ -29,18 +29,19 @@ export const License = z
     status: LicenseStatus,
     expiresAt: Timestamp.nullable(),
     createdAt: Timestamp,
+    updatedAt: Timestamp,
     user: User,
   })
   .meta({ id: "License" });
 export type License = z.infer<typeof License>;
 
 export const CreateLicense = z
-  .object({ email: z.email(), plan: Plan, expiresAt: Timestamp.nullable() })
+  .object({ email: z.string().trim().toLowerCase().pipe(z.email()), plan: Plan, expiresAt: Timestamp.nullable() })
   .meta({ id: "CreateLicense" });
 export type CreateLicense = z.infer<typeof CreateLicense>;
 
 export const UpdateLicense = z
-  .object({ plan: Plan, status: LicenseStatus, expiresAt: Timestamp.nullable() })
+  .object({ plan: Plan, status: LicenseStatus, expiresAt: Timestamp.nullable(), expectedUpdatedAt: Timestamp })
   .partial()
   .meta({ id: "UpdateLicense" });
 export type UpdateLicense = z.infer<typeof UpdateLicense>;

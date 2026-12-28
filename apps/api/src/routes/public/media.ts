@@ -1,10 +1,8 @@
 import { AiAsset, AiUpload, AiUploadPart, Id, Slug, StartAiUpload } from "@app-hub/contracts";
 import { createRoute, z } from "@hono/zod-openapi";
-import type { Context } from "hono";
-import { requireUser } from "../../auth/user.ts";
+import { owner } from "./caller.ts";
 import { AppError } from "../../lib/errors.ts";
-import { type AppEnv, createRouter, errorResponses, jsonBody, jsonResponse } from "../../lib/http.ts";
-import { requireApp } from "../../services/apps.ts";
+import { createRouter, errorResponses, jsonBody, jsonResponse } from "../../lib/http.ts";
 import { cancelAsset, completeAsset, putAssetPart, startAsset } from "../../services/media-assets.ts";
 import { mediaRuntime } from "../../services/media-runtime.ts";
 
@@ -14,10 +12,6 @@ const upload = params.extend({ id: Id });
 const common = { tags: ["AI"], security: [{ bearer: [] }] };
 const noStore = { "Cache-Control": "private, no-store" };
 
-async function owner(c: Context<AppEnv>, slug: string) {
-  const user = await requireUser(c.env, c.req.raw.headers);
-  return { appId: (await requireApp(c.var.db, slug)).id, userId: user.id };
-}
 
 export const mediaRoutes = createRouter()
   .openapi(

@@ -8,6 +8,7 @@ import { listApprovals } from "../model-approvals.ts";
 import { inAudience } from "../studio-audience.ts";
 import { currentVersion, published } from "../studio-versions.ts";
 import type { Wallet } from "../studio-access.ts";
+import { funding } from "../wallet-funding.ts";
 
 export type Owner = { appId: string; userId: string };
 export const paused = () => new AppError("service_paused", "Emotion đang tạm dừng");
@@ -97,13 +98,14 @@ export async function config(env: Env, db: Db, { appId, userId }: Owner, id?: st
 }
 /** Emotion có thể hoạt động ngay cả khi danh mục media đang tắt. */
 export function plan(w: Wallet) {
-  if (w.access.plan === "free") throw new AppError("plan_required", "Cần gói Pro hoặc Trial");
-  if (w.access.plan === "trial" && (!w.trialEnabled || !quota(w)?.limit))
+  if (!w.access.manualCredits && w.access.plan === "free") throw new AppError("plan_required", "Cần credit cấp tay hoặc gói Pro, Trial");
+  if (!w.access.manualCredits && w.access.plan === "trial" && (!w.trialEnabled || !quota(w)?.limit))
     throw new AppError("trial_disabled", "Dùng thử đang tắt");
   if (!w.verified) throw paused();
   return w.access.plan;
 }
 function quota(w: Wallet) {
+  if (w.access.manualCredits && funding(w, "chat").manualOnly) return null;
   return w.access.plan === "trial"
     ? {
         limit: 0,

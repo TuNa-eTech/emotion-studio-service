@@ -127,7 +127,8 @@ async function inspect(db: Db, owner: typeof creditAccounts.$inferSelect, report
       a.reduce((s, { part: p }) => s + (p.charged ?? 0) - p.adjusted, 0) !== lot.spent
     )
       problems.add("lot_usage");
-    if (lot.source === "trial" && counters.filter(({ counter: c }) => c.lotId === lot.id).length !== 3)
+    // Chat là hạn mức tùy chọn. Ba hạn mức ảnh, video và âm thanh luôn phải có.
+    if (lot.source === "trial" && counters.filter(({ counter: c }) => c.lotId === lot.id && c.kind !== "chat").length !== 3)
       problems.add("missing_quota");
   }
   for (const { counter: c } of counters) {

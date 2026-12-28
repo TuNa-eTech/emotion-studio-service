@@ -86,7 +86,7 @@ function validateRoles(request: AiRequest, assets: PlannedAsset[]) {
 async function evaluate(env: Env, db: Db, w: Wallet, input: QuoteInput) {
   checkPlan(w);
   const version = w.catalog;
-  if (!version || version.settings.scope !== "catalog" || w.access.plan === "free") throw paused();
+  if (!version || version.settings.scope !== "catalog") throw paused();
   const { appId, userId } = w;
   const request = plannedRequest(input);
   const catalog = version.settings.value;
@@ -127,7 +127,7 @@ async function evaluate(env: Env, db: Db, w: Wallet, input: QuoteInput) {
   validateRoles(request, assets);
   const units = billableUnits(request, model.price.unit, assets);
   const price = preview(catalog, model, units);
-  checkFunds(w, kindOf(request), price.credits);
+  const funds = checkFunds(w, kindOf(request), price.credits);
   const snapshot: JobSnapshot = {
     plan: w.access.plan,
     version: version.id,
@@ -146,7 +146,7 @@ async function evaluate(env: Env, db: Db, w: Wallet, input: QuoteInput) {
     refundPercent: price.refundPercent,
     refundSource: price.refundSource,
   };
-  return { snapshot, requiredCredits: price.credits, revision: account.revision, selected };
+  return { snapshot, requiredCredits: price.credits, availableCredits: funds.available, revision: account.revision, selected };
 }
 
 async function denied(db: Db, w: Wallet, input: QuoteInput, error: unknown) {
@@ -174,6 +174,7 @@ export async function quote(env: Env, db: Db, owner: Owner, input: QuoteInput): 
   try {
     const {
       requiredCredits,
+      availableCredits,
       snapshot: { digest, quality, refundPercent, version },
     } = await evaluate(env, db, w, input);
     const quoteId = crypto.randomUUID(),
@@ -200,7 +201,7 @@ export async function quote(env: Env, db: Db, owner: Owner, input: QuoteInput): 
       requiredCredits,
       quality,
       refundPercent,
-      availableCredits: w.access.availableCredits,
+      availableCredits,
       expiresAt: expiresAt.toISOString(),
       preflight: !!input.preflight,
     };

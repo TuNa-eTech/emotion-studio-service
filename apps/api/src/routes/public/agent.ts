@@ -11,11 +11,9 @@ import {
   Id,
 } from "@app-hub/contracts";
 import { createRoute, z } from "@hono/zod-openapi";
-import type { Context } from "hono";
-import { requireUser } from "../../auth/user.ts";
-import { type AppEnv, createRouter, jsonResponse, jsonBody, errorResponses } from "../../lib/http.ts";
+import { owner } from "./caller.ts";
+import { createRouter, jsonResponse, jsonBody, errorResponses } from "../../lib/http.ts";
 import { AppError } from "../../lib/errors.ts";
-import { requireApp } from "../../services/apps.ts";
 import { readWallet } from "../../services/studio-access.ts";
 import { models } from "../../services/agent/config.ts";
 import { openTurn, admitCall, callStatus, finishTurn } from "../../services/agent/turns.ts";
@@ -28,10 +26,6 @@ const turn = params.extend({ id: Id });
 const call = turn.extend({ key: Id });
 const common = { tags: ["Emotion"], security: [{ bearer: [] }] };
 const path = base + "/turns/{id}/calls/{key}";
-async function owner(c: Context<AppEnv>, slug: string) {
-  const user = await requireUser(c.env, c.req.raw.headers);
-  return { appId: (await requireApp(c.var.db, slug)).id, userId: user.id };
-}
 agentRoutes.use("/me/apps/:app/agent/*", async (c, next) => {
   c.header("Cache-Control", "no-store");
   await next();

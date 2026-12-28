@@ -567,3 +567,72 @@ it("kỳ Trial theo UTC mới có định mức mới, trả lượt muộn khô
   expect(after.quotas.find((q) => q.kind === "video")).toMatchObject({ limit: 3, used: 0, held: 0 });
   expect((await audit()).exceptions).toEqual([]);
 });
+
+it("Trial và cấp tay cùng chi trả một job, chỉ trừ một lượt quà", async () => {
+  await publishCatalog();
+  await license("trial");
+  await publishTrial({ ...trial, credits: 100000 });
+  await admin("POST", "/apps/" + slug + "/credits/grants", {
+    requestKey: crypto.randomUUID(),
+    email,
+    amount: 250000,
+    note: reason,
+  });
+  const job = await submit(video, await quote());
+  expect(await access()).toMatchObject({ heldCredits: 320000, periodCredits: 0, manualCredits: 30000 });
+  await start(job);
+  await settleManagedJob(db, { jobId: job.id, outcome: "success", resultKey: "private" });
+  const after = await access();
+  expect(after).toMatchObject({ availableCredits: 30000, heldCredits: 0, manualCredits: 30000 });
+  expect(after.quotas.find((q) => q.kind === "video")).toMatchObject({ used: 1, held: 0 });
+  expect((await audit()).exceptions).toEqual([]);
+});
+
+it("cấp tay cho Free dùng được ngay, giữ và trả về đúng lô, không cần mua Pro", async () => {
+  await publishCatalog();
+  await admin("POST", "/apps/" + slug + "/credits/grants", {
+    requestKey: crypto.randomUUID(),
+    email,
+    amount: 320000,
+    note: reason,
+  });
+  expect(await access()).toMatchObject({ plan: "free", enabled: true, availableCredits: 320000 });
+  const job = await submit(video, await quote());
+  expect(await access()).toMatchObject({ availableCredits: 0, heldCredits: 320000 });
+  await me("/ai/quotes", { request: video }, 403);
+  await start(job);
+  await settleManagedJob(db, { jobId: job.id, outcome: "unbilled" });
+  expect(await access()).toMatchObject({ availableCredits: 320000, heldCredits: 0 });
+  expect((await audit()).exceptions).toEqual([]);
+  await publishCatalog({ ...catalog(), audience: { mode: "selected", userIds: [] } });
+  expect(await access()).toMatchObject({ enabled: false });
+  await me("/ai/quotes", { request: video }, 503);
+});
+
+it("Trial dùng quà trước, hết lượt thì chỉ dùng phần cấp tay kể cả khi khóa Trial", async () => {
+  await publishCatalog();
+  await license("trial");
+  await publishTrial();
+  await admin("POST", "/apps/" + slug + "/credits/grants", {
+    requestKey: crypto.randomUUID(),
+    email,
+    amount: 350000,
+    note: reason,
+  });
+  expect(await access()).toMatchObject({ availableCredits: 750000 });
+  const first = await submit(video, await quote());
+  const q = await quote();
+  expect(q.availableCredits).toBe(350000);
+  const next = await submit(video, q);
+  expect(await access()).toMatchObject({ periodCredits: 80000, manualCredits: 30000, heldCredits: 640000 });
+  expect(await me("/ai/quotes", { request: video }, 402)).toMatchObject({ error: { availableCredits: 30000 } });
+  for (const job of [next, first]) {
+    await start(job);
+    await settleManagedJob(db, { jobId: job.id, outcome: "unbilled" });
+  }
+  expect((await access()).quotas.find((q) => q.kind === "video")).toMatchObject({ used: 0, held: 0 });
+  await publishTrial({ ...trial, enabled: false });
+  expect(await access()).toMatchObject({ plan: "trial", manualCredits: 350000, availableCredits: 350000, enabled: true });
+  expect((await quote()).availableCredits).toBe(350000);
+  expect((await audit()).exceptions).toEqual([]);
+});

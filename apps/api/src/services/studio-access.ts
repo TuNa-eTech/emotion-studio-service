@@ -1,3 +1,4 @@
+import { funding } from "./wallet-funding.ts";
 import { inAudience } from "./studio-audience.ts";
 import { AiKind, type AiAccess, type AiQuota, type CreditBalance } from "@app-hub/contracts";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
@@ -136,8 +137,8 @@ async function syncPeriods(db: Db, appId: string, userId: string, asOf?: Date) {
     plan === "pro"
       ? [...pro, ...manual, ...topups]
       : plan === "trial" && policy?.enabled
-        ? open.filter((l) => l.sourceKey === key)
-        : [];
+        ? [...open.filter((l) => l.sourceKey === key), ...manual]
+        : manual;
   const quotas: AiQuota[] = [];
   let periodEnd = plan === "free" ? null : expiresAt;
   if (plan === "trial" && trialLot) {
@@ -184,10 +185,11 @@ async function syncPeriods(db: Db, appId: string, userId: string, asOf?: Date) {
   const verified =
     linked && journal?.total === account.balance && account.balance === remainder && sum(lots, "held") === heldCredits;
   const availableCredits = verified ? sum(eligible, "remaining") : 0;
-  const trialEnabled = !!policy?.enabled && !!trialLot && valid.includes(trialLot);
+  const trialEnabled = !!policy?.enabled && !!trialLot && open.includes(trialLot);
+  const manualCredits = sum(manual, "remaining");
   const access: AiAccess = {
     plan,
-    enabled: verified && ready && (plan === "pro" || (plan === "trial" && trialEnabled)),
+    enabled: verified && ready && (manualCredits > 0 || plan === "pro" || (plan === "trial" && trialEnabled)),
     availableCredits,
     periodCredits: sum(
       eligible.filter((l) => l.source === "pro" || l.source === "trial"),
@@ -197,7 +199,8 @@ async function syncPeriods(db: Db, appId: string, userId: string, asOf?: Date) {
       valid.filter((l) => l.source === "topup"),
       "remaining",
     ),
-    manualCredits: sum(manual, "remaining"),
+    manualCredits,
+    hasPolarCredits: lots.some((lot) => lot.source === "pro" || lot.source === "topup"),
     lockedCredits: Math.max(0, account.balance - availableCredits),
     expiredCredits: sum(lots, "expired"),
     periodEnd,
@@ -226,8 +229,10 @@ export async function readWallet(db: Db, appId: string, userId: string, now?: Da
 export type Wallet = Awaited<ReturnType<typeof readWallet>>;
 
 export function checkPlan(w: Wallet) {
-  if (w.access.plan === "free") throw new AppError("plan_required", "Cần gói Pro hoặc Trial còn hiệu lực");
-  if (w.access.plan === "trial" && !w.trialEnabled) throw new AppError("trial_disabled", "Dùng thử AI đang khóa");
+  if (!w.access.manualCredits) {
+    if (w.access.plan === "free") throw new AppError("plan_required", "Cần credit cấp tay hoặc gói Pro, Trial còn hiệu lực");
+    if (w.access.plan === "trial" && !w.trialEnabled) throw new AppError("trial_disabled", "Dùng thử AI đang khóa");
+  }
   if (!w.access.enabled) throw new AppError("service_paused", "Dịch vụ AI đang tạm dừng");
 }
 
@@ -256,20 +261,22 @@ export async function publicBalance(env: Env, db: Db, appId: string, userId: str
 }
 
 export function checkFunds(w: Wallet, kind: AiKind, amount: number) {
-  if (w.access.plan === "trial") {
-    const quota = w.access.quotas.find((q) => q.kind === kind);
-    if (!quota) throw new AppError("invalid_state", "Không tìm thấy hạn mức");
-    if (quota.held + quota.used >= quota.limit)
-      throw new AppError("trial_quota_exhausted", "Đã hết lượt dùng thử", quota);
+  const funds = funding(w, kind);
+  if (w.access.plan === "trial" && !w.access.manualCredits) {
+    if (!funds.quota) throw new AppError("invalid_state", "Không tìm thấy hạn mức");
+    if (funds.quota.held + funds.quota.used >= funds.quota.limit)
+      throw new AppError("trial_quota_exhausted", "Đã hết lượt dùng thử", funds.quota);
   }
-  if (amount > w.access.availableCredits) throw insufficient(amount, w.access.availableCredits);
+  if (amount > funds.available) throw insufficient(amount, funds.available);
+  return funds;
 }
 
 export function reserve(db: Db, w: Wallet, jobId: string, amount: number, kind: AiKind, legacy = false) {
   const statements = [];
   let remaining = amount;
   let ordinal = 0;
-  const candidates = legacy ? w.manual : w.eligible;
+  const funds = funding(w, kind);
+  const candidates = legacy ? w.manual : funds.lots;
   for (const lot of candidates) {
     if (remaining <= 0 || lot.remaining <= 0) continue;
     const held = Math.min(remaining, lot.remaining);
@@ -289,7 +296,7 @@ export function reserve(db: Db, w: Wallet, jobId: string, amount: number, kind: 
     remaining -= held;
   }
   if (remaining) throw insufficient(amount, amount - remaining);
-  if (!legacy && w.access.plan === "trial" && w.trialLot) {
+  if (!legacy && funds.trial && w.trialLot) {
     const lotId = w.trialLot.id;
     statements.push(
       db

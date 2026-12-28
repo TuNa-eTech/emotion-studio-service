@@ -1,11 +1,9 @@
 import {
   App,
   CreateApp,
-  CreateLicense,
   CreatePost,
   CreateRelease,
   CreateTemplate,
-  License,
   Post,
   Release,
   Template,
@@ -13,12 +11,10 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import type { ReactElement } from "react";
-import { toast } from "sonner";
-import { z } from "zod";
 import { CreateDialog, SelectField, TextAreaField, TextField } from "@/components/form";
 import { request } from "@/lib/api";
-import { CHANNEL_LABELS, PLAN_LABELS, POST_KIND_LABELS } from "@/lib/labels";
-import { appsQuery, licensesQuery, postQueries, releaseQueries, templateQueries } from "@/lib/queries";
+import { CHANNEL_LABELS, POST_KIND_LABELS } from "@/lib/labels";
+import { appsQuery, postQueries, releaseQueries, templateQueries } from "@/lib/queries";
 
 export function AddApp() {
   const queryClient = useQueryClient();
@@ -122,30 +118,4 @@ export function AddTemplate({ app, trigger }: CreateProps) {
   );
 }
 
-/** License có hiệu lực hết ngày được chọn theo giờ của người cấp. */
-const LicenseForm = CreateLicense.extend({
-  expiresAt: z
-    .union([z.literal(""), z.iso.date()])
-    .transform((day) => (day ? new Date(`${day}T23:59:59`).toISOString() : null)),
-});
-
-export function AddLicense({ app, trigger }: CreateProps) {
-  const queryClient = useQueryClient();
-  return (
-    <CreateDialog
-      trigger={trigger}
-      title="Cấp license"
-      schema={LicenseForm}
-      submitLabel="Cấp license"
-      onSubmit={async (values) => {
-        await request(License, "POST", `/apps/${app}/licenses`, values);
-        await queryClient.invalidateQueries({ queryKey: licensesQuery(app).queryKey });
-        toast.success("Đã cấp license");
-      }}
-    >
-      <TextField name="email" label="Email" type="email" hint="Người này phải từng đăng nhập từ ứng dụng." />
-      <SelectField name="plan" label="Gói" options={PLAN_LABELS} />
-      <TextField name="expiresAt" label="Hết hạn" type="date" hint="Bỏ trống nếu không thời hạn." />
-    </CreateDialog>
-  );
-}
+export { GrantDialog as AddLicense } from "@/components/grants/dialog";

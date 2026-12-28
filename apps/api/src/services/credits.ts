@@ -130,6 +130,26 @@ async function readEntries(
   }));
 }
 
+/** Dùng chung lô và bút toán cho lần cấp riêng lẻ và đơn ngoài Polar. */
+export function manualCreditStatements(
+  db: Db,
+  input: { accountId: string; amount: number; key: string; note: string; actor: string },
+) {
+  const lotId = crypto.randomUUID();
+  return [
+    db.insert(creditLots).values({
+      id: lotId,
+      accountId: input.accountId,
+      amount: input.amount,
+      remaining: input.amount,
+      sourceKey: input.key,
+      source: "manual",
+      startsAt: new Date(),
+    }),
+    ...move(db, { ...input, lotId, kind: "grant" }),
+  ] as const;
+}
+
 export async function grantCredits(
   db: Db,
   input: GrantCredits & { appId: string; grantedBy: string },
@@ -138,27 +158,15 @@ export async function grantCredits(
   const account = await ensureAccount(db, input.appId, owner.id);
   const key = `grant:${input.requestKey}`;
   try {
-    const lotId = crypto.randomUUID();
-    await db.batch([
-      db.insert(creditLots).values({
-        id: lotId,
+    await db.batch(
+      manualCreditStatements(db, {
         accountId: account.id,
-        amount: input.amount,
-        remaining: input.amount,
-        sourceKey: key,
-        source: "manual",
-        startsAt: new Date(),
-      }),
-      ...move(db, {
-        accountId: account.id,
-        lotId,
         key,
-        kind: "grant",
         amount: input.amount,
         note: input.note,
         actor: input.grantedBy,
       }),
-    ]);
+    );
   } catch (error) {
     if (!isUniqueViolation(error)) throw error;
     const existing = await db.select().from(creditEntries).where(eq(creditEntries.key, key)).get();

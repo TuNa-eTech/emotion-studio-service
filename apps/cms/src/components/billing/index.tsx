@@ -2,6 +2,8 @@ import "./billing.css";
 import { BillingOverview, SetSales, StudioPermissions } from "@app-hub/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useContext, useState } from "react";
+import { GrantDialog } from "@/components/grants/dialog";
+import { Link } from "@tanstack/react-router";
 import { PageHeader } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { request } from "@/lib/api";
@@ -40,6 +42,10 @@ function Dashboard() {
     <div className="billing mx-auto max-w-6xl space-y-6 text-sm tabular-nums [overflow-wrap:anywhere]">
       <PageHeader
         title="Thanh toán"
+        actions={<>
+          <Button variant="outline" asChild><Link to="/apps/$app/licenses" params={{app: permissions.app}} search={{tab: "history"}}>Lịch sử cấp</Link></Button>
+          {review && <GrantDialog app={permissions.app} mode="sale" />}
+        </>}
         description={
           o && !query.isError
             ? (o.environment === "sandbox" ? "Polar thử nghiệm" : "Polar chính thức") +

@@ -37,7 +37,7 @@ export const sections = {
     color: "bg-orange-100/80 text-orange-700 dark:bg-orange-400/15 dark:text-orange-300",
   },
   licenses: {
-    label: "License",
+    label: "License và credit",
     to: "/apps/$app/licenses",
     icon: KeyRound,
     color: "bg-teal-100/70 text-teal-700 dark:bg-teal-400/15 dark:text-teal-300",
