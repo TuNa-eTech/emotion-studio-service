@@ -1,3 +1,4 @@
+import { formatNumber, formatRate } from "@/lib/format";
 import { KpiPanel } from "@/components/reports/kpis";
 import { Activity, Comparison } from "@/components/reports/comparison";
 import "@/components/reports/reports.css";
@@ -294,9 +295,9 @@ function Dashboard({ app, roles }: { app: string; roles: string[] }) {
       {error && <p role="alert">{error}</p>}
       <Result query={query}>
         {(data) => {
-          const { totals: t, cash: c } = data;
+          const { totals: t, cash: c, agent: a } = data;
           const count = usage ? t.count : c.count;
-          const provisional = t.provisional || t.estimatedFees;
+          const provisional = t.estimated || t.provisional || t.estimatedFees;
           return (
             <>
               {(usage || tab === "cash") && (
@@ -342,7 +343,28 @@ function Dashboard({ app, roles }: { app: string; roles: string[] }) {
                             t.profit === null || !t.revenue ? "—" : ((100 * t.profit) / t.revenue).toFixed(2) + "%",
                         }}
                       />
-                      <Activity totals={t} />
+                      <h3 className="font-semibold">Tin nhắn Emotion</h3>
+                      <Metrics
+                        values={{
+                          "Tin nhắn": formatNumber(a.messages),
+                          "Người dùng": formatNumber(a.people),
+                          "Số lần gọi": formatNumber(a.calls),
+                          "Lần gọi mỗi tin (trung vị)": formatNumber(a.medianCalls),
+                          "Credit thực thu": formatNumber(a.credits),
+                          "Chi phí tin nhắn": usd(a.costMicros),
+                          "Lần gọi lỗi": formatRate(a.failedShare),
+                          "Lần thu theo ước tính": formatRate(a.estimatedShare),
+                          "Lượt chạy thử": formatNumber(a.tests),
+                          "Chi phí chạy thử": usd(a.testCostMicros),
+                        }}
+                      />
+                      <p role="status">
+                        {a.issues
+                          ? "Có " + formatNumber(a.issues) + " sai lệch. Kiểm tra ví, sổ credit và chi phí từng lần gọi."
+                          : "Đã đối chiếu tiền giữ, credit đã thu và chi phí Emotion."}
+                      </p>
+                      <h3 className="font-semibold">Ảnh, video và âm thanh</h3>
+                      <Activity totals={data.mediaTotals} />
                       <p>
                         {t.unknownRevenue} lượt chưa định giá, {t.missing} lượt thiếu vốn, {t.running} đang chạy,{" "}
                         {t.estimatedFees} lượt ước tính phí, {t.unknownFees} chưa rõ phí. Lọc nguồn lấy toàn bộ tác vụ
@@ -386,7 +408,7 @@ function Dashboard({ app, roles }: { app: string; roles: string[] }) {
                       <Activity totals={data.pageTotals} />
                     </div>
                   )}
-                  {!count && <p>Không có dữ liệu phù hợp. Thử mở rộng khoảng ngày.</p>}
+                  {!count && <p>{usage ? "Chưa có tác vụ ảnh, video hoặc âm thanh." : "Chưa có đơn thanh toán."}</p>}
                   <div>
                     {usage
                       ? data.jobs.map((j) => <Job key={j.jobId} j={j} />)

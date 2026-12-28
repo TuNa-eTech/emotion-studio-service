@@ -1,3 +1,4 @@
+import { TEST_MS } from "../agent/daily.ts";
 import { validExternalId } from "../../ai/media-provider.ts";
 import { CostPreview, type CostImport, type ReportRule } from "@app-hub/contracts";
 import { AppError } from "../../lib/errors.ts";
@@ -7,7 +8,7 @@ const join = `from json_each(?1) i
 join provider_calls c on c.appId=?2 and c.jobId=i.value->>'$.jobId'
 and c.provider=i.value->>'$.provider' and c.providerAccountId=i.value->>'$.providerAccountId'
 and c.externalId=i.value->>'$.externalId' and c.submittedAt is not null and c.closedAt is not null
-join ai_jobs j on j.id=c.jobId and j.snapshot is not null
+join ai_jobs j on j.id=c.jobId and j.snapshot is not null and json_extract(j.snapshot,'$.agent') is null
 join credit_accounts a on a.id=j.accountId and a.appId=c.appId`;
 export async function preview(db: D1Database, app: string, { lines, reason }: CostImport) {
   const result = await db
@@ -95,17 +96,23 @@ export async function refreshAlerts(db: D1Database, app: string | null = null) {
     db.prepare("update report_alerts set active=0 where active=1 and (?1 is null or appId=?1)").bind(app),
     db
       .prepare(
-        `with spend as (
+        `with ${agentSpend}, parts as (
 select r.appId,r.id ruleId,r.limitMicros,
 strftime(case r.cycle when 'day' then '%Y-%m-%d' else '%Y-%m' end,j.createdAt/1000,'unixepoch') period,
 sum(coalesce(c.actualMicros,0)) confirmed,
 sum(case when c.actualMicros is null and c.closedAt is not null then coalesce(c.estimatedMicros,0) else 0 end) estimated,
 sum(case when c.actualMicros is null and c.closedAt is null then coalesce(c.budgetMicros,0) else 0 end) pending,
 sum(c.id is null or (c.actualMicros is null and c.closedAt is not null and c.estimatedMicros is null)) missing
-from report_rules r join credit_accounts a on r.appId=a.appId join ai_jobs j on j.accountId=a.id and j.snapshot is not null
+from report_rules r join credit_accounts a on r.appId=a.appId join ai_jobs j on j.accountId=a.id and j.snapshot is not null and json_extract(j.snapshot,'$.agent') is null
 left join provider_calls c on c.appId=r.appId and c.jobId=j.id
 where r.enabled=1 and (?1 is null or r.appId=?1) and (r.scope='app' or r.target=case r.scope when 'userId' then a.userId when 'model' then coalesce(c.model,json_extract(j.snapshot,'$.model')) when 'provider' then coalesce(c.provider,j.provider) when 'providerAccountId' then coalesce(c.providerAccountId,json_extract(j.snapshot,'$.providerAccountId')) end)
-group by r.id,period)
+group by r.id,period
+union all select r.appId,r.id,r.limitMicros,strftime(case r.cycle when 'day' then '%Y-%m-%d' else '%Y-%m' end,c.startedAt/1000,'unixepoch') period,
+sum(case when not c.estimated then c.costMicros else 0 end),sum(case when c.estimated then c.costMicros else 0 end),sum(c.pending),0
+from report_rules r join agentSpend c on r.appId=c.appId where r.enabled=1 and (?1 is null or r.appId=?1)
+and (r.scope='app' or r.target=case r.scope when 'userId' then c.userId when 'model' then c.model when 'provider' then c.provider when 'providerAccountId' then c.providerAccountId end)
+group by r.id,period),
+spend as (select appId,ruleId,limitMicros,period,sum(confirmed) confirmed,sum(estimated) estimated,sum(pending) pending,sum(missing) missing from parts group by ruleId,period)
 insert into report_alerts(id,appId,ruleId,period,reason,limitMicros,confirmed,estimated,pending,missing,active,createdAt)
 select lower(hex(randomblob(16))),appId,ruleId,period,reason,limitMicros,confirmed,estimated,pending,missing,1,?2 from spend cross join (select 'missing' reason union all select 'limit')
 where (reason='missing' and missing>0) or (reason='limit' and confirmed+estimated+pending>=limitMicros)
@@ -114,3 +121,23 @@ on conflict(appId,ruleId,period,reason,limitMicros) do update set confirmed=excl
       .bind(app, Date.now()),
   ]);
 }
+
+// Một lượt có thể qua nửa đêm. Cả cảnh báo và báo cáo lấy ngày của lần gọi.
+export const agentSpend = `agentSpend as (
+select a.appId,a.userId,j.id jobId,json_extract(j.snapshot,'$.model') model,j.provider,
+json_extract(j.snapshot,'$.providerAccountId') providerAccountId,c.startedAt,c.status,c.billed,c.estimated,c.costMicros,
+case when c.status='running' then c.reservedMicros else 0 end pending
+from agent_calls c join ai_jobs j on j.id=c.jobId join credit_accounts a on a.id=j.accountId
+union all
+select appId,null,null,model,provider,providerAccountId,createdAt,'test',0,
+exists(select 1 from json_each(checks) where json_extract(value,'$.estimated')),costMicros,
+case when finishedAt is null and createdAt>unixepoch()*1000-${TEST_MS} then max(0,reservedMicros-costMicros) else 0 end from agent_tests)`;
+
+// So sánh độc lập với sổ và lô, kể cả khi cùng một ví đang giữ cả media và Emotion.
+export const agentBooks = `with wallets as (select id from credit_accounts a where appId=?1 and (?2 is null or userId=?2)
+ and exists(select 1 from ai_jobs j join agent_turns t on t.jobId=j.id where j.accountId=a.id)),
+ledger as (select jobId,sum(amount) amount from credit_entries where accountId in (select id from wallets) and kind in ('hold','settle','adjustment') group by jobId)
+select (select count(*) from wallets a where
+ (select coalesce(sum(held),0) from credit_lots where accountId=a.id)<>(select coalesce(sum(heldCredits),0) from ai_jobs where accountId=a.id and chargedCredits is null))
+ + count(*) issues from agent_turns t join ai_jobs j on t.jobId=j.id left join ledger e on e.jobId=j.id where j.accountId in (select id from wallets) and
+ (e.amount is null or -e.amount<>coalesce(j.chargedCredits-j.adjustedCredits,j.heldCredits) or t.costMicros<>(select coalesce(sum(costMicros),0) from agent_calls where jobId=j.id))`;

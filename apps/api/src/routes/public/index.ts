@@ -1,3 +1,4 @@
+import { agentRoutes } from "./agent.ts";
 import { cors } from "hono/cors";
 import { createAuth } from "../../auth/user.ts";
 import { createRootRouter } from "../../lib/http.ts";
@@ -28,6 +29,7 @@ export function createPublicApp() {
 
   app.route("/v1", accountRoutes);
   app.route("/v1", aiRoutes);
+  app.route("/v1", agentRoutes);
   app.route("/v1", billingRoutes);
   app.route("/v1", mediaRoutes);
   app.route("/v1", contentRoutes);

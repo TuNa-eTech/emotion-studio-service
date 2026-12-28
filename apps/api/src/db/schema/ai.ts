@@ -4,6 +4,7 @@ import { createdAt, id, timestamp } from "./columns.ts";
 import { creditAccounts } from "./credits.ts";
 
 export interface JobSnapshot {
+  agent?: import("@app-hub/contracts").AgentModelSettings & { effort: import("@app-hub/contracts").AgentEffort | null };
   version: string;
   quality: string;
   model: string;

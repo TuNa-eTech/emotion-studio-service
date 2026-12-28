@@ -1,3 +1,5 @@
+import { agentSpend, agentBooks } from "./reconcile.ts";
+import { includeAgent, type Spend } from "./agent.ts";
 import { cohortSql, serviceSql, kpis, type CohortCounts, type ServiceCounts } from "./kpis.ts";
 import { DEFAULT_OFFER } from "../billing/offers.ts";
 import { FinancialReport, type ReportFilter, type ReportJob, type ReportOrder } from "@app-hub/contracts";
@@ -51,7 +53,7 @@ case when l.expiresAt<?4 or l.revokedAt<?4 then l.expired else 0 end expired,l.r
 from priced p left join owners a on p.attributed and a.userId=p.userId left join credit_lots l on l.sourceKey=p.sourceKey and l.accountId=a.id
 where (?2 is null or p.attributed) and p.paidAt>=?3 and p.paidAt<?4 order by p.paidAt desc,p.id`;
 const adoption = `with ${owners},${orders},firsts as (select userId,min(paidAt) at from sales where attributed and kind='pro' group by userId),
-success as (select userId,min(finishedAt) at from owners a join ai_jobs j on j.accountId=a.id where j.snapshot is not null and j.status='succeeded' group by userId),
+success as (select userId,min(finishedAt) at from owners a join ai_jobs j on j.accountId=a.id where j.snapshot is not null and json_extract(j.snapshot,'$.agent') is null and j.status='succeeded' group by userId),
 denied as (select a.userId from denied_intents d join owners a on a.id=d.accountId where code='insufficient_credit' and createdAt>=?3 and createdAt<?4)
 select (select count(distinct userId) from owners a join credit_lots l on a.id=l.accountId where source='trial' and startsAt>=?3 and startsAt<?4) trial,
 (select count(*) from licenses where appId=?1 and (?2 is null or userId=?2) and plan='pro' and createdAt>=?3 and createdAt<?4) manual,
@@ -59,7 +61,7 @@ select (select count(distinct userId) from owners a join credit_lots l on a.id=l
 (select count(*) from sales where attributed and kind='pro' and billingReason='subscription_cycle' and paidAt>=?3 and paidAt<?4) renewals,
 (select count(*) from sales where attributed and kind='topup' and paidAt>=?3 and paidAt<?4) topups,
 (select count(*) from success where at>=?3 and at<?4) firstSuccess,
-(select count(*) from ai_jobs j join owners a on a.id=j.accountId where snapshot is not null and status='failed' and createdAt>=?3 and createdAt<?4) failed,
+(select count(*) from ai_jobs j join owners a on a.id=j.accountId where j.snapshot is not null and json_extract(j.snapshot,'$.agent') is null and status='failed' and createdAt>=?3 and createdAt<?4) failed,
 (select count(*) from denied) denied,(select count(distinct userId) from denied) deniedUsers`;
 
 type Allocation = ReportJob["lots"][number] & {
@@ -101,6 +103,22 @@ export async function readReport(env: Env, app: string, q: ReportFilter, all = f
       .bind(app),
     metrics(cohortSql),
     metrics(serviceSql),
+    db
+      .prepare(
+        `with ${agentSpend} select jobId,status,billed,estimated,costMicros,pending from agentSpend c
+ where appId=?1 and (?2 is null or userId=?2) and startedAt>=?3 and startedAt<?4
+ and (json_extract(?5,'$.kind') is null or json_extract(?5,'$.kind')='agent.chat.v1')
+ and json_extract(?5,'$.quality') is null and not coalesce(json_extract(?5,'$.missing'),0)
+ and ${["model", "provider", "providerAccountId", "jobId"].map((k) => `(json_extract(?5,'$.${k}') is null or c.${k}=json_extract(?5,'$.${k}'))`).join(" and ")}
+ and (json_extract(?5,'$.source') is null or exists(select 1 from job_allocations x join credit_lots l on l.id=x.lotId where x.jobId=c.jobId and l.source=json_extract(?5,'$.source')))`,
+      )
+      .bind(...args),
+    db.prepare(agentBooks).bind(app, q.userId ?? null),
+    db
+      .prepare(
+        `with ${calls} select (select count(*) from agent_calls c where c.jobId=s.jobId) n from selected s where kind='agent.chat.v1' and not coalesce(json_extract(?5,'$.missing'),0) order by n`,
+      )
+      .bind(...args),
   ]);
   const rows = <T>(i: number) => result[i]!.results as T[];
   const lots = new Map<string, ReportJob["lots"]>();
@@ -128,7 +146,19 @@ export async function readReport(env: Env, app: string, q: ReportFilter, all = f
   const changes = new Map<string, ReportJob["changes"]>();
   for (const { jobId, ...change } of rows<ReportJob["changes"][number] & { jobId: string }>(4))
     changes.set(jobId, [...(changes.get(jobId) ?? []), change]);
-  const { jobs, totals, groups } = summarize(rows<Call>(0), lots, changes, q.missing);
+  const media = rows<Call>(0).filter((c) => c.kind !== "agent.chat.v1");
+  const { jobs, totals: mediaTotals, groups } = summarize(media, lots, changes, q.missing);
+  // Chỉ dùng các dòng này để phân bổ doanh thu. Chi phí thuộc ngày gọi, có thể nằm ở kỳ khác.
+  const turns = rows<Call>(0)
+    .filter((c) => c.kind === "agent.chat.v1")
+    .map((c) => ({ ...c, actualMicros: 0 }));
+  const { totals, agent } = includeAgent(
+    mediaTotals,
+    summarize(turns, lots, changes, q.missing).jobs,
+    rows<Spend>(9),
+    rows<{ issues: number }>(10)[0]!.issues,
+    rows<{ n: number }>(11).map((r) => r.n),
+  );
   const summary = {
     count: 0,
     net: 0,
@@ -204,6 +234,8 @@ export async function readReport(env: Env, app: string, q: ReportFilter, all = f
   const start = ((q.page ?? 1) - 1) * 25;
   const page = <T>(values: T[]) => (all ? values : values.slice(start, start + 25));
   return FinancialReport.parse({
+    mediaTotals,
+    agent,
     jobs: page(jobs),
     orders: page(sales),
     cash: {
@@ -212,6 +244,7 @@ export async function readReport(env: Env, app: string, q: ReportFilter, all = f
         summary.unknownFees ||
         totals.missing ||
         totals.running ||
+        totals.pending ||
         q.kind ||
         q.quality ||
         q.provider ||

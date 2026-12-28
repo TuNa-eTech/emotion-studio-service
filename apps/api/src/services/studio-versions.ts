@@ -5,8 +5,13 @@ import { studioVersions } from "../db/schema/index.ts";
 import { AppError, notFound, orConflict } from "../lib/errors.ts";
 
 export function defaults(scope: StudioScope): StudioSettings {
+  if (scope === "agent")
+    return {
+      scope,
+      value: { enabled: false, audience: { mode: "all" }, dailyMicros: 0, maxOpenTurns: 3, formula: null, models: [] },
+    };
   if (scope === "trial")
-    return { scope, value: { enabled: false, credits: 400_000, limits: { image: 5, video: 1, audio: 10 } } };
+    return { scope, value: { enabled: false, credits: 400_000, limits: { image: 5, video: 1, audio: 10, chat: 0 } } };
   return {
     scope,
     value: {

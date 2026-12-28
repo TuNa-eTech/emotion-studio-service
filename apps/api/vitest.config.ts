@@ -18,5 +18,5 @@ export default defineConfig({
       },
     })),
   ],
-  test: { setupFiles: ["./test/setup.ts"] },
+  test: { globalSetup: ["./test/agent-server.ts"], setupFiles: ["./test/setup.ts"] },
 });

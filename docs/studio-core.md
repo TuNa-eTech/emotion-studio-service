@@ -77,3 +77,9 @@ Ví cũ chỉ được liên kết nếu có chứng từ cấp tay, sổ và t�
 | A11 | Mô phỏng lợi nhuận tháng đầu 4,574 USD và còn 4,454 USD sau khi ba lượt tăng vốn 0,04 USD mỗi lượt. Cần đối chiếu riêng trên dữ liệu chi phí và phí thanh toán. | Bước tích hợp báo cáo |
 
 Bộ `billing-worker.test.ts` phát lại sự kiện Polar đã ẩn danh qua webhook có chữ ký cục bộ và sổ D1. Bộ `studio-integration.test.ts` đi từ đơn Pro qua báo giá, giới hạn chi phí, giữ tiền, giao Queue trùng, HTTP mô phỏng, R2 riêng và quyết toán. Kiểm tra riêng việc tắt model trước gửi, nhận lỗi 503 khi chưa biết phí, chốt lỗi có phí từ CMS và người dùng Trial khác dùng cùng mã yêu cầu. A10 thuộc desktop. Chưa kiểm chứng dịch vụ trả phí, số liệu thật, webhook Polar, tải lên diện rộng và thanh toán thật trong bộ này. Tách riêng sandbox. Chỉ mở từng khả năng khi có bằng chứng liên repo, tác vụ chạy qua hàng đợi, ngân sách, đối soát, quyền gọi thật và phê duyệt riêng.
+
+## Quản trị Emotion
+
+Phạm vi phiên bản `agent` dùng chung quyền xem, sửa, công bố và khôi phục với danh mục. Xem [hướng dẫn quản trị](agent.md). Quyền công bố cho phép chạy thử và duyệt. Sau `/api/apps/{app}/studio/agent`, `POST /estimate` tính ví dụ bằng giá bản nháp và tỷ lệ credit/USD đã công bố, `POST /tests` trả từng kết quả qua SSE, `GET /turns` trả 25 tin một trang cùng các lần gọi. Chỉ người có quyền xem được tra danh sách. Người có quyền duyệt điều chỉnh dùng `POST /api/apps/{app}/ai/jobs/{id}/adjustments` với `target: "agent"`, số tiền, lý do và khóa yêu cầu. Khóa được dùng lại khi gửi lại cùng một khoản hoàn.
+
+`agent_tests` nhận khóa trước khi gọi và lưu người chạy, kết nối, model, cách gọi, các kết luận, token, chi phí và dự phòng. Nhật ký ghi lúc nhận và khi hoàn tất. Ngân sách dùng mức nhỏ hơn giữa bản thử và bản công bố nếu đã có. Dự phòng chưa tất toán ngừng giữ sau bốn phút. Bản Trial cũ thiếu `limits.chat` được hiểu là 0. Điều chỉnh credit sau thu không đổi bộ đếm chat.

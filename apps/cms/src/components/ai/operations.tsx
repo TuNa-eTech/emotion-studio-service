@@ -1,5 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import {
+  TurnReceipt,
+  TurnAdjustment,
   RecheckAiJob,
   AdminAiJob,
   MediaSafety as policy,
@@ -154,8 +156,8 @@ function Access({ id }: { id: string }) {
           />
           {a.quotas.map((x) => (
             <p key={x.kind}>
-              {{ image: "Ảnh", audio: "Âm thanh", video: "Video" }[x.kind]} / dùng {x.used}/{x.limit}, giữ {x.held}, đặt
-              lại {formatDate(x.resetsAt)}
+              {{ image: "Ảnh", audio: "Âm thanh", video: "Video", chat: "Tin nhắn" }[x.kind]} / dùng {x.used}/{x.limit},
+              giữ {x.held}, đặt lại {formatDate(x.resetsAt)}
             </p>
           ))}
         </>
@@ -238,13 +240,19 @@ const states: Record<AiJobStatus, string> = {
   failed: "Thất bại",
   succeeded: "Thành công",
 };
-function Review({ j }: { j: AdminAiJob }) {
+export function Review({
+  j,
+  agent = false,
+}: {
+  j: Pick<AdminAiJob, "version" | "id" | "status" | "chargedCredits" | "refundPercent">;
+  agent?: boolean;
+}) {
   const { app } = useContext(Studio);
   const [requestKey] = useState(() => crypto.randomUUID());
   const action = useAction();
   const review = j.status === "needs_review";
   const [outcome, select] = useState<"" | "unbilled" | "billed_failure">("");
-  if (!j.version || (!review && !j.chargedCredits)) return null;
+  if ((!agent && !j.version) || (!review && !j.chargedCredits)) return null;
   return (
     <form
       className="space-y-4"
@@ -261,10 +269,14 @@ function Review({ j }: { j: AdminAiJob }) {
         void action.run(
           () =>
             request(
-              AdminAiJob,
+              agent ? TurnReceipt : AdminAiJob,
               "POST",
               base(app) + "jobs/" + j.id + (review ? "/resolve" : "/adjustments"),
-              review ? ResolveAiJob.parse({ outcome, reason }) : AdjustAiJob.parse({ requestKey, amount, reason }),
+              review
+                ? ResolveAiJob.parse({ outcome, reason })
+                : agent
+                  ? TurnAdjustment.parse({ target: "agent", requestKey, amount, reason })
+                  : AdjustAiJob.parse({ requestKey, amount, reason }),
             ),
           "Đã cập nhật tác vụ",
           message + " cho tác vụ " + j.id + "?",

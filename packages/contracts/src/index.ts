@@ -14,3 +14,5 @@ export * from "./trials.ts";
 export * from "./reports.ts";
 export * from "./billing.ts";
 export * from "./assets.ts";
+export * from "./agent.ts";
+export * from "./agent-admin.ts";

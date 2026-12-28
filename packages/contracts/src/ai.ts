@@ -84,13 +84,13 @@ export const CreateAiJob = z
   .meta({ id: "CreateAiJob" });
 export type CreateAiJob = z.infer<typeof CreateAiJob>;
 
-export const AiKind = z.enum(["image", "video", "audio"]);
+export const AiKind = z.enum(["image", "video", "audio", "chat"]);
 export type AiKind = z.infer<typeof AiKind>;
 export const AiJobOutput = z.object({
   index: z.int().nonnegative(),
   mimeType: z.string(),
   resultUrl: z.url(),
-  kind: AiKind,
+  kind: AiKind.exclude(["chat"]),
   extensionMode: z.enum(["full", "tail"]).optional(),
   width: z.int().nullable().optional(),
   height: z.int().nullable().optional(),

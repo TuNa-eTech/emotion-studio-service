@@ -1,4 +1,4 @@
-import type { AiCapability, ErrorCode, StudioModel, StudioProvider, StudioScope, StudioSettings } from "@app-hub/contracts";
+import type { AiCapability, ErrorCode, ModelApproval, StudioProvider, StudioScope, StudioSettings } from "@app-hub/contracts";
 import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 import { createdAt, id, timestamp, updatedAt } from "./columns.ts";
 import { creditAccounts } from "./credits.ts";
@@ -55,7 +55,7 @@ export const modelApprovals = sqliteTable(
       .notNull()
       .references(() => providerAccounts.id),
     model: text().notNull(),
-    capability: text().$type<StudioModel["capability"]>().notNull(),
+    capability: text().$type<ModelApproval["capability"]>().notNull(),
     /** Kết quả của `mappingKey`. Đổi cách gọi thì phải duyệt lại. */
     mapping: text().notNull().default(""),
     actor: text().notNull(),

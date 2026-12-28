@@ -14,12 +14,12 @@ const base = `paid as (
  max(case when l.source in ('trial','manual') then l.source
  when p.id is not null then 'paid' else 'unknown' end) high
  from job_allocations x join credit_lots l on l.id=x.lotId join owners a on a.id=l.accountId
- join ai_jobs j on j.id=x.jobId and j.accountId=a.id and j.snapshot is not null and j.createdAt>=?3 and j.createdAt<?8
+ join ai_jobs j on j.id=x.jobId and j.accountId=a.id and j.snapshot is not null and json_extract(j.snapshot,'$.agent') is null and j.createdAt>=?3 and j.createdAt<?8
  left join paid p on p.userId=a.userId and p.sourceKey=l.sourceKey and p.kind=l.source and p.grantedAt<=j.createdAt
  group by x.jobId
 ), activeJobs as (
  select distinct j.id jobId from periods p join owners a on a.userId=p.userId
- join ai_jobs j on j.accountId=a.id and j.snapshot is not null and j.createdAt>=p.activeFrom and j.createdAt<p.activeTo
+ join ai_jobs j on j.accountId=a.id and j.snapshot is not null and json_extract(j.snapshot,'$.agent') is null and j.createdAt>=p.activeFrom and j.createdAt<p.activeTo
  where j.createdAt>=?3 and j.createdAt<?8
 ), jobs as (
  select j.id,a.userId,j.createdAt,j.finishedAt,j.status,j.heldCredits,j.chargedCredits,
@@ -30,7 +30,7 @@ const base = `paid as (
  from owners a join ai_jobs j on j.accountId=a.id left join funding f on f.jobId=j.id
  left join activeJobs active on active.jobId=j.id
  left join provider_calls c on c.jobId=j.id and c.appId=?1
- where j.snapshot is not null and j.createdAt>=?3 and j.createdAt<?8
+ where j.snapshot is not null and json_extract(j.snapshot,'$.agent') is null and j.createdAt>=?3 and j.createdAt<?8
 )`;
 
 export const cohortSql = `${base}, starts as (

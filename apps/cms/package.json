@@ -8,6 +8,7 @@
     "build": "cf build",
     "deploy:staging": "cf deploy --mode staging",
     "deploy:production": "cf deploy --mode production",
+    "test": "node --test test/*.test.mjs",
     "typecheck": "cf workers types && tsc -p tsconfig.worker.json && tsr generate && tsc -p ."
   },
   "dependencies": {

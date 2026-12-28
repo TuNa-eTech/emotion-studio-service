@@ -61,6 +61,7 @@ export function useAction() {
       if (success) {
         toast.success(success);
         await client.invalidateQueries({ queryKey: ["studio", app] });
+        await client.invalidateQueries({ queryKey: ["reports", app] });
       }
     } catch (e) {
       setError(

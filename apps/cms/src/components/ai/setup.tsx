@@ -65,10 +65,22 @@ export function Checklist() {
     { tab: "catalog", name: "Bật và công bố", done: !!live?.enabled && !catalog.draft },
     { tab: "safety", name: "Đặt ngân sách ngày", done: !safety.paused && safety.dailyMicros > 0 },
   ] as const;
+  return <SetupSteps steps={steps} />;
+}
+export function SetupSteps({
+  steps,
+  product = "AI",
+}: {
+  steps: ReadonlyArray<{ name: string; tab: "agent" | "catalog" | "connections" | "safety"; done: boolean }>;
+  product?: string;
+}) {
+  const { app } = useContext(Studio);
   const left = steps.filter((s) => !s.done).length;
   return (
     <section aria-label="Các bước mở AI" className="panel space-y-3 p-5">
-      <p className="font-medium">{left ? `Còn ${left} bước để app dùng được AI` : "Đã đủ các bước, app dùng được AI"}</p>
+      <p className="font-medium">
+        {left ? `Còn ${left} bước để app dùng được ${product}` : "Đã đủ các bước, app dùng được " + product}
+      </p>
       <ol className="flex flex-wrap gap-x-5 gap-y-2">
         {steps.map((s) => (
           <li key={s.name}>

@@ -1,4 +1,4 @@
-import { type ApproveModel, mappingKey, type ModelApproval, type StudioModel } from "@app-hub/contracts";
+import { AgentCalling, callingKey, type ApproveModel, mappingKey, type ModelApproval, type StudioModel } from "@app-hub/contracts";
 import { and, desc, eq } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { modelApprovals, providerAccounts, studioAudit } from "../db/schema/index.ts";
@@ -38,8 +38,10 @@ export async function approvals(env: Env, db: Db, appId: string): Promise<Approv
 export async function approveModel(env: Env, db: Db, appId: string, actor: string, input: ApproveModel) {
   const { providerAccountId, model, capability, approved, reason } = input;
   const account = await requireConnection(env, db, appId, providerAccountId);
-  if (account.provider === "simulated") throw new AppError("invalid_state", "Kết nối mô phỏng không cần duyệt");
-  const mapping = mappingKey(input.mapping);
+  if (account.provider === "simulated" && !(local(env) && capability === "agent.chat.v1"))
+    throw new AppError("invalid_state", "Kết nối mô phỏng không cần duyệt");
+  const mapping =
+    capability === "agent.chat.v1" ? callingKey(input.calling ?? AgentCalling.parse({})) : mappingKey(input.mapping);
   const target = and(
     eq(modelApprovals.providerAccountId, providerAccountId),
     eq(modelApprovals.model, model),

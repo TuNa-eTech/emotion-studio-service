@@ -174,6 +174,8 @@ export function Connections() {
   );
 }
 const actions: Record<string, string> = {
+  "agent.test": "Chạy thử Emotion",
+  "agent.result": "Kết quả chạy thử Emotion",
   "connection.create": "Tạo kết nối",
   "connection.rename": "Đổi tên kết nối",
   "connection.rotate": "Thay khóa",

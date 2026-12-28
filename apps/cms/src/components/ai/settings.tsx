@@ -1,4 +1,5 @@
-import { audienceLabel } from "./audience";
+import { AgentEditor } from "./agent";
+import { audienceLabel } from "./audience-label";
 import { formatUsd } from "./usd";
 import {
   callStyleInfo,
@@ -21,7 +22,7 @@ import { Studio, useRead, base, Result, Num, Reason, Check, grid, row, useAction
 import { Catalog } from "./catalog";
 
 function Trial({ v, set }: { v: TrialPolicy; set: (v: TrialPolicy) => void }) {
-  const labels = { image: "Ảnh", video: "Video", audio: "Âm thanh" };
+  const labels = { chat: "Tin nhắn Emotion", image: "Ảnh", video: "Video", audio: "Âm thanh" };
   return (
     <>
       <Check title="Mở Trial" value={v.enabled} set={(enabled) => set({ ...v, enabled })} />
@@ -31,11 +32,11 @@ function Trial({ v, set }: { v: TrialPolicy; set: (v: TrialPolicy) => void }) {
         credit cho tài khoản đã nhận trong tháng.
       </p>
       <div className={grid}>
-        {(["image", "video", "audio"] as const).map((k) => (
+        {(["image", "video", "audio", "chat"] as const).map((k) => (
           <Num
             key={k}
             title={labels[k]}
-            value={v.limits[k]}
+            value={v.limits[k] ?? 0}
             max={1e6}
             set={(n) => set({ ...v, limits: { ...v.limits, [k]: n } })}
           />
@@ -45,6 +46,28 @@ function Trial({ v, set }: { v: TrialPolicy; set: (v: TrialPolicy) => void }) {
   );
 }
 const labels: Record<string, string> = {
+  chat: "Tin nhắn Emotion",
+  dailyMicros: "Ngân sách ngày USD",
+  maxOpenTurns: "Tin nhắn mở mỗi người",
+  name: "Tên hiển thị",
+  id: "Mã",
+  vision: "Xem ảnh",
+  contextTokens: "Ngữ cảnh",
+  maxOutputTokens: "Token đầu ra",
+  efforts: "Mức suy nghĩ",
+  defaultEffort: "Mức mặc định",
+  ceilingCredits: "Trần credit",
+  calling: "Cách gọi",
+  outputField: "Giới hạn đầu ra",
+  reasoningEffort: "Gửi mức suy nghĩ",
+  includeUsage: "Yêu cầu số token",
+  returnReasoning: "Gửi lại suy nghĩ",
+  inputMicros: "Đầu vào USD",
+  outputMicros: "Đầu ra USD",
+  cachedMicros: "Dùng lại USD",
+  inputVnd: "Đầu vào VND",
+  cachedVnd: "Dùng lại VND",
+  outputVnd: "Đầu ra VND",
   audience: "Phạm vi AI",
   mode: "Chế độ",
   userIds: "Mã người dùng",
@@ -93,12 +116,22 @@ function flatten(value: unknown, path = "", output: Record<string, string> = {})
     for (const [k, v] of Object.entries(value))
       flatten(
         k === "mode" ? (v === "selected" ? "Chỉ nhóm thử" : "Tất cả tài khoản đủ điều kiện")
-          : k === "costMicros" && typeof v === "number" ? formatUsd(v)
+          : k.endsWith("Micros") && typeof v === "number" ? formatUsd(v)
           : k === "style" ? callStyleInfo[v as CallStyle].name : v,
         path + " " + (labels[k] ?? (/^\d+$/.test(k) ? Number(k) + 1 : k)),
         output,
       );
-  else if (value !== undefined) output[path] = typeof value === "boolean" ? (value ? "Có" : "Không") : String(value ?? "Kế thừa / chưa đặt");
+  else if (value !== undefined) {
+    if (path.includes("Mức suy nghĩ") || path.endsWith("Mức mặc định")) {
+      output[path] = value === "low" ? "Thấp" : value === "medium" ? "Vừa" : value === "high" ? "Cao" : "Không gửi";
+      return output;
+    }
+    if (path.endsWith("Cách tính")) {
+      output[path] = value === "margin" ? "Biên lợi nhuận" : "Cộng lãi";
+      return output;
+    }
+    output[path] = typeof value === "boolean" ? (value ? "Có" : "Không") : String(value ?? "Kế thừa / chưa đặt");
+  }
   return output;
 }
 function Diff({ before, after }: { before: unknown; after: unknown }) {
@@ -120,7 +153,7 @@ type State = z.infer<typeof StudioState>;
 function Publish({ state, version }: { state: State; version: StudioVersion }) {
   const { app } = useContext(Studio);
   const action = useAction();
-  const audience = version.settings.scope === "catalog" ? audienceLabel(version.settings.value) : "";
+  const audience = version.settings.scope !== "trial" ? audienceLabel(version.settings.value, version.settings.scope) : "";
   const title = (version.published ? "Khôi phục" : "Công bố") + " bản " + version.revision;
   return (
     <form
@@ -160,14 +193,16 @@ function Editor({ state }: { state: State }) {
   const publish = roles.includes("publish") && !dirty && !save.busy;
   return (
     <>
-      <Section title={draft.scope === "trial" ? "Hạn mức Trial" : "Model và giá"}>
+      <Section title={draft.scope === "trial" ? "Hạn mức Trial" : draft.scope === "agent" ? "Emotion" : "Model và giá"}>
         <div className={row}>
           <Status active={!!state.published?.settings.value.enabled}>
             {state.published
               ? "Bản " + state.published.revision + (state.published.settings.value.enabled ? " đang bật" : " đang tắt")
               : "Chưa công bố"}
           </Status>
-          {state.published?.settings.scope === "catalog" && <span>{audienceLabel(state.published.settings.value)}</span>}
+          {state.published && state.published.settings.scope !== "trial" && (
+            <span>{audienceLabel(state.published.settings.value, state.published.settings.scope)}</span>
+          )}
           {state.draft && (
             <span>
               Nháp {state.draft.revision} của {state.draft.actor} / {state.draft.reason}
@@ -195,6 +230,13 @@ function Editor({ state }: { state: State }) {
           <fieldset className="min-w-0 space-y-4" disabled={save.busy || (!edit && draft.scope === "trial")}>
             {draft.scope === "trial" ? (
               <Trial v={draft.value} set={(value) => set({ scope: "trial", value })} />
+            ) : draft.scope === "agent" ? (
+              <AgentEditor
+                live={!dirty && !state.draft && !!state.published?.settings.value.enabled}
+                edit={edit}
+                v={draft.value}
+                set={(value) => set({ scope: "agent", value })}
+              />
             ) : (
               <Catalog edit={edit} v={draft.value} set={(value) => set({ scope: "catalog", value })} />
             )}
@@ -203,7 +245,16 @@ function Editor({ state }: { state: State }) {
           {edit && (
             <>
               <Reason />
-              <Button disabled={save.busy}>Lưu nháp</Button>
+              <Button
+                disabled={
+                  save.busy ||
+                  (draft.scope === "agent" &&
+                    draft.value.enabled &&
+                    !draft.value.models.some((m) => m.enabled && m.isDefault))
+                }
+              >
+                Lưu nháp
+              </Button>
               {save.feedback}
             </>
           )}

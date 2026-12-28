@@ -1,3 +1,4 @@
+import { AgentTurns } from "@/components/ai/agent-turns";
 import "@/components/ai/studio.css";
 import { StudioPermissions } from "@app-hub/contracts";
 import { createFileRoute, Link } from "@tanstack/react-router";
@@ -12,6 +13,7 @@ import { Wallet, Jobs, Safety } from "@/components/ai/operations";
 const tabs = {
   connections: "Kết nối",
   catalog: "Model và giá",
+  agent: "Emotion",
   trial: "Trial",
   safety: "An toàn",
   wallet: "Ví credit",
@@ -61,12 +63,15 @@ function Page() {
               {roles.length === 1 && <p>Chế độ chỉ xem</p>}
               {tab === "connections" ? (
                 <Connections />
-              ) : tab === "trial" || tab === "catalog" ? (
+              ) : tab === "agent" || tab === "trial" || tab === "catalog" ? (
                 <Settings key={tab} scope={tab} />
               ) : tab === "wallet" ? (
                 <Wallet />
               ) : tab === "jobs" ? (
-                <Jobs />
+                <>
+                  <Jobs />
+                  <AgentTurns />
+                </>
               ) : tab === "safety" ? (
                 <Safety />
               ) : (

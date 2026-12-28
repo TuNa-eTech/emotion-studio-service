@@ -108,7 +108,11 @@ async function syncPeriods(db: Db, appId: string, userId: string, asOf?: Date) {
       ...move(db, { accountId: account.id, lotId: id, amount: policy.credits, key, kind: "grant" }),
       db
         .insert(quotaCounters)
-        .values(AiKind.options.map((kind) => ({ lotId: id, kind, maximum: policy.limits[kind] }))),
+        .values(
+          AiKind.options
+            .filter((k) => k !== "chat" || (policy.limits.chat ?? 0) > 0)
+            .map((kind) => ({ lotId: id, kind, maximum: policy.limits[kind] ?? 0 })),
+        ),
     );
   }
   if (actions.length) {
@@ -139,6 +143,16 @@ async function syncPeriods(db: Db, appId: string, userId: string, asOf?: Date) {
   if (plan === "trial" && trialLot) {
     periodEnd = new Date(effectiveEnd(trialLot)).toISOString();
     const counters = await db.select().from(quotaCounters).where(eq(quotaCounters.lotId, trialLot.id));
+    if (!counters.some((c) => c.kind === "chat")) {
+      const maximum = policy?.limits.chat ?? 0;
+      if (maximum > 0 && policy?.enabled && valid.includes(trialLot)) {
+        await db.batch([
+          ...check,
+          db.insert(quotaCounters).values({ lotId: trialLot.id, kind: "chat", maximum }).onConflictDoNothing(),
+        ]);
+        return null;
+      }
+    }
     for (const c of counters)
       quotas.push({
         kind: c.kind,

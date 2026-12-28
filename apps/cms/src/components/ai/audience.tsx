@@ -1,3 +1,4 @@
+import { audienceLabel } from "./audience-label";
 import { AudienceLookup, AudienceUser, type StudioCatalog } from "@app-hub/contracts";
 import { useContext, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -6,12 +7,6 @@ import { ApiRequestError, request } from "@/lib/api";
 import { base, Choice, Field, row, Studio } from "./shared";
 
 type Audience = NonNullable<StudioCatalog["audience"]>;
-
-export function audienceLabel(value: StudioCatalog) {
-  const a = value.audience;
-  if (a?.mode !== "selected") return "Tất cả tài khoản đủ điều kiện";
-  return a.userIds.length ? `Nhóm thử gồm ${a.userIds.length} tài khoản` : "Nhóm trống, chặn tạo AI và mua mới";
-}
 
 function Lookup({ ids, add }: { ids: string[]; add: (id: string) => void }) {
   const { app } = useContext(Studio);
@@ -93,10 +88,12 @@ export function AudienceEditor({
   value,
   set,
   edit,
+  agent = false,
 }: {
-  value: StudioCatalog;
+  value: Pick<StudioCatalog, "audience">;
   set: (a: Audience) => void;
   edit: boolean;
+  agent?: boolean;
 }) {
   const a = value.audience;
   const selected = a?.mode === "selected";
@@ -113,12 +110,13 @@ export function AudienceEditor({
       {selected && (
         <>
           <p>
-            Chỉ thành viên được tạo AI, mua Pro hoặc nạp thêm trong ứng dụng này. Mỗi người vẫn cần đủ quyền và credit.
-            Đơn cũ và gia hạn vẫn được xử lý.
+            {agent
+              ? "Chỉ người trong nhóm có đủ quyền và credit mới dùng được Emotion."
+              : "Chỉ thành viên được tạo AI, mua Pro hoặc nạp thêm trong ứng dụng này. Mỗi người vẫn cần đủ quyền và credit. Đơn cũ và gia hạn vẫn được xử lý."}
           </p>
           {edit && <Lookup ids={ids} add={(id) => update([...ids, id])} />}
           <p role="status" className="font-medium">
-            {audienceLabel(value)} (tối đa 100)
+            {audienceLabel(value, agent ? "agent" : "catalog")} (tối đa 100)
           </p>
           {ids.length > 0 && (
             <ul className="divide-y">
