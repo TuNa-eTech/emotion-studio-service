@@ -5,11 +5,11 @@ import {
   CreateCheckout,
   Id,
   PortalSession,
-  AiAccess as Access,
   CreditEntry,
 } from "@app-hub/contracts";
 import { z } from "zod";
 import { apiOrigin, APP_SLUG } from "./hub.ts";
+import { profileAccess, trialRows } from "./trial.ts";
 import { polarDestination } from "./payment.ts";
 
 const entries = CreditEntry.array();
@@ -99,7 +99,7 @@ export async function loadBilling(root: HTMLElement, user: string, signal: Abort
   ]);
   if (signal.aborted) return;
   const result = await Promise.allSettled([
-    api(Access, "/ai/access", signal),
+    api(profileAccess, "/ai/access", signal),
     api(BillingOffers, "/billing/offers", signal),
   ]);
   if (signal.aborted) return;
@@ -202,17 +202,17 @@ export async function loadBilling(root: HTMLElement, user: string, signal: Abort
       if (document.querySelector<HTMLElement>("[data-status]")!.hidden)
         expiry.textContent = "Personal tools are included.";
     }
-    if (!a.enabled && a.plan !== "free") root.append(node("p", "Emotion generation is unavailable."));
+    if (!a.enabled && a.plan !== "free") root.append(node("p", "Media generation is unavailable."));
     if (a.lockedCredits || (!pro && a.topUpCredits))
       root.append(node("p", "Locked credits cannot be spent. Unused top-ups require active Pro."));
-    for (const q of a.quotas)
+    for (const q of trialRows(a.quotas))
       root.append(
         node(
           "p",
           "Trial " +
-            q.kind +
+            q.label +
             ": " +
-            fmt(Math.max(0, q.limit - q.used - q.held)) +
+            fmt(q.left) +
             " of " +
             fmt(q.limit) +
             " left, " +

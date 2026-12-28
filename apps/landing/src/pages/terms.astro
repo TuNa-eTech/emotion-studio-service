@@ -36,6 +36,7 @@ import { formatNumber, legal, pricing } from "../lib/legal.ts";
     You keep your rights in your projects, source files and edits. We claim no ownership of your AI results.
     You give us and the provider handling your request permission to process the prompts, files and settings
     you submit so we can run the task, deliver the result and investigate problems with it.
+    This permission also covers the project content sent with your messages to Emotion.
   </p>
   <p>
     Make sure you have permission to use the material you submit, including people’s images and voices.
@@ -43,7 +44,8 @@ import { formatNumber, legal, pricing } from "../lib/legal.ts";
     Check the result and any model or asset license before you publish or sell it.
   </p>
   <p>
-    Keep backups of your projects. Save results generated through Emotion Studio within <strong>7 days</strong>{" "}
+    Emotion can edit your project. You can undo its changes. Check the result and keep backups of your projects.
+    Save media generated through Emotion Studio within <strong>7 days</strong>{" "}
     of completion. After that, the download link expires. Available models can change.
   </p>
 
@@ -71,17 +73,29 @@ import { formatNumber, legal, pricing } from "../lib/legal.ts";
   <h2>How credits work</h2>
   <ul>
     <li>
-      Credits pay for AI tasks run through Emotion Studio. They cannot be transferred to another account or redeemed for cash.
-      We reserve the quoted amount when a task is accepted. The charge cannot exceed that amount.
+      Credits pay for media tasks and messages to Emotion. They cannot be transferred to another account or redeemed for cash.
     </li>
     <li>
       Monthly credits are used before top-ups and expire at the end of the billing period.
       Unused top-ups carry over. If Pro ends, you can use them again when you reactivate Pro.
     </li>
     <li>
-      If a task fails without a provider charge, we release the full hold. If the provider bills for the attempt,
+      We reserve the quoted amount when we accept a media task. The charge cannot exceed that amount.
+      If a media task fails without a provider charge, we release the full hold. If the provider bills for the attempt,
       the return percentage shown before you start applies. It may be zero. If the outcome is uncertain,
       the hold remains until we resolve it. Returned credits keep their original expiry.
+    </li>
+    <li>
+      For each message to Emotion, we hold up to the credit limit shown for the model. When the message ends,
+      we charge for actual use, never more than we held, and release the rest. If you stop a message, you pay
+      only for what was used up to that point. If nothing was used, there is no charge.
+    </li>
+    <li>
+      If the provider does not report usage or a reply stops partway through, we estimate usage from what was
+      sent and received. The app marks estimated charges with “about”.
+    </li>
+    <li>
+      If your Trial includes Emotion, you have a monthly message limit. The app shows how many messages you have left.
     </li>
   </ul>
 

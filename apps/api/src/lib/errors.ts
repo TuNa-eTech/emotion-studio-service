@@ -18,6 +18,8 @@ const STATUS = {
   quote_expired: 409,
   unsupported_options: 422,
   invalid_asset: 422,
+  turn_closed: 422,
+  turn_budget_exhausted: 402,
   service_paused: 503,
   internal: 500,
 } as const satisfies Record<ErrorCode, number>;

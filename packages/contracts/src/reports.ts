@@ -173,6 +173,20 @@ const kpis = z.object({
   services: service.array(),
 });
 export const FinancialReport = z.object({
+  mediaTotals: totals,
+  agent: z.object({
+    messages: z.number(),
+    people: z.number(),
+    calls: z.number(),
+    medianCalls: z.number(),
+    credits: z.number(),
+    costMicros: z.number(),
+    failedShare: z.number(),
+    estimatedShare: z.number(),
+    tests: z.number(),
+    testCostMicros: z.number(),
+    issues: z.number(),
+  }),
   kpis,
   jobs: ReportJob.array(),
   orders: order.array(),

@@ -275,6 +275,33 @@ export function csv(report: FinancialReport) {
         t.submitted,
       ]),
     ),
+    [],
+    [
+      "Tin nhắn Emotion",
+      "Người dùng",
+      "Lần gọi",
+      "Trung vị lần gọi",
+      "Credit",
+      "Chi phí µUSD",
+      "Tỷ lệ lỗi",
+      "Tỷ lệ ước tính",
+      "Lượt chạy thử",
+      "Chi phí chạy thử µUSD",
+      "Sai lệch",
+    ],
+    [
+      report.agent.messages,
+      report.agent.people,
+      report.agent.calls,
+      report.agent.medianCalls,
+      report.agent.credits,
+      report.agent.costMicros,
+      report.agent.failedShare,
+      report.agent.estimatedShare,
+      report.agent.tests,
+      report.agent.testCostMicros,
+      report.agent.issues,
+    ],
   ]
     .map((row) => row.map(escape).join(","))
     .join("\r\n");

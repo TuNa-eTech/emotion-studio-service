@@ -4,7 +4,7 @@ import { AppError } from "../lib/errors.ts";
 import { currentVersion, published } from "./studio-versions.ts";
 
 // Bản cũ chưa có trường audience. Dữ liệu sai định dạng không được mở cho tất cả.
-export function inAudience(catalog: StudioCatalog, userId: string) {
+export function inAudience(catalog: Pick<StudioCatalog,"audience">, userId: string) {
   if (catalog.audience === undefined) return true;
   const result = StudioAudience.safeParse(catalog.audience);
   return result.success && (result.data.mode === "all" || result.data.userIds.includes(userId));

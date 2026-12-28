@@ -32,9 +32,30 @@ import { legal } from "../lib/legal.ts";
   </p>
   <h3>AI tasks through Emotion Studio</h3>
   <p>
-    When you submit a task, we process the prompt, settings and media you select to generate or edit the result.
+    When you submit an image, video or audio task, we process the prompt, settings and media you select to generate or edit the result.
     We record the model, file metadata, task identifiers, status, timing, credit adjustments and results to
-    deliver your work, account for usage and investigate failures. Submitting a task does not upload your whole project.
+    deliver your work, account for usage and investigate failures. Submitting a media task does not upload your whole project.
+  </p>
+  <h3>Messages to Emotion</h3>
+  <p>
+    The desktop app asks for your permission before your first message. The app shares content through
+    our API with the AI provider for your chosen model only when you send a message to Emotion.
+    In project chat, it can send earlier messages, attached pictures, instructions, the text, structure
+    and timing of your project, scene code, frames Emotion looks at and the results of its tools. The app does
+    not upload your source video or audio files for a message.
+  </p>
+  <p>
+    In Creative DNA and Brand kit chats, the app sends text from the profile or kit you’re working on instead
+    of your project. This can include selected references and recent messages. These chats do not send pictures.
+    If you use Brand kit chat in the editor, the app also sends timing and selection details.
+  </p>
+  <p>
+    The app saves project conversations in the project folder on your computer. It saves Creative DNA and
+    Brand kit conversations in your local app library, except for Brand kit chats in the editor.
+  </p>
+  <p>
+    We record the model, start and end times, number of calls, token counts, cost, credits held and charged,
+    and status. We do not store the message, reply, pictures or project content.
   </p>
   <h3>Orders and support</h3>
   <p>
@@ -61,9 +82,10 @@ import { legal } from "../lib/legal.ts";
     <li><a href="https://firebase.google.com/support/privacy">Google Firebase</a> handles Google and email/password authentication.</li>
     <li><a href="https://polar.sh/legal/privacy-policy">Polar</a> handles checkout, subscriptions, payments, taxes, receipts, refunds and disputes as merchant of record.</li>
     <li>
-      The AI provider for the selected model receives the request data needed to run your task.
+      The AI provider for the selected model receives the content needed for your media task or message to Emotion.
+      The provider’s own rules govern how long it keeps that content.
       Supported integrations include Runway and ViLao. Availability and routing depend on the model and service
-      configuration. You can ask us which provider processes a particular model before submitting a task.
+      configuration. You can ask us which provider processes a particular model before you send anything.
     </li>
   </ul>
   <p>
@@ -81,7 +103,8 @@ import { legal } from "../lib/legal.ts";
     </li>
     <li>
       <strong>Account, prompt and transaction records</strong> have no automatic expiry when a file expires.
-      We keep them to operate your account, maintain credit balances, handle support and resolve disputes.
+      The prompts we keep are for media tasks. They do not include messages to Emotion.
+      We keep these records to operate your account, maintain credit balances, handle support and resolve disputes.
       You can request deletion at any time.
     </li>
   </ul>

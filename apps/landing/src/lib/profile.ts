@@ -1,5 +1,6 @@
 import { loadBilling } from "./billing.ts";
-import { CreditBalance, Entitlement, User } from "@app-hub/contracts";
+import { profileBalance } from "./trial.ts";
+import { Entitlement, User } from "@app-hub/contracts";
 import { account, showAccountLink } from "./account.ts";
 import { rememberSession, SESSION_HINT, signOutChannel } from "./auth.ts";
 import { apiOrigin, APP_SLUG, formatDate } from "./hub.ts";
@@ -94,7 +95,7 @@ async function loadProfile() {
     // Một phần gặp lỗi vẫn xem được phần còn lại. Không coi lỗi tải là hết gói hay hết credit.
     const [plan, balance] = await Promise.allSettled([
       get(`${app}/entitlement`, Entitlement, signal),
-      get(`${app}/credits`, CreditBalance, signal),
+      get(`${app}/credits`, profileBalance, signal),
     ]);
     if (signal.aborted) return;
     for (const result of [plan, balance]) {

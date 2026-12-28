@@ -45,6 +45,7 @@ async function digest(request: AiRequest) {
 async function existingJob(db: Db, owner: Owner, input: CreateAiJob) {
   const row = await lookupJob(db, owner, input.requestKey);
   if (!row) return;
+  if (row.job.snapshot?.agent) throw new AppError("request_key_conflict", "Mã yêu cầu đã dùng cho Emotion");
   const previous = row.job.snapshot?.digest ?? (await digest(row.job.request));
   if (previous !== (await digest(input.request)))
     throw new AppError("request_key_conflict", "Mã yêu cầu đã dùng cho nội dung khác");

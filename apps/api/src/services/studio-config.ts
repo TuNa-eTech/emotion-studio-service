@@ -1,3 +1,4 @@
+import { validateAgent } from "./agent/config.ts";
 import { inAudience } from "./studio-audience.ts";
 import { inArray } from "drizzle-orm";
 import { user } from "../db/schema/index.ts";
@@ -247,6 +248,7 @@ export async function publishStudio(
 ) {
   const version = await readVersion(db, appId, scope, input.version);
   if (!version.published && version.revision !== input.revision) throw new AppError("conflict", "Bản nháp đã thay đổi");
+  if (version.settings.scope === "agent") await validateAgent(env, db, appId, version.settings.value);
   if (version.settings.scope === "catalog") await validateCatalog(env, db, appId, version.settings.value);
   return appendVersion(db, {
     appId,

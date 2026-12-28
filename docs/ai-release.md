@@ -68,3 +68,10 @@ Kiểm tra giao diện với Playwright và Chrome trên dữ liệu mẫu cô l
 3. Theo dõi lỗi auth, tuổi và số lượng tin tồn, job theo trạng thái, khoản giữ, webhook lỗi, đơn chờ, số lần cấp mỗi đơn/kỳ và chênh ví với sổ. Trong [Báo cáo AI](ai-reports.md) kiểm tra chi UTC, dự toán, phí chưa biết, lãi và cảnh báo mềm theo ngưỡng được duyệt. Xác minh người trực nhận cảnh báo, không coi cảnh báo mềm là trần chặn. Chưa biết phí thì không ghi bằng 0.
 4. Dừng phân phối desktop mới, quay lại giao diện tương thích. Chỉ quay API về phiên bản đã xác minh đọc được schema hiện tại và tiếp tục xử lý mọi nghĩa vụ còn lại. Bản 0001 không có xử lý Polar và media mới. Nếu chưa có bản tương thích, giữ API tạm dừng nhận mới và sửa tiến. Không hạ schema, ghi đè D1 bằng bản cũ, xóa hàng đợi hay hoàn thủ công hàng loạt.
 5. Đối chiếu lại các tổng, biến động và từng ngoại lệ. Xác nhận phiên cũ, đăng nhập mới, quyền Pro, tải lại, webhook phát lại và giao Queue trùng không phát sinh khoản thứ hai. Chỉ mở lại từng phần sau khi xử lý nguyên nhân và được duyệt lại.
+
+## Thứ tự phát hành Emotion
+
+1. Áp dụng migration thêm bảng lượt, lần gọi, lượt thử và tổng chi phí. Đối chiếu dữ liệu cũ sau khi điền tổng từ từng lần gọi.
+2. Phát hành API khi Emotion còn tắt. Kiểm tra lịch quét, phân quyền, ví, giới hạn ngày và các tuyến media cũ.
+3. Phát hành CMS. Nhập giá, chạy thử theo ngân sách đã duyệt, duyệt cách gọi và kiểm tra bản nháp cùng nhóm thử.
+4. Phát hành ứng dụng sau CMS. Bật cho nhóm thử trước, đối chiếu chi phí, credit và hoàn tiền rồi mới mở rộng. Khi cần dừng, công bố bản tắt Emotion, giữ bảng và lịch quét để trả phần đang giữ.

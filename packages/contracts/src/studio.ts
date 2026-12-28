@@ -1,3 +1,4 @@
+import { AgentModel } from "./agent.ts";
 import { z } from "zod";
 import { AiAssetRole, AiRequest, AspectRatio, GenerationCapability, Quality, Reason, Resolution } from "./ai.ts";
 import { Id, Timestamp } from "./common.ts";
@@ -149,11 +150,21 @@ export const StudioModel = CatalogItem.extend({
 });
 export type StudioModel = z.infer<typeof StudioModel>;
 /** Cho phép gửi yêu cầu tính phí bằng một model của một kết nối, cho một mục đích, theo đúng một cách gọi. */
+export const AgentCalling = z.strictObject({
+  outputField: z.enum(["max_tokens", "max_completion_tokens"]).default("max_tokens"),
+  reasoningEffort: z.boolean().default(false),
+  includeUsage: z.boolean().default(true),
+  returnReasoning: z.boolean().default(false),
+});
+export type AgentCalling = z.infer<typeof AgentCalling>;
+export function callingKey(c: AgentCalling) {
+  return JSON.stringify([c.outputField, c.reasoningEffort, c.includeUsage, c.returnReasoning]);
+}
 export const ModelApproval = z.object({
   providerAccountId: Id,
   model: ModelName,
-  capability: Capability,
-  /** Kết quả của `mappingKey`. */
+  capability: z.union([Capability, z.literal("agent.chat.v1")]),
+  /** Kết quả của `callingKey` với Emotion, `mappingKey` với media. */
   mapping: z.string(),
   actor: z.string(),
   createdAt: Timestamp,
@@ -162,8 +173,9 @@ export type ModelApproval = z.infer<typeof ModelApproval>;
 export const ApproveModel = z.strictObject({
   providerAccountId: Id,
   model: ModelName,
-  capability: Capability,
+  capability: z.union([Capability, z.literal("agent.chat.v1")]),
   mapping: ModelMapping.optional(),
+  calling: AgentCalling.optional(),
   approved: z.boolean(),
   reason: Reason,
 });
@@ -197,18 +209,59 @@ export const StudioCatalog = z.strictObject({
   "Giá vốn VND không khớp tỷ giá",
 );
 export type StudioCatalog = z.infer<typeof StudioCatalog>;
+const micros = Amount.max(1_000_000_000);
+export const AgentModelSettings = AgentModel.extend({
+  enabled: z.boolean(),
+  providerAccountId: Id,
+  model: ModelName,
+  calling: AgentCalling.prefault({}),
+  evidence: StudioModel.shape.evidence,
+  price: z.strictObject({
+    inputMicros: micros,
+    cachedMicros: micros,
+    outputMicros: micros,
+    inputVnd: micros.optional(),
+    cachedVnd: micros.optional(),
+    outputVnd: micros.optional(),
+  }),
+}).strict();
+export type AgentModelSettings = z.infer<typeof AgentModelSettings>;
+export const AgentSettings = z.strictObject({
+  enabled: z.boolean(),
+  audience: StudioAudience,
+  dailyMicros: Amount,
+  maxOpenTurns: Positive.max(100).default(3),
+  formula: PriceFormula.nullable(),
+  vndPerUsd: Positive.min(1000).max(1_000_000).optional(),
+  models: z.array(AgentModelSettings).max(16),
+}).refine(
+  (c) => c.models.every(({ price }) =>
+    (["input", "cached", "output"] as const).every((key) => {
+      const vnd = price[`${key}Vnd`];
+      return vnd === undefined || (!!c.vndPerUsd && price[`${key}Micros`] === vndToMicros(vnd, c.vndPerUsd));
+    }),
+  ),
+  "Giá quy đổi không khớp tỷ giá",
+);
+export type AgentSettings = z.infer<typeof AgentSettings>;
 export const TrialPolicy = z.strictObject({
   enabled: z.boolean(),
   credits: Positive.max(1_000_000_000),
-  limits: z.strictObject({ image: Amount.max(1_000_000), video: Amount.max(1_000_000), audio: Amount.max(1_000_000) }),
+  limits: z.strictObject({
+    image: Amount.max(1_000_000),
+    video: Amount.max(1_000_000),
+    audio: Amount.max(1_000_000),
+    chat: Amount.max(1_000_000).default(0).optional(),
+  }),
 });
 export type TrialPolicy = z.infer<typeof TrialPolicy>;
 export const StudioSettings = z.discriminatedUnion("scope", [
   z.strictObject({ scope: z.literal("catalog"), value: StudioCatalog }),
+  z.strictObject({ scope: z.literal("agent"), value: AgentSettings }),
   z.strictObject({ scope: z.literal("trial"), value: TrialPolicy }),
 ]);
 export type StudioSettings = z.infer<typeof StudioSettings>;
-export const StudioScope = z.enum(["catalog", "trial"]);
+export const StudioScope = z.enum(["catalog", "trial", "agent"]);
 export type StudioScope = z.infer<typeof StudioScope>;
 export const StudioVersion = z.object({
   id: Id,

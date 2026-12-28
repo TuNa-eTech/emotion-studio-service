@@ -28,6 +28,8 @@ export const ErrorCode = z.enum([
   "quote_expired",
   "unsupported_options",
   "invalid_asset",
+  "turn_closed",
+  "turn_budget_exhausted",
   "service_paused",
   "internal",
 ]);
@@ -42,7 +44,7 @@ export const ApiError = z
       requiredCredits: z.int().optional(),
       availableCredits: z.int().optional(),
       shortfallCredits: z.int().optional(),
-      kind: z.enum(["image", "video", "audio"]).optional(),
+      kind: z.enum(["image", "video", "audio", "chat"]).optional(),
       used: z.int().optional(),
       held: z.int().optional(),
       limit: z.int().optional(),

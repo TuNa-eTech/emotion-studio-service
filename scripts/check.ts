@@ -59,12 +59,14 @@ const checks = [
   { name: "api: test", paths: ["apps/api/", ...shared], run: () => pnpm("--filter", "@app-hub/api", "test") },
   { name: "api: migration khớp schema", paths: ["apps/api/"], run: migrationsMatchSchema },
   { name: "cms: typecheck", paths: ["apps/cms/", ...shared], run: () => pnpm("--filter", "@app-hub/cms", "typecheck") },
+  { name: "cms: test", paths: ["apps/cms/", ...shared], run: () => pnpm("--filter", "@app-hub/cms", "test") },
   {
     name: "landing: nhận diện thiết bị",
     paths: ["apps/landing/", "scripts/lib/device-platform.test.ts"],
     run: () => pnpm("exec", "node", "--test", "scripts/lib/device-platform.test.ts"),
   },
   { name: "landing: typecheck", paths: ["apps/landing/", ...shared], run: () => pnpm("--filter", "@app-hub/landing", "typecheck") },
+  { name: "landing: test", paths: ["apps/landing/", ...shared], run: () => pnpm("--filter", "@app-hub/landing", "test") },
 ];
 
 function changedFiles(): string[] {

@@ -98,6 +98,8 @@ Worker tự tạo URL GitHub, truyền thẳng từng file tới R2 và yêu c�
 
 ## Credit và job AI
 
+[Emotion](agent.md) mô tả lượt trò chuyện, cách giữ và thu credit, giao thức stream và cách thử model mô phỏng.
+
 [Quyền, ví và tiếp nhận tác vụ AI](studio-core.md) mô tả quy trình dùng danh mục có phiên bản, báo giá, giữ credit theo lô, hạn mức Trial, đối soát, kiểm kê và các cổng tích hợp. Khi chưa cấu hình, dịch vụ tạo nội dung quản lý và Trial đều tắt. Audio giả lập chỉ nhận đơn không báo giá ở môi trường phát triển hoặc kiểm thử khi chưa có danh mục.
 
 ### Luồng audio cũ
@@ -216,3 +218,5 @@ CMS chia file thành các phần 16 MB và gửi qua Worker vào R2 multipart, v
 - Tác vụ AI cần tải âm thanh lên: chép lời và căn lời.
 - Phía app desktop: tự kiểm tra bản mới, tải catalog mẫu, đọc quyền dùng. API cho ba việc này đã có.
 - Dọn các lần tải file lên bị bỏ dở.
+
+Thẻ **Emotion** trong CMS dùng cùng luồng phiên bản với danh mục. Đường quản trị `/studio/agent` tách chạy thử, tính giá mẫu và xem tin nhắn khỏi tác vụ media. Chạy thử và trò chuyện dùng chung máy khách, bộ đọc luồng và ngân sách ngày. Xem [thiết lập và hoàn credit](agent.md) và [cách gộp chi phí vào báo cáo](ai-reports.md).

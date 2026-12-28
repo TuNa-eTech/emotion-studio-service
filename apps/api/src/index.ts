@@ -1,3 +1,4 @@
+import { sweepAgent } from "./services/agent/turns.ts";
 import { refreshAlerts } from "./services/reports/reconcile.ts";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { authenticateWithAccess } from "./auth/access.ts";
@@ -43,6 +44,7 @@ export default {
     ctx.waitUntil(refreshAlerts(env.DB));
     // Mỗi lượt quét tự chạy tiếp dù một lượt khác bị lỗi.
     ctx.waitUntil(sweepBilling(env, db));
+    ctx.waitUntil(sweepAgent(db));
     ctx.waitUntil(sweepWallets(db));
     ctx.waitUntil(sweepMediaFiles(env, db));
     ctx.waitUntil(sweepMediaJobs(env, db));

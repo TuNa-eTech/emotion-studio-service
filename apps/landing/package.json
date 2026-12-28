@@ -8,6 +8,7 @@
     "build": "astro build",
     "deploy:staging": "astro build --mode staging && cf deploy ./dist --mode staging",
     "deploy:production": "astro build --mode production && cf deploy ./dist --mode production",
+    "test": "node --test",
     "typecheck": "LANDING_OFFLINE=1 astro check"
   },
   "dependencies": {

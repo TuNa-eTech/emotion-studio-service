@@ -72,3 +72,11 @@ JS
 ```
 
 Chạy `node apps/cms/test/reports.cjs` với Chrome, Playwright trong NODE_PATH và CMS_SHOTS trỏ đến thư mục ảnh ngoài Git. Kịch bản ghi ba điều chỉnh nên cần bộ số mới mỗi lần. Các trạng thái tải chậm, lỗi và thiếu quyền được mô phỏng ở lớp mạng. Các thao tác còn lại gọi Worker local.
+
+## Tin nhắn Emotion
+
+Doanh thu, phí và credit phân bổ theo lô của tin nhắn mở trong kỳ, trừ phần hoàn sau thu. Số tin, người dùng và trung vị số lần gọi tính theo tin mở trong kỳ, kể cả tin chưa gọi. Chi phí và tỷ lệ lỗi tính theo lần gọi bắt đầu trong kỳ UTC, kể cả lần không thu credit. Vì vậy một tin mở cuối tháng có thể phát sinh chi phí trong tháng sau. Tỷ lệ thu theo ước tính lấy số lần gọi có tính phí bằng ước lượng chia cho số lần gọi tính phí.
+
+Lượt thử của quản trị viên tính theo ngày bắt đầu thử, có số lượt và chi phí riêng. Khi thiếu số token ở bất kỳ bước nào, vốn của lượt thử được xếp vào phần ước tính. Lọc theo người, lô hoặc mã tin loại các lượt thử. Tổng vốn AI và cảnh báo cộng cả tin nhắn lẫn lượt thử. Dự phòng đang chạy được tách riêng. Thống kê số lượng, kết quả, thời gian, nhóm so sánh và bảng tác vụ media chỉ gồm ảnh, video và âm thanh. CSV có thêm dòng tổng Emotion.
+
+Đối chiếu trên toàn bộ lịch sử ví có tin nhắn của ứng dụng hoặc người được lọc. So tổng giữ các lô với tất cả việc đang mở, so tiền giữ hoặc thực thu từng tin với các dòng giữ, quyết toán và hoàn trong sổ. Tổng chi phí trên tin phải bằng tổng chi phí mọi lần gọi của tin. Nếu lệch, kiểm tra chi tiết từng lần gọi và sổ ví trước khi điều chỉnh.

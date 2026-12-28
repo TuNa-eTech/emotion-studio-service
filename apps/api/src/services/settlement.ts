@@ -168,7 +168,7 @@ export function settle(db: Db, original: Job, input: Conclusion): Promise<boolea
 
 export async function settleManagedJob(db: Db, input: MediaSettlement, review?: Resolution) {
   const job = await db.select().from(aiJobs).where(eq(aiJobs.id, input.jobId)).get();
-  if (!job?.snapshot) throw notFound("job");
+  if (!job?.snapshot || job.snapshot.agent) throw notFound("job");
   if (job.chargedCredits !== null) return false;
   const s = job.snapshot;
   const delivered = input.outcome === "success";
@@ -240,7 +240,7 @@ export function adjustJob(db: Db, appId: string, jobId: string, actor: string, i
       walletGuard(db, accountId, wallet.revision),
       ...move(db, { accountId, jobId, key, kind: "adjustment", amount: input.amount, actor }),
       ...changes,
-      ...quota(db, ctx, input.amount === net, true),
+      ...quota(db, ctx, !job.snapshot?.agent && input.amount === net, true),
       db.insert(studioAudit).values({ appId, actor, subject: jobId, action: key, reason: input.reason }),
       db
         .update(aiJobs)

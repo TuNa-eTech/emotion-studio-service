@@ -1,6 +1,15 @@
+import { startProbe } from "../../services/agent/probe.ts";
+import { estimateMessage, listTurns, adjustTurn } from "../../services/agent/admin.ts";
 import { requireUserByEmail } from "../../services/licenses.ts";
 import { adminLedger } from "../../services/credits.ts";
 import {
+  AgentProbe,
+  AgentPreview,
+  AgentEstimate,
+  TurnFilter,
+  TurnPage,
+  TurnAdjustment,
+  TurnReceipt,
   AdminLedgerPage,
   AudienceLookup,
   AudienceUser,
@@ -332,12 +341,16 @@ studioRoutes.openapi(
   createRoute({
     method: "post",
     path: `${root}/jobs/{id}/adjustments`,
-    request: { params: byId, body: jsonBody(AdjustAiJob) },
-    responses: { 200: jsonResponse(AdminAiJob, "Đã điều chỉnh"), ...errorResponses },
+    request: { params: byId, body: jsonBody(z.union([AdjustAiJob, TurnAdjustment])) },
+    responses: { 200: jsonResponse(z.union([AdminAiJob, TurnReceipt]), "Đã điều chỉnh"), ...errorResponses },
   }),
   async (c) => {
     const { app: slug, id } = c.req.valid("param");
     const app = await authorize(c, slug, "review");
+    const input = c.req.valid("json");
+    if ("target" in input) return c.json(await adjustTurn(c.var.db, app.id, id, c.var.admin.email, input), 200);
+    // Kiểm tra đúng loại job trước khi hoàn. Sau khi ghi sổ mới kiểm tra thì đã muộn.
+    await adminJob(c.env, c.var.db, app, id);
     await adjustJob(c.var.db, app.id, id, c.var.admin.email, c.req.valid("json"));
     return c.json(await adminJob(c.env, c.var.db, app, id), 200);
   },
@@ -400,5 +413,58 @@ studioRoutes.openapi(
     return c.json(await adminLedger(c.var.db, app.id, userId, c.req.valid("query")), 200, {
       "Cache-Control": "private, no-store",
     });
+  },
+);
+
+studioRoutes.openapi(
+  createRoute({
+    method: "post",
+    path: "/apps/{app}/studio/agent/tests",
+    request: { params, body: jsonBody(AgentProbe) },
+    responses: {
+      200: { content: { "text/event-stream": { schema: z.string() } }, description: "Kết quả từng bước" },
+      ...errorResponses,
+    },
+  }),
+  async (c) => {
+    const app = await authorize(c, c.req.valid("param").app, "publish");
+    return c.body(
+      await startProbe(
+        c.env,
+        c.var.db,
+        app.id,
+        c.var.admin.email,
+        c.req.valid("json"),
+        c.req.raw.signal,
+        c.executionCtx,
+      ),
+      200,
+      { "Content-Type": "text/event-stream", "Cache-Control": "no-store" },
+    );
+  },
+);
+studioRoutes.openapi(
+  createRoute({
+    method: "get",
+    path: "/apps/{app}/studio/agent/turns",
+    request: { params, query: TurnFilter },
+    responses: { 200: jsonResponse(TurnPage, "Tin nhắn Emotion"), ...errorResponses },
+  }),
+  async (c) => {
+    const app = await authorize(c, c.req.valid("param").app, "view");
+    return c.json(TurnPage.parse(await listTurns(c.var.db, app.id, c.req.valid("query"))), 200);
+  },
+);
+studioRoutes.openapi(
+  createRoute({
+    method: "post",
+    path: "/apps/{app}/studio/agent/estimate",
+    request: { params, body: jsonBody(AgentPreview) },
+    responses: { 200: jsonResponse(AgentEstimate, "Ví dụ tính phí"), ...errorResponses },
+  }),
+  async (c) => {
+    const app = await authorize(c, c.req.valid("param").app, "view");
+    const { price, formula } = c.req.valid("json");
+    return c.json(await estimateMessage(c.var.db, app.id, price, formula), 200);
   },
 );

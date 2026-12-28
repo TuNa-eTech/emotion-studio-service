@@ -1,6 +1,6 @@
 import { AiJobOutput, isVisual } from "@app-hub/contracts";
 import type { AdminAiJob, AiJob, AiJobStatus, CreateAiJob, ResolveAiJob } from "@app-hub/contracts";
-import { and, desc, eq, isNull, lt } from "drizzle-orm";
+import { and, desc, eq, isNull, lt, sql } from "drizzle-orm";
 import { creditsFor } from "../ai/pricing.ts";
 import { type AiOutput, ProviderRejected } from "../ai/provider.ts";
 import { type Providers, providersFor } from "../ai/registry.ts";
@@ -78,7 +78,7 @@ async function present(env: Env, db: Db, app: AppRef, userId: string, row: JobRo
 
 export async function jobByKey(env: Env, db: Db, app: AppRef, userId: string, requestKey: string) {
   const row = await lookupJob(db, { appId: app.id, userId }, requestKey);
-  if (!row) throw notFound("job");
+  if (!row || row.job.snapshot?.agent) throw notFound("job");
   return present(env, db, app, userId, row.job);
 }
 
@@ -179,7 +179,10 @@ const joined = (db: Db) =>
   db
     .select({ job: aiJobs, user, stepReason: mediaSteps.reason })
     .from(aiJobs)
-    .innerJoin(creditAccounts, eq(creditAccounts.id, aiJobs.accountId))
+    .innerJoin(
+      creditAccounts,
+      and(eq(creditAccounts.id, aiJobs.accountId), sql`json_extract(${aiJobs.snapshot},'$.agent') IS NULL`),
+    )
     .leftJoin(mediaSteps, eq(mediaSteps.jobId, aiJobs.id))
     .innerJoin(user, eq(user.id, creditAccounts.userId))
     .$dynamic();
