@@ -40,10 +40,13 @@ const formats = [
 
 <script>
   const examples = document.querySelector<HTMLElement>("#examples")!;
+  const panel = examples.closest<HTMLElement>(".frame")!;
   const button = document.querySelector<HTMLButtonElement>("#showcase button")!;
   const label = button.querySelector<HTMLElement>(".label")!;
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const animations: Animation[] = [];
+  let visible = false;
+  let playing = !reduced.matches;
   const shots = [
     { from: "scale(1.19) translateX(4%)", delay: 0 },
     { from: "scale(1.15) translateY(4%)", delay: 300 },
@@ -57,6 +60,7 @@ const formats = [
   }
 
   function reset() {
+    playing = false;
     for (const animation of animations) animation.cancel();
     animations.length = 0;
     setAction("Replay");
@@ -85,28 +89,31 @@ const formats = [
     });
   }
 
-  // Phát một lần khi cuộn tới, sau đó để người xem chủ động phát lại.
-  const observer = new IntersectionObserver((entries) => {
-    if (!entries.some((entry) => entry.isIntersecting)) return;
-    observer.disconnect();
-    if (!reduced.matches) playExamples();
-  }, { threshold: .25 });
+  // Khung đã ở trong màn hình khi các tấm ảnh còn đang bay vào. Chờ đến lượt cảnh
+  // này mới phát, giữ nguyên lựa chọn tạm dừng của người xem khi cuộn đi rồi quay lại.
+  function sync() {
+    const run = playing && visible && !panel.inert && !document.hidden;
+    if (run && !animations.length) return playExamples();
+    for (const animation of animations) {
+      if (run && animation.playState === "paused") animation.play();
+      else if (!run && animation.playState === "running") animation.pause();
+    }
+  }
 
   if (typeof examples.animate === "function") {
     setAction("Play");
     button.hidden = false;
-    observer.observe(examples);
+    new IntersectionObserver((entries) => {
+      visible = entries.at(-1)!.intersectionRatio >= .25;
+      sync();
+    }, { threshold: .25 }).observe(examples);
+    new MutationObserver(sync).observe(panel, { attributes: true, attributeFilter: ["inert"] });
+    document.addEventListener("visibilitychange", sync);
     reduced.addEventListener("change", () => { if (reduced.matches) reset(); });
     button.addEventListener("click", () => {
-      observer.disconnect();
-      if (!animations.length) return playExamples();
-      const pause = button.classList.contains("playing");
-      for (const animation of animations) {
-        if (animation.playState === "finished") continue;
-        if (pause) animation.pause();
-        else animation.play();
-      }
-      setAction(pause ? "Resume" : "Pause");
+      playing = !button.classList.contains("playing");
+      setAction(playing ? "Pause" : "Resume");
+      sync();
     });
   }
 </script>

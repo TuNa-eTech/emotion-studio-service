@@ -35,7 +35,7 @@ function depart() {
   const strips = document.querySelectorAll<HTMLElement>(valley ? ".landscape .ribbon" : ".frame.on:not([inert]) .piece");
   const captured = new Set<number>();
   for (const strip of strips) {
-    if (!strip.getClientRects().length || strip.style.visibility === "hidden") continue;
+    if (!strip.getClientRects().length || getComputedStyle(strip).visibility === "hidden") continue;
     // Cảnh ngày và đêm có thể cùng hiện ở một vị trí xé khi đang cuộn.
     const index = Number(strip.style.getPropertyValue("--index"));
     if (captured.has(index)) continue;

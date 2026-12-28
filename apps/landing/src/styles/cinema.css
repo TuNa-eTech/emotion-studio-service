@@ -3,7 +3,6 @@
 .cinema .glider { display: none; }
 .cinema.pinned {
   position: relative;
-  height: var(--running-time, 650svh);
   overflow-anchor: none;
 }
 .cinema.pinned::before {
@@ -14,17 +13,17 @@
   background-blend-mode: multiply;
 }
 .cinema.pinned .scene {
-  position: absolute;
-  top: var(--stop);
+  position: relative;
   width: 100%;
-  height: 1px;
+  height: var(--span, 100svh);
   margin: 0;
   z-index: auto;
 }
 .cinema.pinned .hero::after { display: none; }
 .cinema.pinned #prompts { top: var(--prompt-stop); }
 .cinema.pinned .frame {
-  display: none;
+  display: grid;
+  visibility: hidden;
   position: fixed;
   inset: 0;
   min-height: 0;
@@ -36,7 +35,8 @@
   grid-template-rows: 100%;
   isolation: isolate;
 }
-.cinema.pinned .frame.on, .cinema.pinned.measuring .frame { display: grid; }
+.cinema.pinned .frame.on { visibility: visible; }
+.cinema.pinned .frame:not(.on) .choices svg { visibility: hidden; }
 .cinema.pinned .frame[inert] { pointer-events: none; }
 .cinema.pinned .frame > .container {
   translate: 0 calc(-1 * var(--read, 0px));
@@ -59,15 +59,21 @@
 }
 body:has(.cinema.pinned) header.home {
   position: fixed;
-  opacity: var(--masthead, 1);
 }
 body:has(.cinema.pinned) footer {
   position: relative;
   z-index: 2;
   border: 0;
-  box-shadow: 0 0 0 100vw var(--bg);
-  clip-path: inset(-1px -100vw 0);
 }
+body:has(.cinema.pinned) footer::before,
+.cinema.pinned .film:not(.expanded) .transport::before {
+  content: "";
+  position: absolute;
+  inset: -1px calc(50% - 50vw) 0;
+  background: var(--bg);
+  z-index: -1;
+}
+body:has(.cinema.pinned) { overflow-x: clip; }
 .cinema.pinned .drawing {
   width: 100%;
   translate: 0 calc(-1 * var(--read, 0px));
@@ -84,8 +90,6 @@ body:has(.cinema.pinned) footer {
   position: relative;
   z-index: 1;
   background: var(--bg);
-  box-shadow: 0 0 0 100vw var(--bg);
-  clip-path: inset(-1px -100vw -4rem);
   min-height: 7rem;
   padding-bottom: 1.5rem;
   translate: 0 calc(var(--leave, 0) * 170%);
@@ -139,7 +143,7 @@ body:has(.cinema.pinned) footer {
 .cinema.pinned .flight { transform: none; }
 .cinema.pinned .flight svg { opacity: var(--ink, 1); }
 .cinema.pinned .hero .copy > div { translate: calc(-62vw * (1 - var(--ink, 1))) 0; }
-.cinema.pinned .piece.airborne { filter: drop-shadow(0 7px 6px #0017314d); }
+.cinema.pinned .frame.on .piece { transform: translate3d(0,0,0); }
 .cinema.pinned .ending .frame > .container {
   padding-top: 22dvh;
   translate: calc(-45vw * var(--arrive)) calc(-7vh * var(--arrive));
@@ -292,3 +296,64 @@ body:has(.cinema.pinned) footer {
   76% { translate: .65vw -.25vh; rotate: .45deg; }
 }
 @keyframes lift-reel { from { transform: translateY(8rem); } }
+
+/* Mốc cảnh ở lề ngoài trên màn hình rộng. Trên màn hình hẹp, chỉ hiện
+   thanh liên kết khi người xem dùng bàn phím để không che nội dung. */
+@media (min-width: 68rem) and (min-height: 34rem) {
+  .cinema.pinned nav.chapters,
+  .cinema.pinned nav.chapters:not(:focus-within) {
+    inset: 50% clamp(.25rem, 1vw, 1.25rem) auto auto;
+    translate: 0 -50%;
+    flex-direction: column;
+    gap: 0;
+    clip-path: none;
+    padding: 0;
+    box-shadow: none;
+    background: transparent;
+    pointer-events: auto;
+  }
+  .cinema.pinned .chapters a {
+    display: grid;
+    place-items: center;
+    width: 2rem;
+    height: 1.85rem;
+    padding: 0;
+    position: relative;
+    border-radius: 50%;
+    text-decoration: none;
+  }
+  .cinema.pinned .chapters a::after {
+    content: "";
+    width: .45rem;
+    height: .45rem;
+    border: 1.5px solid #fff6df;
+    background: #17365f;
+    border-radius: 50%;
+    box-shadow: 0 0 0 1px #0a244a55;
+    transition: transform .18s var(--ease-out), background-color .18s;
+  }
+  .cinema.pinned .chapters a[aria-current]::after {
+    transform: scale(1.48);
+    background: #ff591d;
+  }
+  .cinema.pinned .chapters span {
+    position: absolute;
+    right: 100%;
+    padding: .28rem .75rem;
+    background: #081b38;
+    border-radius: .4rem;
+    color: #fffaed;
+    font-size: .85rem;
+    font-weight: 550;
+    white-space: nowrap;
+    opacity: 0;
+    pointer-events: none;
+    transform: translateX(.4rem);
+    transition: opacity .15s, transform .15s;
+  }
+  .cinema.pinned .chapters a:is(:hover, :focus-visible) span {
+    transform: none;
+    opacity: 1;
+  }
+  .cinema.pinned:has(.expanded) .chapters { display: none; }
+}

@@ -6,12 +6,26 @@ interface Props {
 }
 const { scene } = Astro.props;
 
-const pieces = cuts.slice(0, -1);
+// Giới hạn vùng vẽ ở từng dải, chừa biên cho đường xé và mép giấy nhô ra.
+// Ảnh bên trong vẫn dùng chung hệ tọa độ toàn cảnh để các mảnh ghép khít.
+const pieces = cuts.slice(0, -1).map((start, i) => {
+  const end = cuts[i + 1]!;
+  const top = Math.max(0, start - .075);
+  const height = Math.min(1, end + .075) - top;
+  return {
+    "--index": i,
+    "--image-top": `${-top / height * 100}%`,
+    "--image-height": `${100 / height}%`,
+    top: `${top * 100}%`,
+    height: `${height * 100}%`,
+    "transform-origin": `50% ${((start + end) / 2 - top) / height * 100}%`,
+  };
+});
 ---
 <div class:list={["sheet", scene]} aria-hidden="true">
   {(scene === "sky" ? ["day", "night"] : ["print"]).map(side =>
-    pieces.map((at, i) => (
-      <div class={`piece ${side}`} style={`--index:${i};--cut:url(#paper-cut-${i});transform-origin:50% ${(at+cuts[i+1]!) * 50}%`}></div>
+    pieces.map(style => (
+      <div class={`piece ${side}`} style={style}></div>
     ))
   )}
 </div>
@@ -38,24 +52,27 @@ const pieces = cuts.slice(0, -1);
   }
   .harbor { --image: url(/paper/port.webp); }
   .piece {
-    inset: 0 -4.35%;
-    --lift: 0;
+    inset-inline: -4.35%;
+    overflow: clip;
   }
   .piece::before, .piece::after {
-    content: "";
-    clip-path: var(--cut);
+    top: var(--image-top);
+    height: var(--image-height);
   }
   .piece::before {
-    background: #fff3cf url(/paper/port.webp) left top / 230% 220%;
-    opacity: min(1, calc(var(--lift) * 6));
-    transform: translate(calc(var(--lip, 0) * 6px), calc(var(--lift) * 6px));
+    content: "";
+    opacity: 0;
+    background: linear-gradient(110deg, #fae1ae, #fffbea 45%, #ffedc9);
+    transform: translate(3px, 5px);
   }
+  .piece.airborne::before { opacity: 1; }
   .piece::after {
+    content: "";
     background: var(--image) var(--position) / var(--size) no-repeat;
     background-color: #ffefd0;
   }
   :global(.film:not(.moonlit):not(.changing)) .night,
-  :global(.film.moonlit:not(.changing)) .day { display: none; }
+  :global(.film.moonlit:not(.changing)) .day { visibility: hidden; }
   @media (max-width: 50rem) {
     .mountains, .questions { --size: max(100%, 55rem) 100%; }
     .harbor { --size: max(100%, 38rem) 100%; --position: 16% bottom; }

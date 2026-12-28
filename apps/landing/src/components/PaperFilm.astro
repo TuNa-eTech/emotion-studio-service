@@ -75,7 +75,6 @@ const chapters = ["coast", "whale", "tide"];
 
 <style>
   .film {
-    --progress: 25%;
     --coast: url(/paper/coast.webp);
     position: relative;
     color: var(--text);
@@ -218,7 +217,7 @@ const chapters = ["coast", "whale", "tide"];
   }
   .clock span { color: white; }
 
-  .track { position: relative; }
+  .track { position: relative; container-type: inline-size; }
   .ruler {
     height: .55rem;
     margin-bottom: .55rem;
@@ -255,7 +254,9 @@ const chapters = ["coast", "whale", "tide"];
 
   .head {
     position: absolute;
-    left: var(--progress);
+    transform: translate3d(25cqw, 0, 0);
+    pointer-events: none;
+    left: 0;
     top: -.4rem;
     bottom: -.3rem;
     width: 2px;

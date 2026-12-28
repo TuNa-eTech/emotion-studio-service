@@ -1,6 +1,7 @@
 const film = document.querySelector<HTMLElement>("[data-film]")!;
 const slider = film.querySelector<HTMLInputElement>(".track input")!;
-const track = slider.parentElement!;
+const head = film.querySelector<HTMLElement>(".head")!;
+const panel = film.closest<HTMLElement>(".frame")!;
 const clock = film.querySelector<HTMLElement>("[data-time]")!;
 const play = film.querySelector<HTMLButtonElement>(".toggle")!;
 const expand = film.querySelector<HTMLButtonElement>(".expand")!;
@@ -22,6 +23,7 @@ let playing = !reduced.matches;
 let visible = false;
 let frame = 0;
 let last = 0;
+let lastSecond = -1;
 
 // Mọi lớp dùng chung đồng hồ để lúc kéo thanh tua, cả cảnh đi theo đúng nhịp.
 function draw(time: number) {
@@ -30,12 +32,13 @@ function draw(time: number) {
   whale.style.transform = `translate(${-4 * wave}%, ${-5 * Math.cos(phase)}%) rotate(${-8 + 3 * wave}deg)`;
   tide.style.transform = `translate(${1.4 * Math.cos(phase)}%, ${1.1 * Math.sin(3 * phase)}%)`;
   birds.style.transform = `translate(${27 * wave}%, ${16 * Math.sin(2 * phase)}%)`;
-  track.style.setProperty("--progress", `${time / duration * 100}%`);
-  slider.valueAsNumber = time;
+  // cqw đo theo chiều rộng thanh tua. Đổi transform không đẩy lại cả hàng ảnh.
+  head.style.transform = `translate3d(${time / duration * 100}cqw, 0, 0)`;
   const value = Math.floor(time);
-  const timestamp = "00:" + String(value).padStart(2, "0");
-  if (clock.textContent !== timestamp) {
-    clock.textContent = timestamp;
+  if (value !== lastSecond) {
+    lastSecond = value;
+    slider.valueAsNumber = time;
+    clock.textContent = "00:" + String(value).padStart(2, "0");
     slider.setAttribute("aria-valuetext", value === 1 ? "1 second" : value + " seconds");
   }
 }
@@ -49,11 +52,14 @@ function tick(now: number) {
 
 function sync() {
   cancelAnimationFrame(frame);
+  if (panel.inert && layers.matches(":popover-open")) layers.hidePopover();
   last = 0;
   play.ariaPressed = String(playing);
   play.ariaLabel = playing ? "Pause animation" : "Play animation";
-  if (visible && playing && !document.hidden && !document.querySelector("dialog[open]")) {
+  if (visible && !panel.inert && playing && !document.hidden && !document.querySelector("dialog[open]")) {
     frame = requestAnimationFrame(tick);
+  } else {
+    slider.valueAsNumber = seconds;
   }
 }
 
@@ -72,7 +78,7 @@ slider.addEventListener("input", () => {
 slider.addEventListener("keydown", (event) => {
   if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
     event.preventDefault();
-    slider.valueAsNumber += event.key === "ArrowRight" ? 1 : -1;
+    slider.valueAsNumber = seconds + (event.key === "ArrowRight" ? 1 : -1);
     slider.dispatchEvent(new Event("input"));
   }
 });
@@ -145,7 +151,9 @@ document.addEventListener("keydown", (event) => {
 let pan = 0;
 let pending = false;
 export function directHero(progress: number) {
+  if (position === progress) return;
   position = progress;
+  if (layers.matches(":popover-open")) layers.hidePopover();
   film.classList.toggle("changing", !manual && progress > 0 && progress < 1);
   parallax();
 }
@@ -175,7 +183,6 @@ function parallax() {
   scene.style.setProperty("--mid", `${shift * 3}%`);
   scene.style.setProperty("--near", `${shift * 1.3}%`);
   scene.style.setProperty("--pan", `${moving ? pan : 0}px`);
-  if (layers.matches(":popover-open")) placeLayers();
 }
 function schedule() {
   if (!visible || pending) return;
@@ -184,7 +191,10 @@ function schedule() {
 }
 
 window.addEventListener("scroll", () => { if (reduced.matches) schedule(); }, { passive: true });
-window.addEventListener("resize", schedule);
+window.addEventListener("resize", () => {
+  if (layers.matches(":popover-open")) placeLayers();
+  schedule();
+});
 film.addEventListener("pointermove", (event) => {
   if (event.pointerType !== "mouse" || reduced.matches) return;
   pan = (event.clientX / innerWidth - .5) * 19;
@@ -210,6 +220,7 @@ new IntersectionObserver(([entry]) => {
 }).observe(film);
 
 const observer = new MutationObserver(sync);
+observer.observe(panel, { attributes: true, attributeFilter: ["inert"] });
 for (const dialog of document.querySelectorAll("dialog")) {
   observer.observe(dialog, { attributes: true, attributeFilter: ["open"] });
 }

@@ -1,5 +1,6 @@
 const studio = document.querySelector<HTMLElement>("#studio")!;
 const panel = studio.querySelector<HTMLElement>(".frame")!;
+const demo = studio.querySelector<HTMLElement>(".demo")!;
 const cut = studio.querySelector<HTMLElement>(".cut")!;
 const video = cut.querySelector("video")!;
 const toggle = cut.querySelector<HTMLButtonElement>(".toggle-cut")!;
@@ -13,6 +14,7 @@ const title = cut.querySelector<HTMLElement>(".word")!;
 const kicker = cut.querySelector<HTMLElement>(".subtitle-line")!;
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 const thumbs = studio.querySelectorAll<HTMLImageElement>(".attachments img");
+const videoFrames = typeof video.requestVideoFrameCallback === "function";
 const shots = [
   { focus: "79%", kicker: "A short film", title: "Beyond" },
   { focus: "51%", kicker: "01", title: "The crossing" },
@@ -20,7 +22,9 @@ const shots = [
   { focus: "78%", kicker: "In orbit", title: "Beyond" },
 ];
 let visible = false;
+let wasInView = false;
 let playing = !reduced.matches;
+let assembled = false;
 let frame = 0;
 
 function clock(t: number) {
@@ -52,15 +56,27 @@ function drawCut() {
 
 function tick() {
   drawCut();
-  if (!video.paused) frame = requestAnimationFrame(tick);
+  // Chỉ cập nhật khi có khung hình mới, kể cả lúc phim đang chờ tải.
+  if (!video.paused) frame = videoFrames ? video.requestVideoFrameCallback(tick) : requestAnimationFrame(tick);
+}
+
+function stopEffects() {
+  studio.classList.remove("started");
+  demo.getAnimations({ subtree: true }).forEach(animation => animation.cancel());
 }
 
 function sync() {
-  const inView = visible && !panel.inert && !document.hidden;
-  if (inView && !studio.classList.contains("started")) assemble();
-  if (!playing || !inView || document.querySelector("dialog[open], .film.expanded")) {
-    video.pause();
-  } else {
+  const inView = visible && !panel.inert && !document.hidden && !document.querySelector("dialog[open], .film.expanded");
+  if (inView && !assembled) {
+    assembled = true;
+    if (!reduced.matches) assemble();
+  } else if (!inView && wasInView) {
+    stopEffects();
+  }
+  wasInView = inView;
+  if (!playing || !inView) {
+    if (!video.paused) video.pause();
+  } else if (video.paused) {
     video.play().catch((error: DOMException) => {
       if (error.name !== "AbortError") playing = false;
     });
@@ -69,7 +85,8 @@ function sync() {
 function updateControl() {
   toggle.ariaLabel = video.paused ? "Play trailer" : "Pause trailer";
   toggle.classList.toggle("playing", !video.paused);
-  cancelAnimationFrame(frame);
+  if (videoFrames) video.cancelVideoFrameCallback(frame);
+  else cancelAnimationFrame(frame);
   tick();
 }
 
@@ -117,7 +134,6 @@ for (const button of studio.querySelectorAll<HTMLButtonElement>("[data-edit]")) 
 // Bốn ảnh rời khỏi tin nhắn, ghép thành khung hình rồi mở ra để lộ bản dựng.
 function assemble() {
   studio.classList.add("started");
-  if (reduced.matches) return;
   const frames = studio.querySelectorAll<HTMLElement>(".assembly img");
   const sources = Array.from(thumbs, thumb => thumb.getBoundingClientRect());
   const targets = Array.from(frames, frame => frame.getBoundingClientRect());
@@ -137,22 +153,22 @@ function assemble() {
   });
 }
 
-new IntersectionObserver(([entry]) => {
-  visible = !!entry && entry.intersectionRatio >= .25;
+new IntersectionObserver((entries) => {
+  visible = entries.at(-1)!.intersectionRatio >= .25;
   sync();
-}, { threshold: [0, .25] }).observe(cut);
+}, { threshold: .25 }).observe(cut);
 
 const observer = new MutationObserver(sync);
 observer.observe(panel, { attributes: true, attributeFilter: ["inert"] });
 for (const dialog of document.querySelectorAll("dialog")) {
   observer.observe(dialog, { attributes: true, attributeFilter: ["open"] });
 }
-observer.observe(document.querySelector("[data-film]")!, { attributes: true, attributeFilter: ["class"] });
+observer.observe(document.querySelector("[data-film] .expand")!, { attributes: true, attributeFilter: ["aria-pressed"] });
 document.addEventListener("visibilitychange", sync);
 reduced.addEventListener("change", () => {
   if (reduced.matches) {
     playing = false;
-    studio.getAnimations({ subtree: true }).forEach(animation => animation.cancel());
+    stopEffects();
   }
   sync();
 });

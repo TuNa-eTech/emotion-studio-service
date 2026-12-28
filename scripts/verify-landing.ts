@@ -22,7 +22,13 @@ for (const { href } of legalLinks) {
   assert.ok(page.includes(`href="${href}" aria-current="page"`), `Sai trang chính sách tại ${href}`);
   assert.doesNotMatch(page, /<mark\b|noindex|this is a draft/i);
 }
-assert.match(await get("/"), /\/paper\/whale\.webp/);
+const home = await get("/");
+assert.match(home, /\/paper\/whale\.webp/);
+// Kiểm tra cả tệp JS mà trang thực sự tham chiếu để phát hiện HTML cũ hoặc thiếu mã cuộn sau khi deploy.
+const scripts = [...home.matchAll(/<script\b[^>]*\bsrc="(\/_astro\/[^"]+\.js)"/g)];
+const sources = await Promise.all(scripts.map(([, path]) => get(path!)));
+assert.ok([home, ...sources].some(source => source.includes("scrollend") && source.includes("ResizeObserver")),
+  "Trang chủ chưa tải bản tối ưu cuộn");
 assert.match(await get("/download/"), /\/paper\/balloon\.webp/);
 assert.match(await get("/pricing/"), /href="\/refunds"/);
 assert.match(await get("/profile/"), /noindex/);

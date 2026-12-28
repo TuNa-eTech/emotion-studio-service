@@ -32,14 +32,26 @@ function strip(i: number) {
   return [...top.slice(9,-9), ...end(1), ...bottom.slice(9,-9).reverse(), ...end(0).reverse()].join(" ");
 }
 const pieces = cuts.slice(0, -1);
+const { sheets = false } = Astro.props;
+
+// Dải di chuyển nhiều lần dùng polygon CSS tĩnh thay cho tham chiếu SVG.
+// Khi cả tờ giấy bay, trình duyệt có thể dùng lại phần ảnh đã cắt.
+function sheetEdges(i: number) {
+  const points = strip(i).split(" ").map(pair =>
+    pair.split(",").map(n => (Number(n) * 100).toFixed(2) + "%").join(" "),
+  );
+  const piece = `.sheet > .piece:nth-child(${pieces.length}n+${i + 1})`;
+  return `${piece}::before,${piece}::after{clip-path:polygon(${points.join(",")})}`;
+}
 ---
 
+{sheets && <style is:inline set:html={pieces.map((_, i) => sheetEdges(i)).join("")} />}
 <svg style="position:absolute;pointer-events:none" width="0" height="0" aria-hidden="true">
     <defs>
       <clipPath id="page-edges" clipPathUnits="objectBoundingBox">
         <polygon points={[...edge(.06, 4, .64), ...edge(.94, 5, .7).reverse()].join(" ")} />
       </clipPath>
-      {pieces.map((_, i) => (
+      {!sheets && pieces.map((_, i) => (
         <clipPath id={`paper-cut-${i}`} clipPathUnits="objectBoundingBox">
           <polygon points={strip(i)} />
         </clipPath>
