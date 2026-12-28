@@ -61,12 +61,15 @@ try {
       const out = join(temp, "landing");
       await pnpm(["--filter", "@app-hub/landing", "exec", "astro", "build", "--mode", "development", "--outDir", out]);
       const page = (path: string) => readFileSync(join(out, path, "index.html"), "utf8");
-      assert.ok(page("").includes(`href="${installerUrl}"`));
-      assert.ok(page("").includes(`data-sha256="${checksum}"`));
+      const downloads = page("download");
+      assert.ok(downloads.includes(`href="${installerUrl}"`));
+      assert.ok(downloads.includes(`data-sha256="${checksum}"`));
+      assert.match(page(""), /<a\b[^>]*href="\/download\/"/);
+      assert.doesNotMatch(page(""), /id="downloads"/);
       assert.match(page(""), /Câu hỏi mẫu\?/);
       assert.match(page("changelog"), /Bản mẫu đầu tiên/);
       assert.match(page("blog/bai-mau"), /Bài viết mẫu/);
-      for (const path of ["", "blog", "blog/bai-mau", "changelog", "profile"]) {
+      for (const path of ["", "download", "blog", "blog/bai-mau", "changelog", "profile"]) {
         const html = page(path);
         assert.match(html, /data-account-trigger/);
         assert.match(html, /href="\/profile\/"/);

@@ -1,0 +1,48 @@
+---
+// Dùng cùng một biên xé cho hai mảnh kề nhau. Kéo hai đầu ra ngoài hình để
+// chỉ nhìn thấy mép xơ dọc trong lúc một mảnh bay qua giữa khung hình.
+function edge(y: number, n: number, scale = 1) {
+  const points = [];
+  for (let i = 0; i <= 240; i++) {
+    const x = i / 240;
+    const rough = Math.sin(119 * i + n) * .003 + Math.cos(i * 2.3 + n) * .0024;
+    const height = y + scale * (Math.cos(x * 9 + n) * .036 + Math.sin(x * 33 - n) * .009
+      + Math.sin(x * 126 + n) * .005 + rough);
+    points.push(x.toFixed(4) + "," + height.toFixed(4));
+  }
+  return points;
+}
+export const cuts = [0, .22, .44, .63, .81, 1];
+function strip(i: number) {
+  const upper = cuts[i]!;
+  const lower = cuts[i+1]!;
+  const top = i ? edge(upper - .002, i) : edge(0, 0, 0);
+  const bottom = lower < 1 ? edge(lower + .002, i + 1) : edge(1, 0, 0);
+  function end(side: number) {
+    const idx = side ? -10 : 9;
+    const start = Number(top.at(idx)!.split(",")[1]);
+    const finish = Number(bottom.at(idx)!.split(",")[1]);
+    return Array.from({ length: 45 }, (_, j) => {
+      const t = j / 44;
+      const y = start + t * (finish - start);
+      const dent = .018 + Math.sin(j * 2.15) * .004 + Math.sin(j * .33 + i) * .009;
+      return (side ? 1 - dent : dent).toFixed(4) + "," + y.toFixed(4);
+    });
+  }
+  return [...top.slice(9,-9), ...end(1), ...bottom.slice(9,-9).reverse(), ...end(0).reverse()].join(" ");
+}
+const pieces = cuts.slice(0, -1);
+---
+
+<svg style="position:absolute;pointer-events:none" width="0" height="0" aria-hidden="true">
+    <defs>
+      <clipPath id="page-edges" clipPathUnits="objectBoundingBox">
+        <polygon points={[...edge(.06, 4, .64), ...edge(.94, 5, .7).reverse()].join(" ")} />
+      </clipPath>
+      {pieces.map((_, i) => (
+        <clipPath id={`paper-cut-${i}`} clipPathUnits="objectBoundingBox">
+          <polygon points={strip(i)} />
+        </clipPath>
+      ))}
+    </defs>
+</svg>

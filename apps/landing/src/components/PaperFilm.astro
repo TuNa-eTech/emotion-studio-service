@@ -1,0 +1,361 @@
+---
+import Icon from "./Icon.astro";
+import PaperSheet from "./PaperSheet.astro";
+
+const chapters = ["coast", "whale", "tide"];
+---
+
+<div class="film" data-film>
+  <div class="stage" role="img" aria-label="A blue paper whale glides above a tiny sailboat in a sea of torn paper.">
+    <div class="scenery">
+      <div class="sky">
+        <PaperSheet scene="sky" />
+      </div>
+      <div class="whale" data-art="whale">
+        <img src="/paper/whale.webp" width="1400" height="717" fetchpriority="high" alt="" />
+      </div>
+      <svg class="birds" viewBox="0 0 248 94" aria-hidden="true" data-art="birds">
+        <g fill="currentColor">
+          <path d="M7 39Q35 20 53 44Q63 12 104 15Q69 23 55 57Q35 34 7 39Z"/>
+          <path d="M98 71Q114 58 136 68Q144 45 173 41Q148 52 138 78Q121 65 98 71Z"/>
+          <path d="M167 18Q187 8 201 20Q214 1 239 7Q213 10 200 29Q188 16 167 18Z"/>
+        </g>
+      </svg>
+      <svg class="marks" viewBox="0 0 520 290" aria-hidden="true">
+        <g fill="#fff9de" data-art="stars">
+          <path d="M210 14q0 15 13 17-13 1-14 16-1-14-13-16 12-2 14-17M229 6q0 8 7 9-7 1-8 10 0-8-7-10 7-1 8-9M458 162q2 13 12 13-11 2-12 16-2-14-12-16 11-2 12-13"/>
+          <path d="M81 201q1 11 10 12-10 1-11 13 0-11-9-13 9-2 10-12M396 212q1 7 7 8-6 1-7 8-1-7-7-8 6-1 7-8"/>
+        </g>
+        <path class="rays" fill="#f6631e" d="M21 43 0 30Q-2 26 4 26L23 41ZM29 32 14 12Q14 7 19 9L31 31ZM41 27 37 4Q41 0 43 5L44 27Z"/>
+      </svg>
+      <div class="tide" data-art="tide">
+        <div class="waves"><img src="/paper/tide.webp" width="2172" height="724" alt="" /></div>
+      </div>
+    </div>
+    <div class="edge"></div>
+  </div>
+
+  <div class="transport container" role="group" aria-label="Paper animation controls">
+    <button class="toggle" aria-label="Play animation" aria-pressed="false">
+      <Icon name="play" /><Icon name="pause" />
+    </button>
+    <div class="clock"><span data-time>00:03</span> / 00:12</div>
+    <div class="track">
+      <div class="ruler"></div>
+      <div class="strip" aria-hidden="true">
+        {chapters.map((chapter) => (
+          <div class="clip" data-shot={chapter}>
+            {Array.from({ length: 5 }, () => <span></span>)}
+          </div>
+        ))}
+      </div>
+      <div class="head"></div>
+      <input type="range" aria-label="Seek through the paper animation" min="0" max="12" step="0.05" value="3" aria-valuetext="3 seconds" />
+    </div>
+    <button class="layers" popovertarget="layers" aria-label="Edit paper layers" title="Edit paper layers">
+      <svg width="24" height="24" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" fill="none" aria-hidden="true">
+        <path d="m2 7 10-5 10 5-10 5ZM2 12l10 5 10-5M2 17l10 5 10-5"/>
+      </svg>
+    </button>
+    <div popover id="layers">
+      <strong>Paper layers</strong>
+      {["Whale", "Birds", "Stars", "Tide"].map((layer) => (
+        <label><input type="checkbox" checked value={layer.toLowerCase()} /> {layer}</label>
+      ))}
+    </div>
+    <button class="expand" aria-label="Full screen" aria-pressed="false">
+      <Icon name="expand" size={24} /><Icon name="shrink" size={24} />
+    </button>
+  </div>
+</div>
+
+<script>
+  import "../lib/paper-film.ts";
+</script>
+
+<style>
+  .film {
+    --progress: 25%;
+    --coast: url(/paper/coast.webp);
+    position: relative;
+    color: var(--text);
+    background: var(--bg);
+  }
+
+  .stage, .scenery {
+    position: relative;
+    height: var(--stage);
+  }
+
+  .stage {
+    overflow: hidden;
+    background: #fff2da;
+    pointer-events: none;
+  }
+
+  .scenery > *, .edge { position: absolute; }
+  .scenery img { display: block; width: 100%; }
+  .scenery [hidden], .scenery:has(.whale[hidden]) .rays { display: none; }
+
+  .sky {
+    inset: 0;
+    transform-origin: center bottom;
+    transform: translate3d(0, var(--far, 0px), 0) scale(var(--zoom, 1));
+  }
+
+  .sky {
+    background: url(/paper/night.webp) center / 100% 100%;
+  }
+  .moonlit .sky { background-image: url(/paper/coast.webp); }
+
+  .film.moonlit { --coast: url(/paper/night.webp); }
+  .moonlit .birds { color: #fff9de; }
+  .moonlit .tide { filter: hue-rotate(26deg) brightness(.85); }
+
+  .whale, .marks {
+    translate: calc(var(--split, 0) * -6%) calc(var(--split, 0) * -18%);
+    rotate: calc(var(--split, 0) * 5deg);
+  }
+  .whale {
+    width: 46%;
+    left: 49.5%;
+    top: 24.5%;
+    transform: translate3d(var(--pan, 0px), var(--mid, 0px), 0);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .whale { animation: take-off .8s var(--ease-out); }
+    .tide { transition: filter .7s; }
+    .birds { transition: color .45s; }
+  }
+
+  @keyframes take-off {
+    from { opacity: .15; translate: 4% 28%; rotate: -9deg; }
+  }
+
+  .whale img {
+    transform: rotate(-8deg);
+    filter: drop-shadow(0 12px 5px #05132d4d);
+  }
+
+  .marks {
+    width: 51%;
+    left: 47%;
+    top: 18%;
+    transform: translate3d(var(--pan, 0px), var(--mid, 0px), 0);
+  }
+
+  .birds {
+    translate: calc(var(--split, 0) * 95%) calc(var(--split, 0) * -70%);
+    width: 9.5%;
+    left: 83%;
+    top: 59%;
+    color: #082248;
+  }
+
+  .tide {
+    translate: calc(var(--split, 0) * 5%) calc(var(--split, 0) * 15%);
+    width: 83%;
+    left: 20%;
+    bottom: -.25%;
+    transform: translate3d(calc(-1 * var(--pan, 0px)), var(--near, 0px), 0);
+  }
+  .waves::before {
+    position: absolute;
+    inset: 0 calc(100% - 1px) 0 auto;
+    content: "";
+    width: 100%;
+    transform: scaleX(-1);
+    background: url(/paper/tide.webp) center / 100% 100%;
+  }
+  .waves { position: relative; }
+
+  .edge {
+    width: 100%;
+    left: 0;
+    bottom: -1px;
+    height: clamp(1.25rem, 3.2vw, 5rem);
+    background: url(/paper/edge.svg) center / 100% 100%;
+  }
+
+  .transport {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: clamp(.7rem, 1.45vw, 1.55rem);
+    padding-block: .75rem 2rem;
+    --accent: #ff894d;
+  }
+
+  button {
+    display: grid;
+    place-items: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    border-radius: 50%;
+    transition: background-color .2s, color .2s;
+  }
+
+  button:hover, .layers:has(+ :popover-open) {
+    background-color: #ffffff24;
+  }
+
+  .toggle { border: 1.4px solid; }
+  .toggle:hover { background: var(--text); color: var(--bg); }
+
+  [aria-pressed="false"] :global(svg:last-child),
+  [aria-pressed="true"] :global(svg:first-child) {
+    display: none;
+  }
+
+  .clock {
+    color: var(--muted);
+    font-size: clamp(.78rem, 1vw, 1rem);
+    letter-spacing: -.02em;
+    font-weight: 540;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .clock span { color: white; }
+
+  .track { position: relative; }
+  .ruler {
+    height: .55rem;
+    margin-bottom: .55rem;
+    background: repeating-linear-gradient(90deg, #e0eaffae 0 1px, transparent 1px calc(100% / 24)),
+      repeating-linear-gradient(90deg, #e0eaff80 0 1px, transparent 1px calc(100% / 120)) bottom / 100% 46% no-repeat;
+    border-right: 1px solid #e0eaffae;
+  }
+
+  .strip, .clip {
+    display: flex;
+    gap: .28rem;
+  }
+
+  .clip {
+    flex: 1;
+    gap: 0;
+    height: clamp(2.75rem, 3.5vw, 4.2rem);
+    border-radius: .43rem;
+    overflow: hidden;
+    background: #1977c5;
+  }
+
+  .clip span {
+    flex: 1;
+    background: var(--coast) 90% 55% / 205% auto no-repeat;
+  }
+  .film:not(:has(.whale[hidden])) [data-shot="whale"] span {
+    background: url(/paper/whale.webp) center / 104% auto no-repeat, var(--coast) 90% 35% / 200% auto;
+  }
+  .film:not(:has(.tide[hidden])) [data-shot="tide"] span {
+    background: url(/paper/tide.webp) 77% 95% / 340% auto no-repeat, var(--coast) 98% 100% / 255% auto;
+  }
+  .clip span + span { box-shadow: inset 1px 0 #081b3880; }
+
+  .head {
+    position: absolute;
+    left: var(--progress);
+    top: -.4rem;
+    bottom: -.3rem;
+    width: 2px;
+    margin-left: -1px;
+    background: #ff712e;
+    box-shadow: 0 0 3px #081b3859;
+  }
+  .head::before {
+    content: "";
+    position: absolute;
+    width: .87rem;
+    height: 1.1rem;
+    left: 50%;
+    top: -.1rem;
+    transform: translateX(-50%);
+    background: #ff712e;
+    clip-path: polygon(0 0,100% 0,100% 65%,50% 100%,0 65%);
+  }
+
+  .track input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: ew-resize;
+    appearance: none;
+  }
+  .track input::-webkit-slider-thumb { appearance: none; width: 1px; }
+  .track input::-moz-range-thumb { width: 1px; border: 0; }
+  .track:has(:focus-visible) { outline: 2px solid white; outline-offset: .4rem; }
+
+  #layers {
+    position: fixed;
+    margin: 0;
+    inset: auto;
+    border: 1px solid var(--line);
+    border-radius: 1rem;
+    background: var(--surface);
+    color: var(--text);
+    min-width: 12rem;
+    max-height: calc(100dvh - 6rem);
+    padding: 1.1rem;
+    box-shadow: 0 12px 30px #00132d3d;
+  }
+  #layers strong { display: block; margin-bottom: .4rem; }
+  #layers label { cursor: pointer; display: flex; gap: .55em; align-items: center; min-height: 2.5rem; }
+  #layers input { width: 1.15rem; height: 1.15rem; accent-color: var(--accent); }
+
+  @media (max-width: 70rem) {
+    .clip span:nth-child(n+4) { display: none; }
+  }
+
+  @media (max-width: 54rem) {
+    .clip span:nth-child(n+3) { display: none; }
+  }
+
+  @media (max-width: 40rem), (max-aspect-ratio: 1/1) {
+    .film:not(.expanded) { background: linear-gradient(transparent 30%, var(--bg) 70%); }
+    .film:not(.expanded) .stage { mask-image: linear-gradient(transparent, black 14%); }
+    .scenery {
+      position: absolute;
+      height: 100%;
+      width: 170%;
+      bottom: 0;
+      right: 0;
+    }
+    .whale { width: 48%; top: 24%; left: 46%; }
+    .marks { left: 43%; top: 16%; }
+    .tide { bottom: 0; }
+    .clock { display: none; }
+    .transport { grid-template-columns: auto minmax(0, 1fr) auto auto; gap: .45rem; padding-block: .6rem 1rem; }
+    .track { margin-inline: .5rem; }
+    .ruler { height: .45rem; background-size: 200% 100%, 200% 55%; }
+    .clip { height: 2.4rem; }
+  }
+
+  @media (max-width: 38rem) {
+    .clip span:nth-child(n+2) { display: none; }
+    .clip span { background-size: 210% auto; }
+    button { width: 2.4rem; height: 2.4rem; }
+    .transport { gap: .2rem; }
+  }
+
+  .film.expanded {
+    position: fixed;
+    inset: 0;
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    background: var(--bg);
+    --stage: min(92vw, 100dvh - 7.5rem);
+  }
+
+  .expanded .stage { width: min(100%, 120dvh); align-self: center; }
+  .expanded .scenery { width: 170%; position: absolute; right: 0; mask-image: none; }
+  .expanded .whale { width: 47%; left: 46%; top: 25%; }
+  .expanded .marks { left: 43%; }
+
+  :global(body:has(.film.expanded)) { overflow: hidden; }
+</style>

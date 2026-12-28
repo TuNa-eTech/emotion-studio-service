@@ -1,0 +1,30 @@
+<div class="binding" aria-hidden="true">
+  <div class="layer blue"></div>
+  <div class="layer ivory"></div>
+  <div class="page"><slot /></div>
+</div>
+
+<style>
+  /* Cạnh trên hé ra khỏi cảnh trước, cạnh dưới mở dần sang cảnh sau. */
+  .binding, .layer, .page {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  .binding { isolation: isolate; }
+  .layer, .page { clip-path: url(#page-edges); }
+  .blue {
+    inset: 0 -20%;
+    background: #19498a url(/paper/coast.webp) 92% 57% / 420% 290%;
+    transform: translate3d(calc((var(--arrive, 0) - var(--leave, 0)) * 14%), 0, 0) scaleX(-1);
+  }
+  .ivory {
+    inset: .8% -10%;
+    background: #fff8ec;
+    transform: translate3d(calc((var(--leave, 0) - var(--arrive, 0)) * 9%), 0, 0);
+  }
+  .page {
+    top: calc(1.3% + var(--arrive, 0) * 7%);
+    bottom: calc(1.3% + var(--leave, 0) * 7%);
+  }
+</style>

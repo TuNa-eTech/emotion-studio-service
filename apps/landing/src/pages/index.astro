@@ -5,6 +5,11 @@ import Hero from "../components/Hero.astro";
 import Icon from "../components/Icon.astro";
 import Showcase from "../components/Showcase.astro";
 import Studio from "../components/Studio.astro";
+import PaperCuts from "../components/PaperCuts.astro";
+import PaperSheet from "../components/PaperSheet.astro";
+import PaperSeam from "../components/PaperSeam.astro";
+import "../styles/cinema.css";
+import PaperPassage from "../components/PaperPassage.astro";
 
 const faq = await Promise.all(
   (await getCollection("faq"))
@@ -37,49 +42,80 @@ const commonQuestions = [
   title="Emotion Studio — AI Video Editor for Desktop"
   description="Edit video with AI in Emotion Studio. Describe your changes in chat, refine the cut on a multitrack timeline and export MP4 video up to 4K on your desktop."
 >
-  <Hero />
-  <Studio />
-  <Showcase />
-  <section id="faq" class="container" aria-labelledby="faq-heading">
-    <h2 class="section-heading" id="faq-heading" data-reveal>Frequently asked questions<span class="dot">.</span></h2>
-    <div class="questions">
-      {(faq.length ? faq : commonQuestions).map((question) => (
-        <details data-reveal>
-          <summary>{question.title}<Icon name="chevron" size={24} /></summary>
-          <div class="prose muted">
-            {"Content" in question ? <question.Content /> : <p>{question.answer}</p>}
+  <PaperPassage />
+  <PaperCuts />
+  <div class="cinema">
+    <nav class="chapters" aria-label="Jump to scene">
+      <a href="#top">Introduction</a>
+      <a href="#prompts">Set the scene</a>
+      <a href="#studio">AI editing</a>
+      <a href="#showcase">Showcase</a>
+      <a href="#faq">FAQ</a>
+      <a href="#create">Download</a>
+    </nav>
+    <Hero />
+    <Studio />
+    <Showcase />
+    <section id="faq" class="scene" data-stop aria-labelledby="faq-heading">
+      <div class="frame">
+        <PaperSheet scene="questions" />
+        <div class="container">
+          <h2 class="section-heading" id="faq-heading">Frequently asked questions<span class="dot">.</span></h2>
+          <div class="questions">
+            {(faq.length ? faq : commonQuestions).map((question) => (
+              <details>
+                <summary>{question.title}<Icon name="chevron" size={24} /></summary>
+                <div class="prose muted">
+                  {"Content" in question ? <question.Content /> : <p>{question.answer}</p>}
+                </div>
+              </details>
+            ))}
           </div>
-        </details>
-      ))}
-    </div>
-  </section>
+        </div>
+      </div>
+    </section>
+    <section class="ending scene" id="create" data-stop aria-labelledby="ending-title">
+      <div class="frame">
+        <PaperSeam><PaperSheet scene="harbor" /></PaperSeam>
+        <div class="flight" aria-hidden="true">
+          <svg viewBox="0 0 490 155" fill="none">
+            <path d="M1 114C90 85 239 180 272 96C315-16 166 36 237 103C282 146 386 119 487 32"
+              stroke="#13438b" stroke-dasharray="10 12" stroke-width="3.5" stroke-linecap="round" />
+          </svg>
+          <img src="/paper/plane.webp" width="560" height="361" alt="" loading="lazy" />
+        </div>
+        <div class="container">
+          <h2 class="section-heading" id="ending-title">What will you create<span>?</span></h2>
+          <a href="/download/" data-download><Icon name="download" />Download Emotion Studio</a>
+        </div>
+      </div>
+    </section>
+    <img class="glider" src="/paper/plane.webp" width="560" height="361" alt="" aria-hidden="true" />
+  </div>
 </Base>
 
 <script>
-  const reveal = new IntersectionObserver((entries) => {
-    for (const entry of entries) {
-      if (!entry.isIntersecting) continue;
-      entry.target.classList.add("is-visible");
-      reveal.unobserve(entry.target);
-    }
-  }, { rootMargin: "0px 0px 24px" });
-
-  for (const element of document.querySelectorAll("[data-reveal]")) reveal.observe(element);
+  import "../lib/paper-scroll.ts";
 </script>
 
 <style>
-  section {
+  :global(main.home) { --overlap: clamp(5rem, 8vw, 9rem); }
+  .frame { position: relative; overflow: clip; }
+  .container { position: relative; }
+  #faq .container {
     display: grid;
     grid-template-columns: 32% 1fr;
     gap: 4%;
-    padding-block: clamp(6rem, 11vw, 11rem);
+    padding-block: clamp(7rem, 10vw, 11rem);
   }
 
-  h2 {
+  #faq h2 {
+    translate: calc(-12% * var(--arrive, 0)) 0;
     margin-top: 0.17em;
     font-size: clamp(2.4rem, 4.55vw, 4.5rem);
   }
 
+  .questions { translate: 0 calc(4rem * (var(--arrive, 0) - var(--leave, 0))); }
   details {
     border-bottom: 1px solid var(--line);
   }
@@ -131,11 +167,64 @@ const commonQuestions = [
     from { opacity: .2; transform: translateY(-.45rem); }
   }
 
+  .ending {
+    margin-top: calc(-1 * var(--overlap));
+    --accent: #1254d8;
+    color: #081b38;
+    text-align: center;
+
+  }
+  .ending .frame { min-height: clamp(32rem, 53vw, 58rem); }
+  .ending .container {
+    padding-top: clamp(7rem, 12vw, 14rem);
+    translate: 0 calc(4rem * var(--arrive, 0));
+  }
+  .ending h2 span { color: var(--accent); }
+  .ending [data-download] {
+    text-decoration: none;
+    display: inline-flex;
+    gap: .65em;
+    align-items: center;
+    justify-content: center;
+    border-radius: 2em;
+    background: var(--accent);
+    color: white;
+    box-shadow: 0 3px 0 #063daa;
+    font-size: clamp(.95rem, 1.22vw, 1.3rem);
+    min-height: 3.25em;
+    padding: .75em 1.45em;
+    font-weight: 620;
+    letter-spacing: -.02em;
+    margin-top: 1.7em;
+  }
+  .ending [data-download]:hover { background: #073fb6; }
+  .flight {
+    pointer-events: none;
+    position: absolute;
+    width: 35%;
+    top: 44%;
+    left: -4%;
+    rotate: -6deg;
+    transform: translate3d(calc(-93% * var(--arrive, 0)), calc(80% * var(--arrive, 0)), 0)
+      rotate(calc(16deg * var(--arrive, 0)));
+  }
+  .flight svg { display: block; width: 78%; }
+  .flight img {
+    position: absolute;
+    width: 25%;
+    left: 79%;
+    top: -22%;
+    filter: drop-shadow(.25em .5em .3em #07193945);
+  }
+
   @media (max-width: 52rem) {
-    section {
+    .flight { top: 49%; width: 58%; }
+    .ending h2 { font-size: clamp(1.9rem, 8vw, 3.75rem); }
+    .ending [data-download] { margin-top: 1.2em; }
+    #faq .container {
       grid-template-columns: 100%;
       gap: 1.5rem;
-      padding-block: 4.5rem;
+      padding-block: 6.5rem;
     }
   }
 </style>

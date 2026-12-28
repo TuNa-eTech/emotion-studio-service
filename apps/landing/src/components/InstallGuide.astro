@@ -2,10 +2,40 @@
 import Icon from "./Icon.astro";
 ---
 
-<section data-guide hidden>
-  <button data-back type="button"><Icon name="chevron" size={16} />Back to downloads</button>
-  <p class="muted" data-name></p>
-  <div data-steps></div>
+<section id="install-guide" data-guide hidden aria-labelledby="install-title">
+  <button data-back type="button"><Icon name="chevron" size={18} />Back to downloads</button>
+  <div class="heading">
+    <div>
+      <h2 id="install-title" data-title tabindex="-1"></h2>
+      <p class="muted" data-name></p>
+    </div>
+    <a class="button" data-file><Icon name="download" size={18} /><span>Download</span></a>
+  </div>
+
+  <div class="columns">
+    <div>
+      <div data-steps></div>
+      <details>
+        <summary>Seeing a security warning?</summary>
+        <p>This preview has no verified publisher. Continue only if you trust this official download and its checksum matches.</p>
+        <p>Stop if the file is damaged, malware is detected or your organization blocks it.</p>
+        <p data-os="windows">If SmartScreen only flags an unrecognized app, choose <strong>More info</strong>, then <strong>Run anyway</strong> if available.</p>
+        <p data-os="macos">If Apple can’t verify the developer, try opening the app from Applications first. In <strong>System Settings</strong>, choose <strong>Privacy &amp; Security</strong>, then <strong>Open Anyway</strong> if available. On older Macs, Control-click the app and choose <strong>Open</strong>.</p>
+      </details>
+    </div>
+    <div class="checksum">
+      <div>
+        <span>SHA-256 checksum</span>
+        <button type="button" data-copy aria-label="Copy SHA-256"><Icon name="copy" size={16} />Copy</button>
+      </div>
+      <code tabindex="0"></code>
+      <p role="status" data-feedback></p>
+      <input type="file" hidden />
+      <button type="button" data-verify aria-describedby="local-check">Check downloaded file</button>
+      <p class="muted" id="local-check">Your file stays on this device.</p>
+      <p role="status" data-result></p>
+    </div>
+  </div>
 
   <template data-kind="mac">
     <ol>
@@ -56,130 +86,178 @@ import Icon from "./Icon.astro";
       <li>Double-click the AppImage to open Emotion Studio.</li>
     </ol>
   </template>
-
-  <details>
-    <summary>Seeing a security warning?</summary>
-    <p>This preview has no verified publisher. Continue only if you trust this official download and its checksum matches.</p>
-    <p>Stop if the file is damaged, malware is detected or your organization blocks it.</p>
-    <p data-os="windows">If SmartScreen only flags an unrecognized app, choose <strong>More info</strong>, then <strong>Run anyway</strong> if available.</p>
-    <p data-os="macos">If Apple can’t verify the developer, try opening the app from Applications first. In <strong>System Settings</strong>, choose <strong>Privacy &amp; Security</strong>, then <strong>Open Anyway</strong> if available. On older Macs, Control-click the app and choose <strong>Open</strong>.</p>
-  </details>
-
-  <div class="checksum">
-    <div>
-      <span>SHA-256 checksum</span>
-      <button type="button" data-copy aria-label="Copy SHA-256"><Icon name="copy" size={16} />Copy</button>
-    </div>
-    <code tabindex="0"></code>
-    <p role="status" data-feedback></p>
-    <input type="file" hidden />
-    <button type="button" data-verify aria-describedby="local-check">Check downloaded file</button>
-    <p class="muted" id="local-check">Your file stays on this device.</p>
-    <p role="status" data-result></p>
-  </div>
-  <a class="button" data-file><Icon name="download" size={18} /><span>Download</span></a>
 </section>
 
 <style>
-  /* Hallmark v2 · component · Emotion Studio · hướng dẫn cài đặt */
-  /* Các bước chính hiển thị trước, cảnh báo bảo mật mở theo yêu cầu. */
   section {
+    width: min(90%, 68rem);
+    margin-inline: auto;
+    padding-block: clamp(1.3rem, 3vw, 3rem) clamp(3rem, 5vw, 5rem);
+    color: #fffaef;
     text-align: start;
     line-height: 1.5;
-  }
-
-  [data-name] {
-    font-size: 0.9rem;
-    text-align: center;
-    margin: 0.55rem 0 1.5rem;
+    overflow-wrap: anywhere;
+    --accent: #ff914f;
+    --muted: #bbcae1;
+    --line: #ffffff29;
   }
 
   button, .button {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 0.4rem;
+    gap: .5rem;
     min-height: 2.75rem;
-    font-weight: 550;
+    font-weight: 580;
+    letter-spacing: -.02em;
+    transition: color .18s, background-color .18s, border-color .18s;
   }
 
   [data-back] {
-    position: absolute;
-    top: 0.65rem;
-    left: 1.2rem;
-    font-size: 0.875rem;
+    font-size: .94rem;
     color: var(--muted);
   }
 
-  [data-back] :global(svg) { transform: rotate(90deg); }
+  [data-back] :global(svg) { color: var(--accent); transform: rotate(90deg); }
 
-  ol {
-    padding-left: 1.5rem;
-    margin-block: 1rem;
+  .heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1.25rem;
+    margin: .85rem 0 2rem;
   }
 
-  li { padding-left: 0.25rem; }
-  li + li { margin-top: 0.65rem; }
-  li::marker { color: var(--accent); font-weight: 700; }
-  strong { font-weight: 620; }
+  h2 {
+    font-size: clamp(1.9rem, 3.8vw, 3.15rem);
+    line-height: 1.12;
+    letter-spacing: -.055em;
+    font-weight: 680;
+  }
 
-  details { margin-bottom: 0.6rem; }
+  h2:focus { outline: none; }
+  [data-name] { font-size: .94rem; margin-top: .65rem; }
+
+  .button {
+    flex-shrink: 0;
+    padding: .8rem 1.4rem;
+    border-radius: 2rem;
+    background: #fffaef;
+    color: #081b38;
+  }
+
+  .button:hover { background: var(--accent); border-color: var(--accent); }
+
+  .columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    align-items: start;
+    gap: clamp(2rem, 6vw, 6.5rem);
+  }
+
+  ol {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: clamp(1rem, 1.35vw, 1.125rem);
+    letter-spacing: -.015em;
+  }
+
+  li {
+    position: relative;
+    min-height: 2.2em;
+    padding: .32em 0 .32em 3em;
+  }
+
+  li + li { margin-top: .85em; }
+
+  li::before {
+    content: counter(list-item);
+    position: absolute;
+    inset: 0 auto auto 0;
+    display: grid;
+    place-items: center;
+    width: 2.2em;
+    height: 2.2em;
+    color: var(--accent);
+    font-weight: 660;
+    border: 1px solid #ff914f80;
+    border-radius: 48% 51% 46% 53%;
+    transform: rotate(-5deg);
+  }
+
+  li:nth-child(2)::before { transform: rotate(6deg); }
+  strong { font-weight: 650; }
+
+  details {
+    margin-top: 1.35rem;
+    border-top: 1px solid var(--line);
+  }
 
   summary {
     cursor: pointer;
-    font-size: 0.95rem;
-    font-weight: 550;
-    padding-block: 0.55rem;
+    font-size: .96rem;
+    font-weight: 580;
+    padding-block: .9rem;
   }
+
+  summary::marker { color: var(--accent); }
 
   details p {
     color: var(--muted);
-    margin-bottom: 0.65rem;
-    font-size: 0.9rem;
+    margin-bottom: .7rem;
+    font-size: .94rem;
   }
 
   .checksum {
-    border-top: 1px solid var(--line);
-    font-size: 0.875rem;
-    margin: 1rem 0 1.4rem;
+    border: 1px solid var(--line);
+    border-radius: 1.15rem;
+    padding: .85rem clamp(1rem, 2vw, 1.65rem) 1.4rem;
+    background: #11294a;
+    font-size: .9rem;
   }
 
   .checksum div {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
+    gap: 0 .5rem;
+    font-weight: 620;
+    letter-spacing: -.02em;
   }
+
+  [data-copy] { color: var(--muted); }
 
   code {
     display: block;
-    max-inline-size: 32ch;
-    user-select: all;
+    max-width: 32ch;
+    margin-block: .35rem;
     color: var(--muted);
-    overflow-wrap: anywhere;
+    user-select: all;
+    font-size: .9rem;
+    line-height: 1.65;
   }
 
   [data-verify] {
-    text-decoration: underline;
-    text-underline-offset: 0.2rem;
-    margin-top: 0.3rem;
-  }
-
-  [data-verify]:disabled {
-    color: var(--muted);
-    cursor: progress;
-  }
-
-  :is([data-feedback], [data-result]):not(:empty) {
-    margin-top: 0.5rem;
-    font-weight: 600;
-  }
-
-  .button {
-    border-radius: 2rem;
     width: 100%;
+    border: 1px solid #fffaef85;
+    border-radius: 2rem;
+    margin: 1rem 0 .55rem;
+    padding: .55rem .8rem;
   }
 
-  :is(button, summary):hover { color: var(--accent); }
+  [data-verify]:disabled { color: var(--muted); cursor: progress; }
+  #local-check { font-size: .85rem; text-align: center; }
+  :is([data-feedback], [data-result]):not(:empty) { margin-top: .7rem; font-weight: 600; }
+  :is(button:enabled, summary):hover { color: var(--accent); border-color: var(--accent); }
   :is(button, a, summary, code):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-  :is(button, a):active { transform: translateY(1px); }
+
+  @media (max-width: 50rem) {
+    section { max-width: 36rem; }
+    .heading { flex-direction: column; align-items: start; margin: .65rem 0 1.65rem; }
+    .columns { grid-template-columns: 100%; gap: 1.1rem; }
+    .button { width: 100%; }
+    .checksum div { font-size: .875rem; }
+  }
 </style>

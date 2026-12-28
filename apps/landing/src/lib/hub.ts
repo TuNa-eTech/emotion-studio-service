@@ -20,8 +20,5 @@ export const PLATFORM_NAMES: Record<Platform, string> = {
   "linux-x64": "Linux (x64)",
 };
 
-/** Luôn trỏ tới bản mới nhất, nên ra bản mới không cần build lại landing. */
-export const downloadUrl = (platform: Platform) => `${apiOrigin}/v1/apps/${APP_SLUG}/download/${platform}`;
-
 const date = new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: "Asia/Ho_Chi_Minh" });
 export const formatDate = (value: string) => date.format(new Date(value));

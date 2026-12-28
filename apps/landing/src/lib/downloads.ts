@@ -15,6 +15,13 @@ export function downloadFor(releases: Release[], platform: Platform) {
   return { file, label, previous: release !== releases[0] ? ` (v${release.version})` : "" };
 }
 
+export function installerInfo({ filename, size }: { filename: string; size: number }) {
+  const format = filename.endsWith(".tar.gz") ? "TAR.GZ" : filename.split(".").pop()?.toUpperCase();
+  const unit = size < 1000 ? 0 : size < 1e6 ? 1 : size < 1e9 ? 2 : 3;
+  const amount = (size / 1000 ** unit).toLocaleString("en-US", { maximumFractionDigits: 1 });
+  return `${format} · ${amount} ${["B", "KB", "MB", "GB"][unit]}`;
+}
+
 export function guideFor(platform: string, filename: string) {
   if (platform.startsWith("macos-")) return filename.endsWith(".zip") ? "mac-zip" : "mac";
   if (platform === "windows-x64") return filename.endsWith(".zip") ? "win-zip" : "win";

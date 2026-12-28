@@ -1,0 +1,279 @@
+---
+import Base from "../layouts/Base.astro";
+import Downloads from "../components/Downloads.astro";
+import InstallGuide from "../components/InstallGuide.astro";
+import PaperCuts, { cuts } from "../components/PaperCuts.astro";
+import Showreel from "../components/Showreel.astro";
+import PaperPassage from "../components/PaperPassage.astro";
+---
+
+<Base
+  title="Download Emotion Studio — AI Video Editor"
+  description="Get Emotion Studio for your desktop. Choose a release, follow the installation guide and verify your download on your device."
+>
+  <PaperPassage />
+  <PaperCuts />
+  <div id="downloads">
+    <section class="valley" aria-labelledby="download-title">
+      <div class="landscape" aria-hidden="true">
+        {cuts.slice(0, -1).map((height, i) => (
+          <div class="ribbon" style={`--piece:url(#paper-cut-${i});--index:${i};--dir:${i%2 ? 1 : -1};transform-origin:50% ${(height + cuts[i+1]!) * 50}%`}>
+            <div class="paper"><div class="print"></div></div>
+          </div>
+        ))}
+      </div>
+      <div class="container">
+        <div class="copy">
+          <h1 id="download-title">
+            Download<br />Emotion <span>Studio<svg viewBox="0 0 270 24" aria-hidden="true">
+              <path d="M1 17Q81 -6 266 6l-9 3 12 4Q121 6 6 22l6-4Zm40 5q79-11 181-8Q111 17 33 24Z" />
+            </svg></span>
+          </h1>
+          <p>Create and edit videos with AI on your desktop.</p>
+          <div class="sky">
+            <img class="cloud far" src="/paper/cloud.webp" alt="" width="540" height="180" />
+            <button type="button" data-watch aria-haspopup="dialog" aria-label="Watch the Emotion Studio showreel">
+              <svg viewBox="0 0 80 70" aria-hidden="true">
+                <path d="M2 56C8 53 38 59 44 65 26 61 1 64 2 56ZM18 19C23 13 42 39 51 50 42 46 15 24 18 19ZM58 1C67-2 69 34 69 39 65 35 54 3 58 1Z"/>
+              </svg>
+              <img src="/paper/balloon.webp" width="900" height="1154" alt="" fetchpriority="high" />
+              <span aria-hidden="true">Watch reel</span>
+            </button>
+            <img class="cloud near" src="/paper/cloud.webp" alt="" width="540" height="180" />
+          </div>
+          <Downloads />
+        </div>
+      </div>
+    </section>
+    <InstallGuide />
+  </div>
+  <Showreel />
+</Base>
+
+<style>
+  .valley {
+    --accent: #1254d8;
+    position: relative;
+    display: grid;
+    align-items: center;
+    overflow: clip;
+    isolation: isolate;
+    color: #0a203d;
+    background: var(--bg);
+    min-height: clamp(53vw, 100svh, 74vw);
+    padding-block: max(6.5rem, 7.5vw) max(4rem, 6vw);
+  }
+
+  .landscape, .ribbon, .paper, .print {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  .ribbon { inset-inline: -4.35%; }
+  .landscape {
+    z-index: -1;
+    background: #f8cf89 url(/paper/port.webp) left top / 180% 240% no-repeat;
+    background-blend-mode: multiply;
+  }
+  .print { background: #ffefd4 url("/paper/valley.webp") center / 100% 100% no-repeat; }
+  :global(html:not(.arriving, .departing)) .ribbon + .ribbon { display: none; }
+  :global(html:is(.arriving, .departing)) .paper { clip-path: var(--piece); }
+
+  /* Khi nhấn logo dưới chân trang, giữ nguyên vị trí bức tranh trên giấy.
+     Cắt cả phần nền xanh của hướng dẫn trong khung nhìn, kể cả khi đã cuộn xa. */
+  :global(.departing) .landscape { mask-image: none; background: none; }
+  :global(.departing) .ribbon { position: fixed; }
+  :global(.departing) .paper { background: var(--bg); }
+  :global(.departing) .print {
+    top: var(--valley-top);
+    height: var(--valley-height);
+    mask-image: var(--edge);
+  }
+  :global(.departing #install-guide), :global(.departing footer) { position: relative; }
+
+  .container {
+    padding-left: 2%;
+    pointer-events: none;
+  }
+
+  .copy {
+    width: min(42vw, 44rem);
+    pointer-events: auto;
+  }
+
+  h1 {
+    font-size: min(5.15vw, 5.5rem);
+    line-height: 1.015;
+    letter-spacing: -.062em;
+    font-weight: 760;
+    white-space: nowrap;
+    margin-left: -.05em;
+  }
+
+  h1 span {
+    position: relative;
+    display: inline-block;
+    color: var(--accent);
+    font-weight: 800;
+    transform: rotate(-3deg) skewX(-9deg);
+  }
+
+  h1 svg {
+    position: absolute;
+    left: -4%;
+    width: 113%;
+    top: 96%;
+    fill: currentColor;
+  }
+
+  .container p {
+    color: #273952;
+    font-weight: 480;
+    letter-spacing: -.023em;
+    font-size: clamp(1rem, 1.38vw, 1.45rem);
+    line-height: 1.45;
+    margin-block: 1.55em 1.7em;
+    text-wrap: balance;
+  }
+
+  .sky {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+
+  [data-watch] {
+    position: absolute;
+    top: 45%;
+    left: 71%;
+    translate: -50% -50%;
+    width: min(32vw, 49svh);
+    border-radius: 48%;
+    pointer-events: auto;
+    filter: drop-shadow(5px 12px 7px #051d473f);
+  }
+
+  [data-watch] svg {
+    position: absolute;
+    width: 17%;
+    left: 1%;
+    top: 3%;
+    fill: var(--accent);
+  }
+  [data-watch] span {
+    position: absolute;
+    top: 51%;
+    left: 50%;
+    translate: -50% 0;
+    background: #fffaef;
+    padding: .34em 1em;
+    font-weight: 640;
+    letter-spacing: -.03em;
+    border-radius: 2rem;
+    opacity: 0;
+    white-space: nowrap;
+    transition: opacity .16s;
+  }
+  [data-watch]:is(:hover,:focus-visible) span { opacity: 1; }
+  [data-watch]:focus-visible { outline: 3px dashed #fff; }
+  [data-watch] img { display: block; transition: transform .55s var(--ease-out); }
+
+  .cloud {
+    position: absolute;
+    filter: drop-shadow(2px 6px 3px #08295038);
+  }
+
+  .far { width: 12%; right: 1%; top: 32%; scale: -1 1; }
+  .near { width: 14%; left: 51%; top: 51%; }
+
+  @media (prefers-reduced-motion: no-preference) {
+    @supports (animation-timeline: view()) {
+      .sky {
+        animation: lift linear both;
+        animation-timeline: view();
+        animation-range: exit 0% exit 100%;
+      }
+    }
+    [data-watch]:is(:hover,:focus-visible) img { transform: scale(1.055) rotate(4deg); }
+    [data-watch] { animation: float 7s ease-in-out infinite alternate; }
+    .far { animation: drift 18s ease-in-out infinite alternate; }
+    .near { animation: drift 13s -8s ease-in-out infinite alternate-reverse; }
+    h1 svg { animation: draw .54s .18s var(--ease-out) backwards; }
+    .container { animation: arrive .5s var(--ease-out) backwards; }
+  }
+
+  @keyframes lift { to { translate: 7% -22%; } }
+  @keyframes draw { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+  @keyframes arrive { from { opacity: 0; } }
+  @keyframes drift { from { transform: translateX(-20%); } to { transform: translateX(14%); } }
+  @keyframes float {
+    from { transform: translate(-2%, 2%) rotate(-5deg); }
+    to { transform: translate(3%, -3%) rotate(2deg); }
+  }
+
+  @media (max-width: 64rem) {
+    .valley { min-height: clamp(65vw, 100svh - 10rem, 100vw); }
+    .container { padding-left: 0; }
+    .copy { width: 49vw; }
+    h1 { font-size: 6vw; }
+    .near { left: 55%; }
+    [data-watch] { width: 37vw; left: 74%; }
+  }
+
+  @media (max-width: 50rem), (max-aspect-ratio: 4/5) {
+    .valley {
+      --space: clamp(13rem, 63vw, 21rem);
+      --nav: clamp(5.4rem, 10svh, 7.5rem);
+      --horizon: calc(var(--nav) + min(20.5vw, 8.12rem) + 3rem);
+      min-height: 100svh;
+      padding-block: var(--nav) 2rem;
+      align-items: start;
+    }
+    .landscape {
+      height: calc(var(--horizon) + var(--space) + 15rem);
+      --edge: linear-gradient(black 88%, transparent);
+      mask-image: var(--edge);
+    }
+    .print {
+      background-size: 188% 100%;
+      background-position: right bottom;
+    }
+    .print::before {
+      content: "";
+      position: absolute;
+      inset: -2.5rem 0 auto;
+      height: calc(var(--horizon) + 4.9rem);
+      background: url("/paper/valley.webp") left top / 265% auto;
+      clip-path: url(#page-edges);
+    }
+    .copy { width: min(100%, 34rem); margin-inline: auto; }
+    .container { text-align: center; }
+    h1 { font-size: min(10.1vw, 4rem); }
+    .container p { font-size: clamp(.92rem, 3vw, 1.12rem); margin-block: 1.18em 0; }
+    .sky { position: relative; height: var(--space); }
+    [data-watch] { width: min(46%, 14rem); left: 53%; top: 51%; }
+    [data-watch] svg { fill: #fffaef; top: 10%; left: -4%; }
+    .near { left: 0; top: 60%; width: 31%; }
+    .far { top: 24%; right: 0; width: 24%; }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    :global(.arriving) {
+      h1, .copy > p, .copy :global(.ticket) { animation: unfold .58s .74s var(--ease-out) backwards; }
+      .copy > p { animation-delay: .83s; }
+      .copy :global(.ticket) { animation-delay: .96s; }
+      h1 svg { animation-delay: 1s; }
+      .sky { animation: rise .98s .58s cubic-bezier(.21,.77,.26,1) backwards; }
+      .far { animation: drift 18s infinite alternate, blow-in .8s .59s var(--ease-out) backwards; }
+      .near { animation: drift 13s -8s infinite alternate-reverse, blow-in .96s .71s var(--ease-out) backwards; }
+    }
+  }
+  @keyframes unfold {
+    from { translate: -48vw 8vh; rotate: -10deg; opacity: 0; }
+    75% { translate: .55vw -.25vh; rotate: 1deg; }
+  }
+  @keyframes rise {
+    from { translate: 22vw 92vh; rotate: 18deg; scale: .76; }
+    75% { translate: -1vw -2.5vh; rotate: -3deg; }
+  }
+  @keyframes blow-in { from { translate: -36vw 5vh; } }
+</style>

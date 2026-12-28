@@ -1,0 +1,120 @@
+/* Tách riêng từng lớp của khung hình cũ để xé và thả theo nhịp. */
+@media (prefers-reduced-motion: no-preference) {
+  .departing header { view-transition-name: masthead; }
+  .departing .frame.on:not([inert]) :is(.copy, .flight + .container) { view-transition-name: lettering; }
+  .departing .frame.on .whale { view-transition-name: whale; }
+  .departing .frame.on .tide { view-transition-name: sea; }
+  .departing .frame.on .transport { view-transition-name: controls; }
+  .departing .frame.on .flight img { view-transition-name: plane; }
+  .departing footer { view-transition-name: credits; }
+  .departing.balloon-visible .valley [data-watch] { view-transition-name: balloon; }
+  .departing .valley .near { view-transition-name: near-cloud; }
+  .departing .valley .far { view-transition-name: far-cloud; }
+  .departing .valley h1 { view-transition-name: lettering; }
+  .departing .valley .copy > p { view-transition-name: caption; }
+  .departing .ticket { view-transition-name: ticket; }
+  .departing [data-guide]:not([hidden]) { view-transition-name: guide; }
+
+  .arriving::view-transition-group(*) { animation: none; }
+  .arriving::view-transition-image-pair(*) { isolation: isolate; }
+  .arriving::view-transition-old(*), .arriving::view-transition-new(*) {
+    mix-blend-mode: normal;
+    animation: none;
+  }
+  .arriving::view-transition-old(root) {
+    z-index: 1;
+    animation: shed .25s ease-in both;
+  }
+  .arriving::view-transition-group(balloon),
+  .arriving::view-transition-group(near-cloud),
+  .arriving::view-transition-group(far-cloud),
+  .arriving::view-transition-group(ticket),
+  .arriving::view-transition-group(guide),
+  .arriving::view-transition-group(caption),
+  .arriving::view-transition-group(whale),
+  .arriving::view-transition-group(sea),
+  .arriving::view-transition-group(plane),
+  .arriving::view-transition-group(controls),
+  .arriving::view-transition-group(credits),
+  .arriving::view-transition-group(masthead),
+  .arriving::view-transition-group(lettering) { z-index: 2; }
+  .arriving::view-transition-old(masthead) { animation: lift-nav .31s ease-in both; }
+  .arriving::view-transition-old(lettering) { animation: peel-type .48s ease-in both; }
+  .arriving::view-transition-old(whale) { animation: breach .68s ease-in both; }
+  .arriving::view-transition-old(plane) { animation: take-flight .72s ease-in both; }
+  .returning::view-transition-old(balloon) { animation: drift-away .74s ease-in both; }
+  .returning::view-transition-old(near-cloud) { animation: scatter .5s ease-in both; }
+  .returning::view-transition-old(far-cloud) { animation: scatter .66s .07s ease-in both; }
+  .returning::view-transition-old(ticket) { animation: fold-away .47s ease-in both; }
+  .returning::view-transition-old(caption) { animation: peel-type .4s .08s ease-in both; }
+  .returning::view-transition-old(lettering) { animation-delay: .16s; }
+  .returning::view-transition-old(guide) { animation: fold-away .48s ease-in both; }
+  .arriving::view-transition-old(sea),
+  .arriving::view-transition-old(controls),
+  .arriving::view-transition-old(credits) { animation: plunge .46s ease-in both; }
+
+  /* Xé so le hai phía, mỗi dải đến sau dải trước 105 ms. */
+  .arriving::view-transition-old(cut-0) { animation: rip .68s .02s both; }
+  .arriving::view-transition-old(cut-1) { animation: rip .68s .125s both; --dir: -1; }
+  .arriving::view-transition-old(cut-2) { animation: rip .68s .23s both; }
+  .arriving::view-transition-old(cut-3) { animation: rip .68s .335s both; --dir: -1; }
+  .arriving::view-transition-old(cut-4) { animation: rip .68s .44s both; }
+  /* Trên đường về, mảnh đi đầu rời khung về bên trái. Biển ghép từ dưới lên. */
+  .returning::view-transition-old(cut-0),
+  .returning::view-transition-old(cut-2),
+  .returning::view-transition-old(cut-4) { --dir: -1; }
+  .arriving.returning::view-transition-old(cut-1),
+  .arriving.returning::view-transition-old(cut-3) { --dir: 1; }
+
+  .arriving .valley .ribbon, .returning .hero .piece.day {
+    animation: dock .76s calc(.21s + var(--order, var(--index)) * .105s) cubic-bezier(.28,.05,.22,1) backwards;
+  }
+  .returning .hero .piece.day { --dir: 1; --order: calc(4 - var(--index)); }
+  .returning .hero .piece.day:nth-child(even) { --dir: -1; }
+
+  /* Tách riêng để trình duyệt chưa biết ::view-transition-old vẫn hiểu các quy tắc này. */
+  .manual-exit body header.home { animation: lift-nav .31s ease-in both; }
+  .manual-exit .frame.on :is(.copy, .flight + .container) { animation: peel-type .48s ease-in both; }
+  .manual-exit .whale { animation: breach .68s ease-in both; }
+  .manual-exit .flight img { animation: take-flight .7s ease-in both; }
+  .manual-exit :is(.tide, .transport, footer) { animation: plunge .46s ease-in both; }
+  .manual-exit .piece { animation: rip .47s calc(var(--index) * .05s) both; }
+  .manual-exit .piece:nth-child(even) { --dir: -1; }
+
+  .manual-exit .valley .ribbon { animation: rip .47s calc((4 - var(--index)) * .05s) both; }
+  .manual-exit.balloon-visible .valley .sky { animation: drift-away .68s ease-in both; }
+  .manual-exit .valley :is(h1, .copy > p) { animation: peel-type .48s .09s both; }
+  .manual-exit .ticket { animation: fold-away .47s ease-in both; }
+  .manual-exit [data-guide] { animation: fold-away .48s ease-in both; }
+
+  .arriving header.home { animation-delay: .78s; }
+}
+@keyframes rip {
+  0% { translate: 0; }
+  21% { translate: calc(3vw * var(--dir, 1)) -2vh; rotate: calc(1.8deg * var(--dir, 1)); filter: drop-shadow(0 5px #fff3d5) drop-shadow(0 8px 5px #17315352); }
+  55% { translate: calc(47vw * var(--dir, 1)) 4vh; rotate: calc(-6deg * var(--dir, 1)); filter: drop-shadow(0 6px #fff6e3) drop-shadow(0 14px 8px #11244252); }
+  100% { translate: calc(118vw * var(--dir, 1)) -6vh; rotate: calc(8deg * var(--dir, 1)); }
+}
+@keyframes shed { to { opacity: 0; } }
+@keyframes lift-nav { to { translate: 0 -120%; } }
+@keyframes peel-type { to { translate: -85vw 4vh; rotate: -7deg; opacity: 0; } }
+@keyframes breach { 26% { rotate: -8deg; } to { translate: -38vw -95vh; rotate: -19deg; } }
+@keyframes plunge { to { translate: 12vw 80vh; rotate: 9deg; } }
+@keyframes take-flight {
+  32% { translate: 12vw -14vh; rotate: -12deg; }
+  to { translate: 110vw -21vh; rotate: 22deg; }
+}
+@keyframes drift-away {
+  24% { translate: -1vw -3vh; rotate: -5deg; }
+  to { translate: 26vw 100vh; rotate: 21deg; scale: .74; }
+}
+@keyframes scatter { to { translate: 108vw -8vh; rotate: 6deg; } }
+@keyframes fold-away {
+  23% { translate: 1.5vw -1vh; rotate: -2deg; }
+  to { translate: -128vw 16vh; rotate: 14deg; opacity: 0; }
+}
+@keyframes dock {
+  from { transform: translate3d(calc(var(--dir) * 112%), 4vh, 0) rotate(calc(var(--dir) * 9deg)); }
+  48% { transform: translate3d(calc(var(--dir) * 36vw), -3vh, 0) rotate(calc(var(--dir) * -4deg)) scale(1.05); filter: drop-shadow(0 5px #fff5df) drop-shadow(0 10px 6px #142e5073); }
+  to { transform: none; filter: none; }
+}

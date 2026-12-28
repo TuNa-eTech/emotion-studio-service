@@ -25,7 +25,7 @@ flowchart LR
 
 **CMS** là SPA. Worker của nó chỉ chuyển `/api/*` sang `Admin`, nên trình duyệt chỉ nói chuyện với một tên miền và không cần CORS.
 
-**Landing** là HTML tĩnh. Hộp tải ứng dụng và trang lịch sử phiên bản đọc thêm danh sách công bố trực tiếp từ API. Blog và FAQ vẫn lấy nội dung khi build.
+**Landing** là HTML tĩnh. Trang tải ứng dụng `/download/` và trang lịch sử phiên bản đọc thêm danh sách công bố trực tiếp từ API. Blog và FAQ vẫn lấy nội dung khi build.
 
 ## Bên trong API
 
@@ -86,7 +86,9 @@ Nội dung JSON theo schema `GitHubRelease` gồm `tag` dạng `v1.2.3`, `change
 
 Từ bản 0.1.1, Windows dùng bộ cài `.exe` theo tài khoản người dùng và Ubuntu 24.04 x64 dùng gói `.deb`. Liên kết trực tiếp tới ZIP và TAR.GZ của bản 0.1.0 vẫn hoạt động. Mỗi phiên bản chỉ có một file cho mỗi nền tảng.
 
-Hộp tải trên landing dùng `file.url` cố định của file đang hiển thị, kể cả khi phải dùng dữ liệu lúc build vì API tạm lỗi. Trang hướng dẫn giữ nguyên tên file, liên kết và SHA-256 của lần chọn đó. Nếu API trả về danh sách mới không còn đúng file đã chọn, trang dừng kiểm tra file và quay lại danh sách để người dùng chọn lại. Đường dẫn `/download/{platform}` vẫn dành cho các liên kết luôn trỏ tới bản mới nhất, không dùng kèm với mã SHA-256 cố định.
+Trình duyệt nhận diện hệ điều hành và kiến trúc CPU tại chỗ để đưa bản cài phù hợp lên đầu trang tải. Nếu chưa xác định được chip, trang để người dùng chọn. Các nền tảng khác vẫn hiện trong danh sách, chỉ có nút tải khi có tệp đã công bố hợp lệ.
+
+Trang tải trên landing dùng `file.url` cố định của file đang hiển thị, kể cả khi phải dùng dữ liệu lúc build vì API tạm lỗi. Phần hướng dẫn ngay dưới danh sách giữ nguyên tên file, liên kết và SHA-256 của lần chọn đó. Nếu API trả về danh sách mới không còn đúng file đã chọn, trang dừng kiểm tra file và quay lại danh sách để người dùng chọn lại. Đường dẫn `/download/{platform}` vẫn dành cho các liên kết luôn trỏ tới bản mới nhất, không dùng kèm với mã SHA-256 cố định.
 
 Người dùng có thể so khớp file trong trình duyệt mà không tải file lên máy chủ. Trình duyệt so dung lượng trước khi đọc file rồi dùng Web Crypto tính SHA-256. Với file trên 256 MiB, trang hướng dẫn so mã thủ công vì Web Crypto cần nạp toàn bộ file vào bộ nhớ. Mã trùng chỉ xác nhận nội dung khớp với bản đã công bố. Xem hướng dẫn cảnh báo của [Apple](https://support.apple.com/en-us/102445) và [Microsoft](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation).
 

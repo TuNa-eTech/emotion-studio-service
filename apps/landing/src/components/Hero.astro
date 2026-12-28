@@ -1,153 +1,153 @@
 ---
 import Icon from "./Icon.astro";
-
-const clips = ["sun", "peak", "drive", "orbit"];
+import Showreel from "./Showreel.astro";
+import PaperFilm from "./PaperFilm.astro";
 ---
 
-<section class="hero" aria-label="Emotion Studio">
-  <div class="picture">
-    <video
-      aria-label="Showreel featuring a volcanic sunset, an icy fjord, a night drive and a journey into space"
-      poster="/reel/sun.webp"
-      src="/showreel.mp4"
-      preload="none"
-      playsinline
-      muted
-    ></video>
-  </div>
-
-  <div class="intro container">
-    <h1><span class="line">Edit video</span> <span class="line">with <em>AI</em><span class="dot">.</span></span></h1>
-    <p>Tell AI what to change. Refine the cut on your timeline and export in 4K, right on your desktop.</p>
-    <div class="actions">
-      <a href="#studio">Explore Studio <Icon name="diagonal" /></a>
-      <button data-watch>Watch reel <Icon name="play" /></button>
+<section class="hero scene" data-stop aria-labelledby="headline">
+  <div class="story frame">
+    <div class="drawing">
+      <div class="copy container">
+        <div class="intro">
+          <h1 id="headline">
+            Create &amp; edit<br />
+            video with <span class="ink">AI<svg viewBox="0 0 170 39" aria-hidden="true">
+              <path d="M1 27C43 10 115 0 163 7l-6 3 11 3C102 14 45 21 7 33l4-5Zm31 4c29-8 85-18 119-16C89 24 65 26 25 37Z"/>
+            </svg></span>
+          </h1>
+          <p>Turn a prompt into a first cut. Refine every frame on your desktop timeline and export in 4K.</p>
+          <div class="actions">
+            <a href="#prompts">Try a prompt <Icon name="diagonal" /></a>
+            <button data-watch aria-haspopup="dialog"><Icon name="play" size={18} /> Watch reel</button>
+          </div>
+        </div>
+        <div class="prompts" inert>
+          <h2 class="section-heading" tabindex="-1">Set the scene<span>.</span></h2>
+          <p>Pick a sample prompt to preview the edit.</p>
+          <div class="choices" role="group" aria-label="Sample AI prompts">
+            {["Start with a paper sea and a sailboat.", "Add a whale flying over the waves.", "Turn day into a starry night."].map((prompt, i) => (
+              <button data-prompt aria-pressed={i === 2}><span>0{i+1}</span>{prompt}<Icon name="check" /></button>
+            ))}
+          </div>
+          <a href="#studio">Try AI editing <Icon name="diagonal" size={18} /></a>
+        </div>
+      </div>
+      <PaperFilm />
     </div>
   </div>
-
-  <div class="player container" role="group" aria-label="Showreel controls">
-    <button class="toggle" aria-label="Play" aria-pressed="false">
-      <Icon name="play" size={22} /><Icon name="pause" size={22} />
-    </button>
-    <div class="clock"><span data-time>00:00</span> / 00:20</div>
-    <div class="timeline">
-      <div aria-hidden="true" class="ruler"></div>
-      <div class="clips" aria-hidden="true">
-        {clips.map((clip) => (
-          <div class="clip" data-thumb={`/reel/${clip}-thumb.webp`} style={`background-image: url('/reel/${clip}-thumb.webp')`}></div>
-        ))}
-      </div>
-      <div class="playhead"></div>
-      <div class="scrub-preview" aria-hidden="true">
-        <img alt="" src="/reel/sun-thumb.webp" width="100" height="64" />
-        <span>00:00</span>
-      </div>
-      <input aria-label="Seek through the showreel" type="range" min="0" max="20" step="0.05" value="0" aria-valuetext="0 seconds" />
-    </div>
-    <button class="expand" aria-label="Full screen" aria-pressed="false">
-      <Icon name="expand" size={26} /><Icon name="shrink" size={26} />
-    </button>
-    <p hidden role="alert">Playback unavailable. <a href="/showreel.mp4">Open the video</a></p>
-  </div>
+  <div id="prompts" aria-hidden="true"></div>
 </section>
+
+<Showreel />
 
 <style>
   .hero {
+    --ink: #0a203d;
+    --blue: #1254d8;
+    --accent: var(--blue);
+    --stage: clamp(max(35rem, 47vw), 100svh - 7rem, 60vw);
+    --travel: clamp(17rem, 62svh, 48rem);
     position: relative;
-    isolation: isolate;
-    display: grid;
-    grid-template-rows: 1fr auto;
-    min-height: 100vh;
-    min-height: 100svh;
-    padding: clamp(6.5rem, 7vw, 8rem) 0 clamp(2rem, 4.3svh, 4rem);
-    color: white;
-    background: var(--bg);
+    color: var(--ink);
   }
 
-  .picture, .picture::after, video {
-    position: absolute;
-    inset: 0;
-  }
-
-  .picture {
-    z-index: -1;
-    overflow: hidden;
-  }
-
-  video {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    object-position: 78% 34%;
-  }
-
-  .picture::after {
+  .hero::after {
     content: "";
-    background: linear-gradient(180deg, #030710a1, transparent 22%, transparent 68%, #06080b7d 81%, var(--bg)),
-      linear-gradient(90deg, #03091287, #03091240 40%, transparent 67%);
+    display: block;
+    height: var(--travel);
+  }
+  .story { position: sticky; top: 0; }
+  .drawing { position: relative; }
+  .story:has(:global(.expanded)) { z-index: 3; }
+  #prompts { position: absolute; top: var(--travel); }
+  .copy {
+    position: absolute;
+    z-index: 1;
+    inset: 0 0 auto;
+    height: var(--stage);
+    padding: 0 0 1% 2%;
+    display: grid;
+    align-items: center;
+    justify-items: start;
+    pointer-events: none;
   }
 
-  .intro {
-    align-self: center;
-    padding: clamp(3rem, 6svh, 6rem) 0 clamp(4.5rem, 9svh, 8rem) 2%;
+  .copy > div {
+    grid-area: 1 / 1;
+    pointer-events: auto;
   }
+
+  .copy [inert] { opacity: 0; pointer-events: none; }
+  .hero:not(.ready)::after { display: none; }
 
   h1 {
-    margin-left: -0.052em;
-    font-size: clamp(4rem, min(8.2vw, 14svh), 9rem);
-    font-weight: 705;
-    letter-spacing: -0.069em;
-    line-height: 0.97;
-    text-wrap: nowrap;
+    margin-left: -.055em;
+    font-size: clamp(3.4rem, 6.34vw, 7.5rem);
+    line-height: 1.015;
+    letter-spacing: -.058em;
+    word-spacing: .016em;
+    font-weight: 750;
+    white-space: nowrap;
   }
 
-  .line {
-    display: block;
+  .ink {
+    display: inline-block;
+    position: relative;
+    color: var(--blue);
+    font-weight: 810;
+    letter-spacing: -.055em;
+    transform: rotate(-5deg) skewX(-9deg);
   }
 
-  em {
-    font: italic 400 1.17em/0.8 "Times New Roman", Times, serif;
-    letter-spacing: -0.066em;
-    margin-left: 0.02em;
+  .ink svg {
+    position: absolute;
+    width: 143%;
+    left: -19%;
+    top: 88%;
+    fill: currentColor;
   }
 
-  .dot {
-    margin-left: 0.012em;
-  }
-
-  .intro p {
-    max-width: 24em;
-    margin-top: clamp(1.3rem, 2vw, 2.3rem);
-    font-size: clamp(1.04rem, 1.47vw, 1.6rem);
-    font-weight: 430;
-    line-height: 1.47;
-    letter-spacing: -0.026em;
+  .copy p {
+    width: min(38vw, 25em);
+    margin-top: clamp(1.6rem, 2.3vw, 2.6rem);
+    font-size: clamp(1rem, 1.37vw, 1.45rem);
+    line-height: 1.52;
+    font-weight: 475;
+    color: #273952;
+    letter-spacing: -.023em;
     text-wrap: balance;
-    text-shadow: 0 1px 10px #0005;
   }
 
   .actions {
-    margin-top: clamp(1.8rem, 2.7vw, 3rem);
     display: flex;
-    flex-wrap: wrap;
-    gap: clamp(0.85rem, 1.6vw, 1.8rem);
-    font-size: clamp(0.95rem, 1.42vw, 1.45rem);
-    line-height: 1.25;
+    gap: clamp(.65rem, 1vw, 1.35rem);
+    margin-top: clamp(1.6rem, 2.25vw, 2.4rem);
+    font-size: clamp(.95rem, 1.19vw, 1.25rem);
   }
 
   .actions :is(a, button) {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 0.65em;
-    min-height: 3.05rem;
-    padding: 0.87em 1.55em;
+    padding: 0 1.48em;
+    min-height: 3.22em;
     border-radius: 999px;
-    border: 1.5px solid #fffffff0;
-    font-weight: 590;
-    letter-spacing: -0.025em;
+    font-weight: 620;
+    gap: .6em;
+    letter-spacing: -.025em;
+    transition: transform .2s, background-color .2s;
+  }
+
+  .actions a {
+    background: var(--blue);
+    color: white;
     text-decoration: none;
-    transition: color 180ms, background 180ms, transform 180ms;
+    box-shadow: 0 3px 0 #063daa;
+  }
+
+  .actions button {
+    border: 1.5px solid currentColor;
+    background: #fff9ea5c;
   }
 
   .actions :global(svg) {
@@ -156,443 +156,108 @@ const clips = ["sun", "peak", "drive", "orbit"];
     stroke-width: 2.2;
   }
 
-  .actions a {
-    background: white;
-    color: #080b0e;
-    font-weight: 650;
-  }
+  .actions a:hover { background: #073fb6; transform: translateY(-2px); }
+  .actions button:hover { background: #fffdf5; transform: translateY(-2px); }
+  .actions :is(a, button):active { transform: translateY(1px); }
 
-  .actions button {
-    background: #0b101937;
-    backdrop-filter: blur(10px);
-  }
-
-  @media (hover: hover) {
-    .actions a:hover {
-      transform: translateY(-2px);
-      background: #e7ebf0;
-    }
-
-    .actions button:hover, .toggle:hover {
-      color: var(--bg);
-      background: white;
-    }
-
-    .expand:hover {
-      transform: scale(1.1);
-    }
-  }
-
-  .player {
-    position: relative;
-    display: grid;
-    grid-template-columns: auto auto 1fr auto;
+  .prompts h2 { font-size: clamp(2.35rem, 4.75vw, 5.5rem); outline: none; }
+  .prompts span { color: var(--blue); }
+  .prompts p { margin-top: .8em; font-size: clamp(1rem, 1.26vw, 1.3rem); }
+  .prompts { font-size: clamp(.875rem, 1.13vw, 1.25rem); }
+  .choices { display: grid; gap: .55em; margin: 1.2em 0; }
+  .choices button {
+    display: flex;
+    gap: .95em;
     align-items: center;
-    gap: clamp(1rem, 1.55vw, 1.85rem);
+    text-align: left;
+    line-height: 1.35;
+    padding: .88em 1em;
+    border: 1px solid #081b3840;
+    border-radius: .8em;
+    font-weight: 535;
+    background: #fff9eb99;
+    letter-spacing: -.02em;
+    transition: border-color .18s, transform .18s;
   }
-
-  .toggle, .expand {
-    display: grid;
-    place-items: center;
-    width: clamp(2.75rem, 3.1vw, 3.25rem);
-    aspect-ratio: 1;
-    transition: transform 180ms ease, color 180ms ease, background 180ms ease;
-  }
-
-  .toggle {
-    border: 1.5px solid white;
-    border-radius: 50%;
-  }
-
-  .player [aria-pressed="false"] :global(svg:last-child),
-  .player [aria-pressed="true"] :global(svg:first-child) {
-    display: none;
-  }
-
-  .clock {
-    font-size: clamp(0.8rem, 0.96vw, 1rem);
-    font-weight: 500;
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-    color: #ffffffbc;
-  }
-
-  .clock span {
-    color: white;
-  }
-
-  .timeline {
-    position: relative;
-    padding-top: clamp(1.6rem, 2vw, 2.05rem);
-  }
-
-  .ruler {
-    position: absolute;
-    inset: 0 0 auto;
-    height: 0.7rem;
-    background: repeating-linear-gradient(90deg, #fffd 0 1px, transparent 1px 6.25%),
-      repeating-linear-gradient(90deg, #fffc 0 1px, transparent 1px 1.25%) bottom / 100% 48% no-repeat;
-    border-right: 1px solid #fffd;
-  }
-
-  .clips {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 0.4rem;
-    height: clamp(3rem, 4.2vw, 4.7rem);
-  }
-
-  .clip {
-    background-size: 33.333% 100%;
-    background-position: left center;
-    border-radius: 0.55rem;
-    box-shadow: inset 0 0 0 1px #ffffff42;
-    transition: filter 150ms;
-  }
-
-  .clip:first-child {
-    background-size: 25% 100%;
-  }
-
-  .timeline:hover .clip {
-    filter: brightness(1.1);
-  }
-
-  .clip.active {
-    box-shadow: inset 0 0 0 1.5px #ffffffcf;
-  }
-
-  .scrub-preview {
-    position: absolute;
-    left: clamp(3.5rem, var(--scrub, 0%), 100% - 3.5rem);
-    bottom: calc(100% + 1.1rem);
-    transform: translate(-50%, .5rem) scale(.94);
-    width: 7rem;
-    opacity: 0;
-    pointer-events: none;
-    border: 1px solid #ffffff80;
-    border-radius: .65rem;
-    overflow: hidden;
-    box-shadow: 0 8px 28px #0008;
-    transition: transform .23s var(--ease-out), opacity .18s;
-  }
-
-  .scrub-preview img {
-    display: block;
-    width: 100%;
-    height: 4.8rem;
-    object-fit: cover;
-  }
-
-  .scrub-preview span {
-    position: absolute;
-    inset: auto 0 0;
-    text-align: center;
-    background: linear-gradient(transparent, #000e);
-    padding: .75rem 0 .2rem;
-    font-size: .75rem;
-    font-weight: 560;
-    font-variant-numeric: tabular-nums;
-  }
-
-  @media (hover: hover) and (pointer: fine) {
-    .timeline:has(input:hover) .scrub-preview {
-      opacity: 1;
-      transform: translate(-50%, 0) scale(1);
-    }
-  }
-
-  .playhead {
-    position: absolute;
-    top: -0.45rem;
-    bottom: -0.35rem;
-    left: var(--progress, 0%);
-    width: 2px;
-    transform: translateX(-50%);
-    background: var(--accent);
-    box-shadow: 0 0 4px #0007;
-  }
-
-  .playhead::before {
-    content: "";
-    position: absolute;
-    width: 0.8rem;
-    height: 1rem;
-    top: -0.3rem;
-    left: 50%;
-    transform: translateX(-50%);
-    background: var(--accent);
-    clip-path: polygon(0 0, 100% 0, 100% 65%, 50% 100%, 0 65%);
-  }
-
-  input {
-    position: absolute;
-    appearance: none;
-    inset: 0;
-    cursor: ew-resize;
-    width: 100%;
-    height: 100%;
-    margin: 0;
-    opacity: 0;
-  }
-
-  /* Đồng bộ điểm tua của thanh trượt với vị trí con trỏ trên dải hình. */
-  input::-webkit-slider-thumb {
-    appearance: none;
-    width: 2px;
-    height: 100%;
-  }
-
-  input::-moz-range-thumb {
-    width: 2px;
-    border: 0;
-  }
-
-  .timeline:has(:focus-visible) {
-    outline: 2px solid white;
-    outline-offset: 5px;
-  }
-
-  [role="alert"] {
-    position: absolute;
-    bottom: 100%;
-    right: 0;
-    padding: 0.5em 1em;
-    margin-bottom: 1.4rem;
-    border-radius: 0.5rem;
-    background: var(--surface);
-    font-size: 0.9rem;
-  }
-
-  @media (max-width: 68rem) {
-    .clip, .clip:first-child {
-      background-size: 50% 100%;
-    }
-
-    .intro p {
-      max-width: min(45vw, 23.5em);
-    }
-  }
-
-  @media (max-width: 64rem) and (orientation: portrait), (max-width: 40rem) {
-    .hero {
-      padding-top: clamp(16rem, 39svh, 31rem);
-    }
-
-    .picture {
-      bottom: auto;
-      height: 63%;
-    }
-
-    video {
-      object-position: 86% 35%;
-    }
-
-    .picture::after {
-      background: linear-gradient(180deg, #030710a6, transparent 23%, transparent 43%, #06080b69 61%, var(--bg) 95%);
-    }
-
-    .intro {
-      padding: 0.8rem 0 3.1rem 1%;
-    }
-
-    h1 {
-      font-size: clamp(3.1rem, 15.6vw, 6rem);
-      text-shadow: 0 1px 20px #0004;
-    }
-
-    .intro p {
-      max-width: 24em;
-      margin-top: 1.1rem;
-      font-size: clamp(1rem, 3.6vw, 1.17rem);
-      text-wrap: balance;
-    }
-
-    .actions {
-      margin-top: 1.5rem;
-      font-size: clamp(0.83rem, 3.6vw, 1.08rem);
-      gap: 0.6rem;
-    }
-
-    .actions :is(a, button) {
-      padding: 0.86em 1.02em;
-      gap: 0.35em;
-      min-height: 2.9rem;
-    }
-
-    .player {
-      grid-template-columns: auto 1fr auto;
-      gap: 0.75rem;
-    }
-
-    .clock {
-      position: absolute;
-      bottom: calc(100% + 0.85rem);
-      right: 0;
-      font-size: 0.75rem;
-    }
-
-    .timeline {
-      padding-top: 1.1rem;
-    }
-
-    .ruler {
-      height: 0.48rem;
-      background-size: 200% 100%, 200% 48%;
-    }
-
-    .clips {
-      gap: 0.25rem;
-      height: clamp(2.8rem, 12vw, 4.5rem);
-    }
-
-    .clip, .clip:first-child {
-      background-size: cover;
-      background-position: center;
-      border-radius: 0.36rem;
-    }
-
-    .expand {
-      margin-right: -0.45rem;
-    }
-  }
-
-  @media (max-width: 22rem) {
-    .actions :is(a, button) {
-      padding-inline: 0.6em;
-    }
-  }
-
-  @media (max-width: 40rem) and (max-height: 45rem) and (orientation: portrait) {
-    .hero {
-      padding-block: 33svh 1.4rem;
-    }
-
-    .intro {
-      padding-block: 0.5rem 2.65rem;
-    }
-
-    .intro p {
-      margin-top: 0.8rem;
-      font-size: 0.95rem;
-    }
-
-    .actions {
-      margin-top: 1rem;
-    }
-  }
-
-  @media (min-width: 40.01rem) and (max-height: 40rem) and (orientation: landscape) {
-    .hero {
-      padding-top: 5rem;
-      padding-bottom: 1.4rem;
-    }
-
-    .intro {
-      padding-block: 1.6rem 3rem;
-    }
-
-    h1 {
-      font-size: min(7vw, 14svh);
-    }
-
-    .intro p, .actions {
-      margin-top: 1.1rem;
-      font-size: 0.95rem;
-    }
-
-    .picture::after {
-      background: linear-gradient(0deg, var(--bg), transparent 38%), linear-gradient(90deg, #030912a0, transparent);
-    }
-  }
-
-  .hero.expanded {
-    position: fixed;
-    inset: 0;
-    z-index: 5;
-    padding-top: 0;
-    background: black;
-    min-height: 0;
-    height: 100dvh;
-  }
-
-  .expanded .picture {
-    height: 100%;
-  }
-
-  .expanded video {
-    object-fit: contain;
-    object-position: center;
-  }
-
-  .expanded .intro {
-    display: none;
-  }
-
-  .expanded .picture::after {
-    background: linear-gradient(0deg, #000e, transparent 26%);
-  }
-
-  .expanded .player {
-    grid-row: 2;
-  }
+  .choices button:hover { border-color: var(--blue); transform: translateX(.2em); }
+  .choices span { font-size: .8em; letter-spacing: .05em; font-weight: 680; }
+  .choices :global(svg) { margin-left: auto; flex: none; visibility: hidden; }
+  .choices [aria-pressed="true"] { background: var(--blue); color: white; }
+  .choices [aria-pressed="true"] :global(svg) { visibility: visible; }
+  .choices [aria-pressed="true"] span { color: #c1e7ff; }
+  .prompts a { display: inline-flex; align-items: center; gap: .5em; font-weight: 650; text-decoration: none; padding-block: .35em; }
 
   @media (prefers-reduced-motion: no-preference) {
-    .line { animation: reveal-line .95s var(--ease-out) backwards; }
-    .line + .line { animation-delay: .1s; }
-    .intro p { animation: fade-up .8s .23s var(--ease-out) backwards; }
-    .actions { animation: fade-up .8s .32s var(--ease-out) backwards; }
-    .player { animation: fade-up .8s .4s var(--ease-out) backwards; }
-    .clip { animation: strip-in .7s .48s var(--ease-out) backwards; }
-    .clip:nth-child(2) { animation-delay: .54s; }
-    .clip:nth-child(3) { animation-delay: .6s; }
-    .clip:nth-child(4) { animation-delay: .66s; }
-    .actions :global(svg) { transition: transform .32s var(--ease-out); }
-    .actions a:hover :global(svg) { transform: translate(3px, 3px); }
-    .actions button:hover :global(svg) { transform: scale(1.22); }
-    .expanded video { animation: enter-reel .5s var(--ease-out); }
-    @supports (animation-timeline: view()) {
-      .hero:not(.expanded) {
-        view-timeline-name: --hero;
-      }
-      .hero:not(.expanded) video {
-        animation-name: drift;
-        animation-timing-function: linear;
-        animation-fill-mode: both;
-        animation-timeline: --hero;
-        animation-range: exit 0% exit 100%;
-      }
+    .copy > div { transition: opacity .24s, transform .45s var(--ease-out); }
+    .intro { translate: 0 var(--rise, 0px); }
+    .intro[inert] { transform: translateY(-4rem); }
+    .prompts[inert] { transform: translateY(4rem); }
+    .copy > div:not([inert]) { transition-delay: .16s; }
+    .intro > * { animation: appear .66s var(--ease-out) backwards; }
+    .intro p { animation-delay: .1s; }
+    .actions { animation-delay: .18s; }
+    .ink svg { animation: draw .45s .4s var(--ease-out) backwards; }
+  }
+
+  @keyframes appear {
+    from { opacity: 0; transform: translateY(16px); }
+  }
+
+  @keyframes draw {
+    from { clip-path: inset(0 100% 0 0); }
+    to { clip-path: inset(0); }
+  }
+
+  @media (max-width: 63.99rem) and (orientation: landscape) {
+    .hero { --stage: max(26rem, 55vw); }
+    .copy { padding: 1rem 0 0 .5%; }
+    h1 { font-size: 6.3vw; }
+    .copy p { width: min(38vw, 25em); font-size: clamp(.85rem, 1.65vw, 1rem); }
+    .intro p { margin-top: 1.5em; }
+    .actions { font-size: .865rem; margin-top: 1.25em; }
+    .actions :is(a, button) { padding-inline: 1.1em; gap: .4em; }
+    .prompts { font-size: .82rem; }
+    .prompts h2 { font-size: 4.9vw; }
+    .prompts p { font-size: 1em; }
+    .choices { margin-block: 1em .6em; }
+    .choices button { gap: .6em; padding: .76em .7em; }
+  }
+
+  @media (max-width: 40rem), (max-aspect-ratio: 1/1) {
+    .hero {
+      --stage: min(85vw, 45rem);
     }
+    .story {
+      background: #fff2da url(/paper/coast.webp) left top / 270% 105% no-repeat;
+    }
+
+    .copy {
+      position: relative;
+      height: auto;
+      padding: clamp(6rem, 14vw, 9.25rem) 0 1rem;
+      justify-items: center;
+      text-align: center;
+    }
+
+    h1 { font-size: clamp(2.65rem, 13.45vw, 5.25rem); }
+    .intro p {
+      width: min(94%, 26em);
+      font-size: clamp(1rem, 3.85vw, 1.25rem);
+      margin-inline: auto;
+      margin-top: 1.4em;
+    }
+
+    .actions { justify-content: center; margin-top: 1.45em; font-size: clamp(.85rem, 3.75vw, 1.1rem); }
+    .actions :is(a, button) { min-height: 3.18em; padding: 0 1.12em; gap: .4em; }
+    .prompts p { width: auto; margin-top: .55em; font-size: 1em; }
+    .choices { margin: .85em 0 .5em; }
+    .choices button { padding: .75em; gap: .6em; min-height: 44px; }
+    .prompts { font-size: clamp(.8rem, 3.52vw, 1.05rem); }
+    .prompts h2 { font-size: clamp(2rem, 9vw, 3.2rem); }
   }
 
-  @keyframes reveal-line {
-    from { opacity: 0; transform: translateY(.5em); clip-path: inset(0 -5% 100% -5%); }
-    to { opacity: 1; transform: none; clip-path: inset(-20% -5% -30% -5%); }
-  }
-
-  @keyframes fade-up {
-    from { opacity: 0; transform: translateY(1.1rem); }
-  }
-
-  @keyframes strip-in {
-    from { opacity: 0; clip-path: inset(0 100% 0 0 round .55rem); }
-    to { opacity: 1; clip-path: inset(0 0 0 0 round .55rem); }
-  }
-
-  @keyframes enter-reel {
-    from { opacity: .6; transform: scale(1.025); }
-  }
-
-  @keyframes drift {
-    from { transform: none; }
-    to { transform: translateY(12%) scale(1.08); }
-  }
-
-  :global(body:has(.hero.expanded)) {
-    overflow: hidden;
+  @media (max-width: 23rem) {
+    .actions { gap: .55rem; }
+    .actions :is(a, button) { padding-inline: .8em; }
   }
 </style>
-
-<script>
-  import "../lib/showreel.ts";
-</script>

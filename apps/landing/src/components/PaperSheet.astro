@@ -1,0 +1,63 @@
+---
+import { cuts } from "./PaperCuts.astro";
+
+interface Props {
+  scene: "sky" | "mountains" | "prints" | "questions" | "harbor";
+}
+const { scene } = Astro.props;
+
+const pieces = cuts.slice(0, -1);
+---
+<div class:list={["sheet", scene]} aria-hidden="true">
+  {(scene === "sky" ? ["day", "night"] : ["print"]).map(side =>
+    pieces.map((at, i) => (
+      <div class={`piece ${side}`} style={`--index:${i};--cut:url(#paper-cut-${i});transform-origin:50% ${(at+cuts[i+1]!) * 50}%`}></div>
+    ))
+  )}
+</div>
+
+<style>
+  .sheet, .piece, .piece::before, .piece::after {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  .sheet {
+    overflow: clip;
+    isolation: isolate;
+    --size: 100% 100%;
+    --position: center;
+  }
+  .sky { --image: url(/paper/coast.webp); }
+  .night { --image: url(/paper/night.webp); }
+  .mountains, .questions { --image: url(/paper/dusk.webp); }
+  .prints {
+    --image: url(/paper/coast.webp);
+    --size: 265% 145%;
+    --position: left top;
+  }
+  .harbor { --image: url(/paper/port.webp); }
+  .piece {
+    inset: 0 -4.35%;
+    --lift: 0;
+  }
+  .piece::before, .piece::after {
+    content: "";
+    clip-path: var(--cut);
+  }
+  .piece::before {
+    background: #fff3cf url(/paper/port.webp) left top / 230% 220%;
+    opacity: min(1, calc(var(--lift) * 6));
+    transform: translate(calc(var(--lip, 0) * 6px), calc(var(--lift) * 6px));
+  }
+  .piece::after {
+    background: var(--image) var(--position) / var(--size) no-repeat;
+    background-color: #ffefd0;
+  }
+  :global(.film:not(.moonlit):not(.changing)) .night,
+  :global(.film.moonlit:not(.changing)) .day { display: none; }
+  @media (max-width: 50rem) {
+    .mountains, .questions { --size: max(100%, 55rem) 100%; }
+    .harbor { --size: max(100%, 38rem) 100%; --position: 16% bottom; }
+  }
+</style>

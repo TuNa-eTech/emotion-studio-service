@@ -1,0 +1,51 @@
+---
+import Icon from "./Icon.astro";
+---
+
+<dialog id="reel" aria-label="Emotion Studio showreel" data-dialog>
+  <form method="dialog"><button aria-label="Close reel" autofocus><Icon name="close" size={26} /></button></form>
+  <video
+    aria-label="A volcanic sunset, an icy fjord, a night drive and a journey into space"
+    src="/showreel.mp4" preload="none" controls playsinline muted
+  ></video>
+  <p hidden role="alert">Playback unavailable. <a href="/showreel.mp4">Open the video</a></p>
+</dialog>
+
+<script>
+  import "../lib/showreel.ts";
+</script>
+
+<style>
+  dialog {
+    width: min(92vw, 146svh);
+    background: transparent;
+    color: white;
+    border: 0;
+    padding: 0;
+    overflow: visible;
+    text-align: center;
+  }
+
+  dialog::backdrop {
+    background: #020919ed;
+    backdrop-filter: blur(10px);
+  }
+
+  dialog button {
+    display: grid;
+    place-items: center;
+    position: absolute;
+    right: 0;
+    bottom: 100%;
+    width: 2.8rem;
+    height: 2.8rem;
+  }
+
+  video {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    max-height: calc(100svh - 6rem);
+    display: block;
+    background: black;
+  }
+</style>

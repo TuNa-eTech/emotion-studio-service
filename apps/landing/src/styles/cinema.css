@@ -1,0 +1,294 @@
+/* Các mốc nằm trên trang thật để liên kết, lịch sử và thanh cuộn hoạt động tự nhiên.
+   Chỉ khung tranh đứng yên. Chế độ giảm chuyển động giữ bố cục tài liệu thông thường. */
+.cinema .glider { display: none; }
+.cinema.pinned {
+  position: relative;
+  height: var(--running-time, 650svh);
+  overflow-anchor: none;
+}
+.cinema.pinned::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  background: #f8cf89 url(/paper/port.webp) left top / 180% 240% no-repeat;
+  background-blend-mode: multiply;
+}
+.cinema.pinned .scene {
+  position: absolute;
+  top: var(--stop);
+  width: 100%;
+  height: 1px;
+  margin: 0;
+  z-index: auto;
+}
+.cinema.pinned .hero::after { display: none; }
+.cinema.pinned #prompts { top: var(--prompt-stop); }
+.cinema.pinned .frame {
+  display: none;
+  position: fixed;
+  inset: 0;
+  min-height: 0;
+  padding: 0;
+  overflow: clip;
+  align-items: safe center;
+  justify-items: center;
+  grid-template-columns: 100%;
+  grid-template-rows: 100%;
+  isolation: isolate;
+}
+.cinema.pinned .frame.on, .cinema.pinned.measuring .frame { display: grid; }
+.cinema.pinned .frame[inert] { pointer-events: none; }
+.cinema.pinned .frame > .container {
+  translate: 0 calc(-1 * var(--read, 0px));
+  position: relative;
+  padding-block: 2.5rem;
+  opacity: var(--ink, 1);
+}
+.cinema.pinned .page { inset: 0; clip-path: none; }
+.cinema.pinned .binding > .layer { display: none; }
+.cinema.pinned .glider {
+  position: fixed;
+  display: block;
+  z-index: 3;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  width: clamp(6.25rem, 13vw, 14rem);
+  opacity: 0;
+  filter: drop-shadow(.4rem .75rem .45rem #17203745);
+}
+body:has(.cinema.pinned) header.home {
+  position: fixed;
+  opacity: var(--masthead, 1);
+}
+body:has(.cinema.pinned) footer {
+  position: relative;
+  z-index: 2;
+  border: 0;
+  box-shadow: 0 0 0 100vw var(--bg);
+  clip-path: inset(-1px -100vw 0);
+}
+.cinema.pinned .drawing {
+  width: 100%;
+  translate: 0 calc(-1 * var(--read, 0px));
+  background: transparent;
+}
+.cinema.pinned .story { background: transparent; }
+.cinema.pinned .hero {
+  --stage: max(25rem, 100dvh - 7rem);
+}
+.cinema.pinned .story .stage,
+.cinema.pinned .story .sky,
+.cinema.pinned .film:not(.expanded) { background: transparent; }
+.cinema.pinned .film:not(.expanded) .transport {
+  position: relative;
+  z-index: 1;
+  background: var(--bg);
+  box-shadow: 0 0 0 100vw var(--bg);
+  clip-path: inset(-1px -100vw -4rem);
+  min-height: 7rem;
+  padding-bottom: 1.5rem;
+  translate: 0 calc(var(--leave, 0) * 170%);
+}
+.cinema.pinned .story .edge { translate: 0 calc(var(--leave, 0) * 200%); }
+.cinema.pinned .drawing:has(.expanded) { translate: none; }
+.cinema.pinned .frame:has(.expanded) { z-index: 5; }
+.cinema.pinned .hero .copy {
+  opacity: var(--ink, 1);
+  translate: calc(-45vw * var(--leave, 0)) 0;
+}
+.cinema.pinned .whale, .cinema.pinned .marks {
+  translate: calc(var(--split, 0) * -8% - var(--leave, 0) * 106%)
+    calc(var(--split, 0) * -24% - var(--leave, 0) * 124%);
+  rotate: calc(var(--split, 0) * 9deg + var(--leave, 0) * 22deg);
+}
+.cinema.pinned .tide {
+  translate: calc(var(--split, 0) * 6% + var(--leave, 0) * 47%) calc(var(--split, 0) * 14% + var(--leave, 0) * 100%);
+}
+.cinema.pinned .marks, .cinema.pinned .birds { opacity: var(--ink, 1); }
+.cinema.pinned #studio .container { padding-bottom: clamp(4rem, 14vh, 13rem); }
+.cinema.pinned #studio h2, .cinema.pinned #studio .subtitle {
+  translate: calc((var(--arrive) - var(--leave)) * -40vw) 0;
+  rotate: calc(-5deg * var(--arrive) + 3deg * var(--leave));
+}
+.cinema.pinned #studio .message, .cinema.pinned #studio .answer, .cinema.pinned #studio .followup {
+  translate: calc((var(--arrive) + var(--leave)) * -48vw) calc(-8vh * var(--leave));
+}
+.cinema.pinned #studio .preview {
+  transform: translate3d(calc(58vw * (var(--arrive) + var(--leave))), calc(18vh * (var(--arrive) - var(--leave))), 0)
+    rotate(calc(19deg * var(--arrive) - 15deg * var(--leave)));
+}
+.cinema.pinned #showcase .frame > .container { width: min(89%, 152vh, 90rem); }
+.cinema.pinned #showcase .heading {
+  translate: calc(-65vw * var(--arrive) + 63vw * var(--leave)) 0;
+  rotate: calc(4deg * var(--arrive) + 3deg * var(--leave));
+}
+.cinema.pinned #examples .surf { --slide: -67vw; --depth: 20vh; --angle: -21deg; }
+.cinema.pinned #examples .sola { --slide: 9vw; --depth: -98vh; --angle: 24deg; }
+.cinema.pinned #examples .orbit { --slide: 61vw; --depth: 34vh; --angle: 21deg; }
+.cinema.pinned #faq .container { padding-block: 4rem 18vh; }
+.cinema.pinned #faq h2 {
+  translate: calc(-55vw * (var(--arrive) + var(--leave))) 0;
+  rotate: calc(9deg * var(--arrive) - 9deg * var(--leave));
+}
+.cinema.pinned #faq .questions {
+  translate: calc(65vw * (var(--arrive) + var(--leave))) 0;
+  rotate: calc(-7deg * var(--arrive) + 7deg * var(--leave));
+}
+.cinema.pinned .ending .frame { align-items: start; }
+.cinema.pinned .flight { transform: none; }
+.cinema.pinned .flight svg { opacity: var(--ink, 1); }
+.cinema.pinned .hero .copy > div { translate: calc(-62vw * (1 - var(--ink, 1))) 0; }
+.cinema.pinned .piece.airborne { filter: drop-shadow(0 7px 6px #0017314d); }
+.cinema.pinned .ending .frame > .container {
+  padding-top: 22dvh;
+  translate: calc(-45vw * var(--arrive)) calc(-7vh * var(--arrive));
+  rotate: calc(-9deg * var(--arrive));
+}
+@media (max-width: 60rem) {
+  .cinema.pinned #showcase .frame > .container { width: min(88%, 51dvh); }
+  .cinema.pinned #examples { row-gap: 1.8rem; }
+}
+@media (max-width: 50rem) {
+  .cinema.pinned #studio .container { padding-block: 1.75rem 3rem; }
+  .cinema.pinned #studio .demo { gap: 1.1rem; }
+  .cinema.pinned #studio .subtitle { margin-bottom: 1.3rem; }
+  .cinema.pinned #studio .options button { background: #0b284ef5; }
+  .cinema.pinned #faq .container { padding-bottom: 16dvh; }
+}
+@media (max-width: 40rem), (max-aspect-ratio: 1/1) {
+  .cinema.pinned .hero { --stage: min(92vw, 45rem); }
+  .cinema.pinned .drawing {
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    background: url(/paper/coast.webp) left top / 270% 105% no-repeat;
+  }
+  .cinema.pinned .hero .copy {
+    flex: 1;
+    padding-block: clamp(5.3rem, 12vw, 9rem) .4rem;
+  }
+  .cinema.pinned .film:not(.expanded) .transport { min-height: 5rem; }
+  .cinema.pinned .story .scenery { width: 170%; }
+}
+
+/* Chừa sẵn chỗ cho bộ điều khiển trên điện thoại, co phông tranh theo phần còn lại. */
+.cinema.pinned .film:not(.expanded) .transport { height: 7rem; }
+@media (max-width: 40rem), (max-aspect-ratio: 1/1) {
+  .cinema.pinned .drawing { height: 100dvh; }
+  .cinema.pinned .hero .copy { flex: 1 0 auto; }
+  .cinema.pinned .hero .film:not(.expanded) {
+    flex: 0 1 calc(var(--stage) + 5rem);
+    min-height: calc(48vw + 5rem);
+  }
+  .cinema.pinned .film:not(.expanded) .stage { height: calc(100% - 5rem); container-type: size; }
+  .cinema.pinned .story .film:not(.expanded) .scenery { width: clamp(100%, 221cqh, 170%); }
+  .cinema.pinned .film:not(.expanded) .transport { height: 5rem; padding-block: .5rem 1rem; }
+}
+@media (max-width: 50rem) and (max-height: 47rem) {
+  .cinema.pinned #studio .container { padding-block: 1.2rem; }
+  .cinema.pinned #studio .subtitle { display: none; }
+  .cinema.pinned #studio h2 { margin-bottom: .82em; }
+  .cinema.pinned #studio .demo { gap: .9rem; font-size: .9rem; }
+  .cinema.pinned #studio .message { padding-block: .62rem; }
+  .cinema.pinned #studio .answer { margin-top: .6em; }
+  .cinema.pinned #showcase .container { padding-block: 1.3rem; }
+  .cinema.pinned #showcase .heading { margin-bottom: 2rem; }
+}
+@media (max-width: 40rem) and (max-height: 38rem) {
+  .cinema.pinned .hero .copy { padding-top: 4.3rem; }
+  .cinema.pinned .intro p { margin-top: .91rem; font-size: .91rem; }
+  .cinema.pinned .intro .actions { margin-top: .9rem; }
+  .cinema.pinned #studio .demo { gap: .65rem; font-size: .84rem; }
+  .cinema.pinned #studio .attachments { max-width: 10rem; }
+  .cinema.pinned #studio .options { font-size: .76rem; }
+  .cinema.pinned #studio .options button { padding: .35em .8em; }
+  .cinema.pinned #showcase .frame > .container { width: 46dvh; }
+  .cinema.pinned #showcase .heading { margin-bottom: 1.5rem; }
+}
+@media (max-width: 60rem) and (orientation: landscape) {
+  .cinema.pinned #showcase .frame > .container { width: min(90%, 142vh); }
+  .cinema.pinned #examples { grid-template-columns: 1.77778fr .5625fr 1fr; }
+  .cinema.pinned #examples .surf { grid-column: auto; }
+  .cinema.pinned #showcase .heading { margin-bottom: 2rem; }
+  .cinema.pinned #showcase .frame > .container { padding-block: .95rem; }
+}
+
+.cinema .chapters { display: none; }
+.cinema.pinned .chapters {
+  display: flex;
+  flex-wrap: wrap;
+  position: fixed;
+  z-index: 4;
+  inset: .75rem auto auto 50%;
+  translate: -50% 0;
+  width: max-content;
+  max-width: 95%;
+  background: var(--bg);
+  box-shadow: 0 .25rem 1rem #0003;
+  border-radius: 1rem;
+  padding: .6rem;
+}
+.cinema .chapters:not(:focus-within) { clip-path: inset(100%); pointer-events: none; }
+.cinema .chapters a { padding: .4em .7em; }
+
+@media (orientation: landscape) and (max-height: 34rem) {
+  .cinema.pinned .hero { --stage: max(19rem, 100dvh - 4rem); }
+  .cinema.pinned .film:not(.expanded) .transport { min-height: 4rem; height: 4rem; padding-block: .3rem; }
+  .cinema.pinned .ruler { display: none; }
+  .cinema.pinned .clip { height: 2.35rem; }
+  body:has(.cinema.pinned) header.home { padding-block: .35rem; }
+  .cinema.pinned .hero .copy { padding-top: 2.35rem; }
+  .cinema.pinned .hero h1 { font-size: min(6.3vw, 11vh); }
+  .cinema.pinned .hero .intro p { margin-top: 1rem; }
+  .cinema.pinned .hero .actions { margin-top: .9rem; }
+  .cinema.pinned .prompts h2 { font-size: 2rem; }
+  .cinema.pinned .prompts a { background: #fff2dd; border-radius: 2em; padding-inline: .8em; }
+  .cinema.pinned .prompts .choices { margin-block: .55em .3em; gap: .3em; }
+  .cinema.pinned .prompts .choices button { padding-block: .5em; }
+  .cinema.pinned #studio .container { width: min(94%, 70rem); padding-block: .75rem; }
+  .cinema.pinned #studio .subtitle { display: none; }
+  .cinema.pinned #studio h2 { font-size: 2rem; margin-bottom: 1.35rem; }
+  .cinema.pinned #studio .demo { grid-template-columns: minmax(0, 43fr) minmax(0, 54fr); gap: .6rem 3%; font-size: .82rem; }
+  .cinema.pinned #studio .preview { grid-area: 1 / 2 / 3; max-width: 115vh; }
+  .cinema.pinned #studio .message { padding: .65em .95em; }
+  .cinema.pinned #studio .attachments { max-width: 13rem; margin-bottom: .45em; }
+  .cinema.pinned #studio .answer { margin-top: .7em; }
+  .cinema.pinned #studio .byline { margin-bottom: .2em; }
+  .cinema.pinned #studio .options { font-size: .75rem; gap: .3em; }
+  .cinema.pinned #studio .options button { padding: .35em .65em; min-height: 2.55em; }
+  .cinema.pinned #studio .followup h3 { margin-bottom: .35em; }
+  .cinema.pinned .ending .container { padding-top: 13dvh; }
+}
+
+/* Khi về từ thung lũng, sóng đón cá voi trước khi chữ và thanh dựng phim hạ xuống.
+   Dùng translate và rotate riêng để giữ nhịp bơi trên ảnh do bộ phát điều khiển. */
+@media (prefers-reduced-motion: no-preference) {
+  .returning .hero .whale img {
+    transform-origin: 54% 56%;
+    animation: surface 1s .59s cubic-bezier(.23,.62,.24,1) backwards;
+  }
+  .returning .hero .tide { animation: swell .73s .45s var(--ease-out) backwards; }
+  .returning .hero .marks { animation: glint .48s 1.02s var(--ease-out) backwards; }
+  .returning .hero .birds { animation: flock .84s .73s var(--ease-out) backwards; }
+  .returning .hero .copy { animation: print-title .64s .81s var(--ease-out) backwards; }
+  .returning .hero .ink svg { animation-delay: 1.12s; }
+  .returning .hero :is(.transport, .edge) { animation: lift-reel .58s .68s var(--ease-out) backwards; }
+}
+@keyframes surface {
+  from { translate: 66% 137%; rotate: -22deg; scale: .73; }
+  47% { translate: 24% 4%; rotate: 10deg; scale: .96; }
+  77% { translate: 5% -6%; rotate: 3deg; scale: 1.02; }
+  to { translate: 0; rotate: 0deg; scale: 1; }
+}
+@keyframes swell {
+  from { translate: -10vw 53vh; rotate: -6deg; }
+  72% { translate: 1vw -1.7vh; rotate: 1deg; }
+}
+@keyframes flock { from { transform: translate(29vw, 13vh) rotate(-21deg); } }
+@keyframes glint { from { opacity: 0; scale: .75; } 70% { scale: 1.04; } }
+@keyframes print-title {
+  from { translate: -58vw 7vh; rotate: -7deg; opacity: 0; }
+  76% { translate: .65vw -.25vh; rotate: .45deg; }
+}
+@keyframes lift-reel { from { transform: translateY(8rem); } }

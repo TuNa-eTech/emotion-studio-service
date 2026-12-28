@@ -1,137 +1,246 @@
 ---
 import { getCollection } from "astro:content";
 import { Platform } from "@app-hub/contracts";
-import { downloadFor } from "../lib/downloads.ts";
-import { downloadUrl } from "../lib/hub.ts";
+import { downloadFor, installerInfo } from "../lib/downloads.ts";
+import { PLATFORM_NAMES } from "../lib/hub.ts";
 import Icon from "./Icon.astro";
-import Dialog from "./Dialog.astro";
-import InstallGuide from "./InstallGuide.astro";
 
 const releases = (await getCollection("releases")).sort((a, b) => a.data.order - b.data.order).map(({ data }) => data);
 const latest = releases[0];
 const empty = "We’re preparing the first release. Downloads will be available here.";
+const options = Platform.options.map(platform => ({ platform, item: downloadFor(releases, platform) }))
+  .sort((a, b) => Number(!!b.item) - Number(!!a.item));
+const version = !latest ? empty : options.some(({ item }) => item)
+  ? `Version ${latest.version}` : "No downloads available for this version.";
 ---
 
-<Dialog id="downloads">
-  <span slot="title" data-title tabindex="-1">Download Emotion Studio</span>
-  <div data-list>
-    <p class="muted" role="status" data-version data-empty={empty}>{latest ? `Version ${latest.version}` : empty}</p>
-    {Platform.options.map((platform) => {
-      const item = downloadFor(releases, platform);
-      return (
-        <div class="option" hidden={!item}>
-          <div>
-            <strong id={platform}>{item?.label}</strong><span data-previous>{item?.previous}</span>
-            <button type="button" id={`help-${platform}`} aria-labelledby={`help-${platform} ${platform}`}>Install guide &amp; <span>SHA-256</span></button>
-          </div>
-          <a class="button" id={`get-${platform}`} aria-labelledby={`get-${platform} ${platform}`}
-            href={item?.file.url ?? downloadUrl(platform)} data-platform={platform}
-            data-filename={item?.file.filename} data-size={item?.file.size} data-sha256={item?.file.sha256}>
-            <Icon name="download" size={18} /><span>Download</span>
-          </a>
+<div class="ticket" data-list>
+  <div class="manifest">
+    <p data-device-note hidden></p>
+    {options.map(({ platform, item }) => (
+      <div class="option" data-ready={item ? "" : undefined}>
+        <svg viewBox="0 0 24 24" class="os" aria-hidden="true" fill="currentColor">
+          {platform.startsWith("macos") ? (
+            <path d="M16.9 1c.1 1.3-.5 2.6-1.3 3.5-.8 1-2.1 1.7-3.4 1.6-.1-1.3.5-2.6 1.3-3.5.8-.9 2.2-1.6 3.4-1.6ZM21 17.1c-.5 1.4-1.1 2.4-1.9 3.5-1.1 1.5-1.9 2.4-3.2 2.4s-2.1-.8-3.7-.8-2.3.8-3.6.8-2.2-1.1-3.2-2.5C2.7 16.7 2 11.6 4.2 8.7A5.5 5.5 0 0 1 8.7 6.3c1.5 0 2.6.9 3.5.9.8 0 2.4-1.1 4.1-1a5.8 5.8 0 0 1 4.2 2.2c-3.6 2.1-3.5 6.7.5 8.7Z" />
+          ) : platform === "windows-x64" ? (
+            <path d="M2 4.5 10 3.4V11H2zM11.4 3.2 22 1.7V11H11.4zM2 12.5h8v8L2 19.4zM11.4 12.5H22v9.7l-10.6-1.5z" />
+          ) : (
+            <path fill-rule="evenodd" d="M12 1c4.5 0 4.7 3.5 4.9 6.4.2 3.7 4.2 5.7 3.8 10l2 3.7-5.7 1.8-2.6-1.7H9.6L7 22.9 1.3 21l2-3.7C3 13.2 7 11.1 7.2 7.5 7.4 4 7.6 1 12 1ZM9.8 9l2.2 1.2L14.2 9c1.7 2.5 3.2 5.3 2.7 7.6L14.4 20H9.6l-2.5-3.4C6.6 14.2 8 11.5 9.8 9ZM9 6a1 1.6 0 1 0 2 0 1 1.6 0 0 0-2 0Zm4 0a1 1.6 0 1 0 2 0 1 1.6 0 0 0-2 0Z"/>
+          )}
+        </svg>
+        <div>
+          <span class="match">Recommended</span>
+          <strong id={platform}>{item?.label ?? PLATFORM_NAMES[platform]}</strong><span data-previous>{item?.previous}</span>
+          <button type="button" hidden={!item} id={`help-${platform}`} aria-labelledby={`help-${platform} ${platform}`} aria-controls="install-guide">
+            Install guide &amp; SHA-256
+          </button>
         </div>
-      );
-    })}
-    <a class="changelog" href="/changelog">View changelog</a>
+        <span class="unavailable" hidden={!!item}>Not available yet</span>
+        <div class="installer" hidden={!item}>
+          <a id={`get-${platform}`} aria-labelledby={`get-${platform} ${platform}`}
+            href={item?.file.url} data-platform={platform}
+            data-filename={item?.file.filename} data-size={item?.file.size} data-sha256={item?.file.sha256}>
+            <Icon name="download" size={21} /><span>Download</span>
+          </a>
+          <small data-info>{item && installerInfo(item.file)}</small>
+        </div>
+      </div>
+    ))}
   </div>
-  <InstallGuide />
-</Dialog>
+  <div class="stub">
+    <div class="release">
+      <span role="status" data-version data-empty={empty}>{version}</span>
+      <button type="button" data-refresh aria-label="Check for updates" title="Check for updates">
+        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M20 10a8.3 8.3 0 1 0-2 8.3M20 4v6h-6" />
+        </svg>
+      </button>
+    </div>
+    <a href="/changelog/">View changelog <Icon name="diagonal" size={16} /></a>
+    <span class="barcode" aria-hidden="true"></span>
+  </div>
+</div>
 
 <style>
-  /* Hallmark v2 · component · Emotion Studio · tải bản cài đặt theo hệ điều hành */
-  /* Mỗi nền tảng có một lần bấm để tải và một liên kết xem trước hướng dẫn. */
-  :global(#downloads) {
-    width: min(32rem, 92vw);
-    max-height: 92dvh;
-    padding-block: 1.6rem 1.25rem;
+  .ticket {
+    text-align: start;
+    --padding: clamp(1.3rem, 2vw, 2.2rem);
+    --paper: #fffdf5;
+    filter: drop-shadow(0 1px 1px #35260933) drop-shadow(1px 9px 12px #42210522);
+  }
+  .manifest, .stub {
+    background: var(--paper);
+    padding-inline: var(--padding);
+  }
+  .manifest {
+    border-radius: 1rem 1rem 0 0;
+    mask: radial-gradient(circle at left bottom, transparent 10px, black 11px) left / 51% 100% no-repeat,
+          radial-gradient(circle at right bottom, transparent 10px, black 11px) right / 51% 100% no-repeat;
+  }
+  .option {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: clamp(.7rem, 1.2vw, 1.25rem);
+    line-height: 1.3;
+    letter-spacing: -.032em;
+    overflow-wrap: anywhere;
+    padding-block: .78em;
+    font-size: clamp(.97rem, 1.26vw, 1.28rem);
+  }
+  .option + .option { border-top: 1px solid #0a203d24; }
+  .os { width: 1.9em; }
+  .match { display: none; }
+  [data-recommended] .match {
+    display: flex;
+    align-items: center;
+    gap: .4em;
+    color: #0e4aaf;
+    font-size: .79rem;
+    font-weight: 670;
+    letter-spacing: .01em;
+    margin-bottom: .18rem;
+  }
+  .match::before {
+    content: "";
+    width: .9em;
+    height: .9em;
+    background: currentColor;
+    clip-path: polygon(50% 0, 66% 34%, 100% 50%, 66% 66%, 50% 100%, 34% 66%, 0 50%, 34% 34%);
+  }
+  [data-device-note] {
+    padding-block: 1em;
+    font-size: .9rem;
+    line-height: 1.45;
+    border-bottom: 1px solid #0a203d24;
+    color: #314561;
+    text-wrap: pretty;
+  }
+  .option:not([data-ready]) {
+    font-size: clamp(.88rem, 1.04vw, 1.07rem);
+    line-height: 1.4;
+    color: #435775;
+    padding-block: .9em;
+  }
+  .option:not([data-ready]) .os { width: 1.4em; margin-inline: .45em; }
+  .unavailable { text-align: end; font-size: .9em; letter-spacing: -.01em; }
+  strong { font-weight: 680; }
+  [data-previous] { font-size: .78em; white-space: nowrap; }
+  .option button:not([hidden]) {
+    display: block;
+    color: #46536a;
+    text-decoration: underline;
+    text-decoration-color: #87909a;
+    text-underline-offset: .22em;
+    text-align: start;
+    font-size: clamp(.82rem, 1vw, 1.06rem);
+    font-weight: 470;
+    letter-spacing: -.012em;
+    padding-block: .52em .36em;
+  }
+  .option button:hover, .stub button:hover { color: var(--accent); }
+  [data-platform] {
+    display: flex;
+    gap: .4em;
+    align-items: center;
+    justify-content: center;
+    text-decoration: none;
+    padding: .65em 1.4em;
+    font-size: clamp(.9rem, 1.1vw, 1.1rem);
+    font-weight: 620;
+    letter-spacing: -.015em;
+    min-height: 2.75rem;
+    border-radius: 3em;
+    color: white;
+    background: var(--accent);
+    box-shadow: 0 3px 0 #083a94;
+    transition: transform .2s, background .2s;
+  }
+  .manifest:has([data-recommended]) .option:not([data-recommended]) [data-platform]:not(:hover) {
+    background: transparent;
+    color: #104aba;
+    box-shadow: inset 0 0 0 1px #1254d88c;
+  }
+  [data-platform]:hover { background: #073fb6; color: white; transform: translateY(-2px); }
+  [data-platform]:active { transform: translateY(2px); }
+  [data-info] {
+    display: block;
+    color: #46536a;
+    font-size: clamp(.75rem, .9vw, .95rem);
+    letter-spacing: .02em;
+    margin-top: .65em;
+    font-weight: 500;
+    text-align: center;
     overflow-wrap: anywhere;
   }
-
-  :global(#downloads:has([data-guide]:not([hidden]))) {
-    padding-top: 4rem;
-  }
-
-  :global(#downloads:has([data-guide]:not([hidden])) > img) {
-    display: none;
-  }
-
-  @media (max-height: 40rem) {
-    :global(#downloads > img) { display: none; }
-    :global(#downloads) { padding-top: 3.4rem; }
-  }
-
-  [data-title]:focus { outline: none; }
-
-  p {
-    margin: 0.5rem 0 1.25rem;
-    font-size: 0.95rem;
-  }
-
-  .option:not([hidden]) {
+  .stub {
     display: flex;
-    justify-content: space-between;
+    gap: clamp(.5rem, 1.55vw, 1.75rem);
     align-items: center;
-    gap: 0.5rem;
-    text-align: start;
-    line-height: 1.35;
-    border-top: 1px solid var(--line);
-    padding-block: 0.9rem 0.55rem;
+    position: relative;
+    border-radius: 0 0 1rem 1rem;
+    mask: radial-gradient(circle at left top, transparent 10px, black 11px) left / 51% 100% no-repeat,
+          radial-gradient(circle at right top, transparent 10px, black 11px) right / 51% 100% no-repeat;
+    padding-block: .86em;
+    color: #42506a;
+    font-size: clamp(.825rem, 1vw, 1rem);
+    line-height: 1.4;
+    font-weight: 500;
+    letter-spacing: -.02em;
   }
-
-  .option strong { font-weight: 600; }
-
-  .option button {
-    display: block;
-    color: var(--muted);
-    text-decoration: underline;
-    text-underline-offset: 0.2rem;
-    font-size: 0.875rem;
-    text-align: start;
-    padding-block: 0.4rem;
+  .stub::before {
+    content: "";
+    position: absolute;
+    inset: 0 1rem auto;
+    border-top: 1.5px dashed #0a203d42;
   }
-
-  .option button:hover { color: var(--text); }
-  .option button span { white-space: nowrap; }
-
-  .button {
-    gap: 0.4rem;
-    padding-inline: 1rem;
-    border-radius: 2rem;
-    font-size: 0.9rem;
-    flex: none;
+  .release, .stub a, [data-refresh] {
+    display: flex;
+    align-items: center;
+    gap: .25em;
   }
-
-  .option :is(button, a):focus-visible,
-  .changelog:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 3px;
+  [data-refresh] { padding: .5rem; }
+  .stub a { text-decoration: none; white-space: nowrap; font-weight: 590; color: #12294b; }
+  .stub a:hover { color: var(--accent); }
+  .stub a :global(svg) { transform: rotate(-90deg); }
+  .barcode {
+    margin-left: auto;
+    width: 21%;
+    height: 2.1em;
+    background: repeating-linear-gradient(90deg, currentColor 0 1px, transparent 1px 3px, currentColor 3px 5px, transparent 5px 7px, currentColor 7px 8px, transparent 8px 10px, currentColor 10px 14px, transparent 14px 16px, currentColor 16px 19px, transparent 19px 22px, currentColor 22px 23px, transparent 23px 24px, currentColor 24px 26px, transparent 26px 30px);
   }
-
-  .option :is(button, a):active { transform: translateY(1px); }
-
-  @media (max-width: 25rem) {
-    .button { padding-inline: 0.75rem; }
-    .button :global(svg) { display: none; }
+  .stub:has([data-version][data-message]) { flex-wrap: wrap; }
+  @media (prefers-reduced-motion: no-preference) {
+    [data-refresh][aria-busy] svg { animation: spin .8s linear infinite; }
   }
-
-  .changelog {
-    display: block;
-    padding-top: 0.9rem;
-    border-top: 1px solid var(--line);
-    font-size: 0.9rem;
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (max-width: 64rem) {
+    .ticket { --padding: 1rem; }
+    [data-platform] { padding-inline: 1em; }
+  }
+  @media (max-width: 29rem) {
+    .ticket { --padding: 1rem; }
+    .option { grid-template-columns: minmax(0, 1fr) auto; gap: .5rem; padding-block: .95rem; }
+    .option:not([data-ready]) { font-size: .83rem; }
+    .os, .barcode, [data-platform] :global(svg) { display: none; }
+    [data-platform] { padding-inline: .75rem; }
+    .stub { justify-content: space-between; }
+    .unavailable { max-width: 7.2rem; }
+    [data-device-note] { font-size: .83rem; }
   }
 </style>
 
 <script>
   import type { Platform } from "@app-hub/contracts";
-  import { checkInstaller, downloadFor, guideFor } from "../lib/downloads.ts";
+  import { detectDevice } from "../lib/device-platform.ts";
+  import { PLATFORM_NAMES } from "../lib/hub.ts";
+  import { checkInstaller, downloadFor, guideFor, installerInfo } from "../lib/downloads.ts";
 
-  const dialog = document.querySelector<HTMLDialogElement>("#downloads")!;
-  const title = dialog.querySelector<HTMLElement>("[data-title]")!;
-  const initialTitle = title.textContent;
-  const list = dialog.querySelector<HTMLElement>("[data-list]")!;
+  const page = document.querySelector<HTMLElement>("#downloads")!;
+  const title = page.querySelector<HTMLElement>("[data-title]")!;
+  const list = page.querySelector<HTMLElement>("[data-list]")!;
   const status = list.querySelector<HTMLElement>("[data-version]")!;
-  const guide = dialog.querySelector<HTMLElement>("[data-guide]")!;
+  const guide = page.querySelector<HTMLElement>("[data-guide]")!;
   const repeat = guide.querySelector<HTMLAnchorElement>("a[data-file]")!;
   const format = guide.querySelector<HTMLElement>("[data-steps]")!;
   const hash = guide.querySelector<HTMLElement>("code")!;
@@ -140,20 +249,25 @@ const empty = "We’re preparing the first release. Downloads will be available 
   const picker = guide.querySelector("input")!;
   const verify = guide.querySelector<HTMLButtonElement>("[data-verify]")!;
   const result = guide.querySelector<HTMLElement>("[data-result]")!;
+  const note = list.querySelector<HTMLElement>("[data-device-note]")!;
+  const reload = list.querySelector<HTMLButtonElement>("[data-refresh]")!;
   let size = 0;
   let verification = 0;
   let opener: HTMLElement | undefined;
   let request = 0;
+  let device: Awaited<ReturnType<typeof detectDevice>>;
 
   const rows = Array.from(list.querySelectorAll<HTMLAnchorElement>("a[data-platform]"), (link) => {
     const row = link.closest<HTMLElement>(".option")!;
     const button = row.querySelector("button")!;
     const name = row.querySelector("strong")!;
     const previous = row.querySelector<HTMLElement>("[data-previous]")!;
+    const info = row.querySelector<HTMLElement>("[data-info]")!;
     const platform = link.dataset.platform as Platform;
 
     function showGuide(control: HTMLElement) {
       // Giữ bản người dùng vừa chọn nếu danh sách cập nhật trong lúc đọc.
+      verification++;
       opener = control;
       const filename = link.dataset.filename!;
       const template = guide.querySelector<HTMLTemplateElement>(`template[data-kind="${guideFor(platform, filename)}"]`)!;
@@ -173,30 +287,53 @@ const empty = "We’re preparing the first release. Downloads will be available 
       repeat.href = link.href;
       repeat.querySelector("span")!.textContent = control === button ? "Download" : "Download again";
       title.textContent = `Install on ${name.textContent}`;
-      list.hidden = true;
       guide.hidden = false;
       title.focus({ preventScroll: true });
-      dialog.scrollTop = 0;
+      guide.scrollIntoView({ block: "start" });
     }
 
     button.addEventListener("click", () => showGuide(button));
     link.addEventListener("click", () => showGuide(link));
-    return { row, link, platform, name, previous };
+    return { row, link, platform, name, previous, info, button };
   });
+
+  // Đổi thứ tự DOM để phím Tab và trình đọc màn hình cũng gặp bản phù hợp trước.
+  function prioritize() {
+    const match = rows.find(({ platform }) => platform === device?.platform);
+    const recommended = match?.row.hasAttribute("data-ready") ? match : undefined;
+    const sameOS = (platform: Platform) => device && platform.startsWith(device.os + "-");
+    const rank = (entry: typeof rows[number]) => {
+      if (entry === recommended) return 0;
+      if (!entry.row.hasAttribute("data-ready")) return 3;
+      return !device?.platform && sameOS(entry.platform) ? 1 : 2;
+    };
+    let cursor: Element = note;
+    for (const entry of [...rows].sort((a, b) => rank(a) - rank(b))) {
+      entry.row.toggleAttribute("data-recommended", entry === recommended);
+      if (cursor.nextElementSibling !== entry.row) cursor.after(entry.row);
+      cursor = entry.row;
+    }
+    let message = "";
+    if (match && !recommended) {
+      message = `No installer for ${PLATFORM_NAMES[match.platform]} is available yet.`;
+    } else if (device?.os === "macos" && !device.platform) {
+      message = "Check your chip in the Apple menu under About This Mac.";
+    } else if (device && !device.platform) {
+      message = "Check that your computer has an x64 processor before downloading.";
+    }
+    note.textContent = message;
+    note.hidden = !message;
+  }
 
   function showList() {
     verification++;
-    title.textContent = initialTitle;
-    list.hidden = false;
     guide.hidden = true;
-    dialog.scrollTop = 0;
+    const target = opener && !opener.closest("[hidden]") ? opener : reload;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: "center" });
   }
 
-  guide.querySelector("[data-back]")!.addEventListener("click", () => {
-    showList();
-    if (opener && !opener.closest("[hidden]")) opener.focus();
-    else title.focus();
-  });
+  guide.querySelector("[data-back]")!.addEventListener("click", showList);
 
   verify.addEventListener("click", () => {
     verification++;
@@ -207,12 +344,12 @@ const empty = "We’re preparing the first release. Downloads will be available 
   picker.addEventListener("change", async () => {
     const selected = picker.files?.[0];
     picker.value = "";
-    if (!selected || guide.hidden || !dialog.open) return;
+    if (!selected || guide.hidden) return;
     const id = ++verification;
     verify.disabled = true;
     result.textContent = "Checking file…";
     const message = await checkInstaller(selected, size, hash.textContent!);
-    if (id !== verification || !dialog.open) return;
+    if (id !== verification) return;
     verify.disabled = false;
     result.textContent = message;
   });
@@ -223,15 +360,20 @@ const empty = "We’re preparing the first release. Downloads will be available 
       await navigator.clipboard.writeText(value);
       if (hash.textContent === value) feedback.textContent = "Copied";
     } catch {
-      if (hash.textContent !== value || guide.hidden || !dialog.open) return;
+      if (hash.textContent !== value || guide.hidden) return;
       window.getSelection()?.selectAllChildren(hash);
       feedback.textContent = "Select the code and copy it manually.";
     }
   });
 
+  function hasDownloads() {
+    return rows.some(({ row }) => row.hasAttribute("data-ready"));
+  }
+
   async function refresh() {
     const id = ++request;
-    const hasLinks = rows.some(({ row }) => !row.hidden);
+    reload.setAttribute("aria-busy", "true");
+    const hasLinks = hasDownloads();
     if (!hasLinks) status.textContent = "Checking for downloads…";
     try {
       const { liveReleases } = await import("../lib/releases.ts");
@@ -239,25 +381,32 @@ const empty = "We’re preparing the first release. Downloads will be available 
       if (id !== request) return;
       const latest = releases[0];
       status.textContent = latest ? `Version ${latest.version}` : status.dataset.empty!;
-      for (const { row, link, platform, name, previous } of rows) {
+      for (const { row, link, platform, name, previous, info, button } of rows) {
         const item = downloadFor(releases, platform);
-        row.hidden = !item;
+        row.toggleAttribute("data-ready", !!item);
+        row.querySelector<HTMLElement>(".unavailable")!.hidden = !!item;
+        link.parentElement!.hidden = button.hidden = !item;
+        name.textContent = item?.label ?? PLATFORM_NAMES[platform];
+        previous.textContent = item?.previous ?? "";
         if (!item) {
           link.removeAttribute("href");
+          delete link.dataset.filename;
+          delete link.dataset.size;
+          delete link.dataset.sha256;
           continue;
         }
-        name.textContent = item.label;
-        previous.textContent = item.previous;
+        info.textContent = installerInfo(item.file);
         link.href = item.file.url;
         link.dataset.filename = item.file.filename;
         link.dataset.size = String(item.file.size);
         link.dataset.sha256 = item.file.sha256;
       }
-      const available = rows.some(({ row }) => !row.hidden);
+      prioritize();
+      const available = hasDownloads();
       if (latest && !available) status.textContent = "No downloads available for this version.";
 
       // Giữ cả bản cũ nếu vẫn được công bố. Chỉ thu hồi hướng dẫn sau phản hồi thành công.
-      if (!dialog.open || guide.hidden) return;
+      if (guide.hidden) return;
       const listed = releases.some((release) => release.status === "published" && release.assets.some(({ file }) =>
         file.url === repeat.getAttribute("href") && file.sha256 === hash.textContent && file.size === size
       ));
@@ -268,19 +417,26 @@ const empty = "We’re preparing the first release. Downloads will be available 
       hash.textContent = "";
       result.textContent = "";
       status.textContent = available
-        ? "This file is no longer available. Choose another download below."
+        ? "This file is no longer available. Choose another download."
         : "This file is no longer available. Please check back later.";
-      title.focus({ preventScroll: true });
     } catch {
-      if (id === request && !hasLinks) status.textContent = "Couldn’t load downloads. Check your connection and try again.";
+      if (id === request) {
+        status.textContent = hasLinks
+          ? "Couldn’t check for updates. Showing the last available downloads."
+          : "Couldn’t load downloads. Check your connection and try again.";
+      }
+    } finally {
+      if (id === request) {
+        reload.removeAttribute("aria-busy");
+        status.toggleAttribute("data-message", !status.textContent?.startsWith("Version "));
+      }
     }
   }
 
-  for (const button of document.querySelectorAll("[data-download]")) {
-    button.addEventListener("click", () => {
-      showList();
-      dialog.showModal();
-      void refresh();
-    });
-  }
+  reload.addEventListener("click", refresh);
+  void detectDevice().then(value => {
+    device = value;
+    prioritize();
+  });
+  void refresh();
 </script>
