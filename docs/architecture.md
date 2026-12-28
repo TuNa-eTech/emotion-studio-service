@@ -192,7 +192,7 @@ POLAR_ENVIRONMENT=sandbox polar webhook listen 9087/v1/webhooks/polar --org emot
 - Polar duyệt tài khoản thật. Sản phẩm tạo nội dung bằng AI có thể bị xét kỹ hơn; kết quả hiện chưa rõ.
 - Đã có hai sản phẩm ở tổ chức thật, tính thuế ngoài giá: Pro 9,99 USD mỗi tháng (`bb5775c7-f6bd-4204-b86f-c901f6bc6de2`) và nạp thêm 1 USD một đơn vị (`dd918b96-4b6f-4547-9ff7-12b81856b73a`).
 - Đã tạo webhook endpoint tới `/v1/webhooks/polar` và bật production trong `config/environments.ts`. Trước khi deploy phải đặt `POLAR_ACCESS_TOKEN`, `POLAR_WEBHOOK_SECRET` và `AI_ADMIN_GRANTS` trên Worker.
-- Điền đủ `legal` trong `apps/landing/src/lib/legal.ts`. Còn thiếu một mục thì trang điều khoản, quyền riêng tư và hoàn tiền hiện là bản nháp và có `noindex`. `pricing` cùng file phải khớp bản giá trong CMS.
+- Đối chiếu `pricing` trong `apps/landing/src/lib/legal.ts` với bản giá trong CMS. Ba trang chính sách dùng chung tên, email, ngày hiệu lực, tuổi mua hàng và thời hạn yêu cầu xét hoàn tiền ở `legal`. Khi thay đổi chính sách, cập nhật ngày hiệu lực, kiểm tra nội dung với bên vận hành rồi build lại landing. Thời hạn xét đơn chưa sử dụng không áp dụng cho lỗi thanh toán, thiếu quyền lợi hoặc quyền theo luật.
 - Khi mở bán, thay dòng "Pro isn’t on sale yet" ở `apps/landing/src/pages/pricing.astro` rồi deploy lại landing.
 - Trong CMS: soạn bản giá, đối chiếu, công bố, rồi mới bật công tắc bán. Tắt công tắc chỉ chặn phiên mới; đơn đã thu vẫn được xử lý.
 

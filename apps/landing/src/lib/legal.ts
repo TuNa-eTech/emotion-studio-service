@@ -12,34 +12,18 @@ export const pricing = {
 
 export const formatNumber = (value: number) => value.toLocaleString("en-US");
 
-/**
- * Những điều chỉ chủ dự án quyết định được. `null` nghĩa là chưa chốt: trang hiện chỗ trống có đánh dấu,
- * kèm ghi chú bản nháp và noindex. Không điền giá trị phỏng đoán. Điền đủ rồi mới đưa lên production.
- */
-export const legal: Record<LegalFact, string | null> = {
-  entity: null,
-  address: null,
-  contactEmail: null,
-  minimumAge: null,
-  refundTerms: null,
-  aiProviders: null,
-  recordRetention: null,
-  liability: null,
-  governingLaw: null,
-  /** Dạng YYYY-MM-DD. */
-  effectiveDate: null,
-};
+// Chỉ đổi ngày khi công bố chính sách mới. Không dùng ngày build của landing.
+export const legal = {
+  entity: "Emotion Studio",
+  contactEmail: "contact@emotionstudio.dev",
+  effectiveDate: "2026-12-28",
+  purchaseAge: 18,
+  unusedRefundDays: 7,
+  buyerTerms: "https://polar.sh/legal/checkout-buyer-terms",
+} as const;
 
-type LegalFact =
-  | "entity"
-  | "address"
-  | "contactEmail"
-  | "minimumAge"
-  | "refundTerms"
-  | "aiProviders"
-  | "recordRetention"
-  | "liability"
-  | "governingLaw"
-  | "effectiveDate";
-
-export const isDraft = Object.values(legal).includes(null);
+export const legalLinks = [
+  { href: "/terms", text: "Terms" },
+  { href: "/privacy", text: "Privacy" },
+  { href: "/refunds", text: "Refunds" },
+] as const;

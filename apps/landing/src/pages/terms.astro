@@ -1,96 +1,119 @@
 ---
-import Fact from "../components/Fact.astro";
 import Legal from "../layouts/Legal.astro";
-import { formatNumber, pricing } from "../lib/legal.ts";
+import { formatNumber, legal, pricing } from "../lib/legal.ts";
 ---
 
-<Legal title="Terms of Service" description="The terms for using the Emotion Studio app, website and online services.">
+<Legal title="Terms of Service" description="Your rights and responsibilities when using Emotion Studio, including AI editing, subscriptions, credit balances and cancellations.">
   <p>
-    These terms cover the Emotion Studio desktop app, this website and the online services we run for them. Emotion
-    Studio is provided by <Fact name="entity" missing="legal name of the provider" />,{" "}
-    <Fact name="address" missing="business address" />.
+    These terms are between you and {legal.entity} (“we” or “us”). They cover the desktop app,{" "}
+    <a href="/">emotionstudio.dev</a> and our online services. By using them, you agree to these terms.
+    Our <a href="/privacy">Privacy Policy</a> explains how we handle your data.
+  </p>
+
+  <h2>Using Emotion Studio</h2>
+  <p>
+    You may install the app and use it to create, edit and export personal and commercial projects.
+    We retain the rights to the app, website and branding. You may only redistribute the software
+    if we give you permission or an applicable license or law allows it.
+  </p>
+  <p>
+    You must be able to accept these terms under the law where you live. If you need permission from a parent
+    or guardian, they must agree to these terms before you use the service. To buy a plan or credits you must
+    be at least {legal.purchaseAge} and legally able to enter a contract. If you act for an organization,
+    you must have authority to accept these terms for it.
   </p>
 
   <h2>Your account</h2>
   <p>
-    You need an account with a verified email address to buy a plan or use Emotion’s online AI services. Keep your
-    sign-in details private and tell us if you think someone else has used your account.
+    You can edit locally without signing in. A verified email address is required for purchases and AI tasks
+    that run through Emotion Studio. Keep sign-in codes private and only approve devices you recognize.
+    If you suspect someone else has access, email{" "}
+    <a href={`mailto:${legal.contactEmail}`}>{legal.contactEmail}</a>.
   </p>
-  <p>Minimum age to use Emotion Studio: <Fact name="minimumAge" missing="minimum age" />.</p>
 
-  <h2>Plans and payment</h2>
+  <h2>Your work and AI results</h2>
+  <p>
+    You keep your rights in your projects, source files and edits. We claim no ownership of your AI results.
+    You give us and the provider handling your request permission to process the prompts, files and settings
+    you submit so we can run the task, deliver the result and investigate problems with it.
+  </p>
+  <p>
+    Make sure you have permission to use the material you submit, including people’s images and voices.
+    AI output may be inaccurate, similar to someone else’s work or subject to third-party rights.
+    Check the result and any model or asset license before you publish or sell it.
+  </p>
+  <p>
+    Keep backups of your projects. Save results generated through Emotion Studio within <strong>7 days</strong>{" "}
+    of completion. After that, the download link expires. Available models can change.
+  </p>
+
+  <h2>Plans, payments and renewal</h2>
+  <p>Our <a href="/pricing">pricing page</a> shows plan availability. These billing terms apply when you make a purchase.</p>
   <ul>
-    <li><strong>Free</strong> covers editing on your computer and using AI accounts you connect yourself.</li>
+    <li><strong>Free</strong> includes local editing and export. If you connect your own AI account or agent, that provider’s terms and charges apply.</li>
+    <li><strong>Pro</strong> costs ${pricing.proUsd} USD per month and includes {formatNumber(pricing.proCredits)} credits for each paid monthly period.</li>
     <li>
-      <strong>Pro</strong> costs ${pricing.proUsd} USD per month and includes {formatNumber(pricing.proCredits)} Emotion
-      credits for each monthly billing period.
-    </li>
-    <li>
-      <strong>Top-ups</strong> are one-time purchases of ${pricing.minTopUpUsd} to
-      ${formatNumber(pricing.maxTopUpUsd)} USD. Each dollar buys {formatNumber(pricing.creditsPerUsd)} credits. You need
-      an active Pro plan to buy them.
+      <strong>Top-ups</strong> are one-time purchases for active Pro accounts. You can add ${pricing.minTopUpUsd}{" "}
+      to ${formatNumber(pricing.maxTopUpUsd)} USD in whole dollars at {formatNumber(pricing.creditsPerUsd)} credits per dollar.
     </li>
   </ul>
   <p>
-    Prices don’t include tax. Polar is the merchant of record for purchases. It takes the payment, adds any tax that
-    applies and issues the invoice. You’ll see the total before you pay, and Polar’s own terms also apply at checkout.
+    Polar is the merchant of record. It processes payments, handles tax and issues receipts.
+    Prices above exclude tax. Review the total, payment frequency and <a href={legal.buyerTerms}>Polar Buyer Terms</a>{" "}
+    at checkout before you pay.
   </p>
   <p>
-    Pro renews every month until you cancel. To cancel, open <a href="/profile/">your account</a> and choose{" "}
-    <strong>Manage billing</strong>. Pro stays active until the end of the period you’ve paid for. See the{" "}
-    <a href="/refunds">refund policy</a> for refunds.
+    <strong>Pro renews monthly until you cancel.</strong> Before your next renewal, open{" "}
+    <a href="/profile/">your account</a>, choose <strong>Manage billing</strong> and confirm cancellation in Polar.
+    You keep Pro through the paid period. See the <a href="/refunds">Refund Policy</a> for refund requests and billing errors.
   </p>
 
-  <h2>Emotion credits</h2>
+  <h2>How credits work</h2>
   <ul>
-    <li>Credits pay for AI tasks that run through Emotion. They can’t be moved to another account or exchanged for cash.</li>
-    <li>The app shows each task’s price in credits. We hold that amount when the task is accepted, and never charge more than was held.</li>
-    <li>Monthly Pro credits are used before top-up credits. Any that are left expire at the end of the billing period.</li>
-    <li>Top-up credits carry over between periods. If Pro ends, they stay in your account but are locked until you have Pro again.</li>
     <li>
-      If we confirm that a result can’t be delivered, we return the held credits. A model may have a lower return rate
-      for attempts the AI provider still charges for. The app shows that rate before you start, and it doesn’t change
-      once the task is accepted.
+      Credits pay for AI tasks run through Emotion Studio. They cannot be transferred to another account or redeemed for cash.
+      We reserve the quoted amount when a task is accepted. The charge cannot exceed that amount.
     </li>
-    <li>If we can’t tell whether a task succeeded, its credits stay on hold while we check.</li>
-    <li>Returned credits keep their original expiry. Pro credits returned after their billing period has ended expire.</li>
+    <li>
+      Monthly credits are used before top-ups and expire at the end of the billing period.
+      Unused top-ups carry over. If Pro ends, you can use them again when you reactivate Pro.
+    </li>
+    <li>
+      If a task fails without a provider charge, we release the full hold. If the provider bills for the attempt,
+      the return percentage shown before you start applies. It may be zero. If the outcome is uncertain,
+      the hold remains until we resolve it. Returned credits keep their original expiry.
+    </li>
   </ul>
-
-  <h2>AI results</h2>
-  <p>
-    AI results can be wrong, or look like existing work. Check them before you publish or rely on them. The models on
-    offer can change. Results made through Emotion can be downloaded for 7 days after the task finishes, so save the
-    ones you want to keep.
-  </p>
-
-  <h2>Your content</h2>
-  <p>
-    We don’t claim ownership of your projects, the files you add or the results you create. When you run an AI task, you
-    allow us and the AI provider to process what you submit in order to complete it. Only submit material you have the
-    right to use.
-  </p>
 
   <h2>Acceptable use</h2>
-  <p>Don’t use Emotion Studio to:</p>
+  <p>You may not use Emotion Studio to do any of the following.</p>
   <ul>
-    <li>break the law or infringe someone else’s rights, including copyright and privacy</li>
-    <li>create sexual content involving minors, or sexual images of real people without their consent</li>
-    <li>impersonate someone or mislead people about what is real in order to cause harm</li>
-    <li>bypass credit charges, plan limits or security measures, or disrupt the service</li>
+    <li>Break the law, infringe intellectual property or violate someone’s privacy.</li>
+    <li>Create sexual content involving minors or intimate images of a person without their consent.</li>
+    <li>Impersonate someone, commit fraud or use deceptive media to cause harm.</li>
+    <li>Bypass payment, credit limits or security controls, access someone else’s account or disrupt the service.</li>
   </ul>
-  <p>We may suspend online access for an account that breaks these rules.</p>
-
-  <h2>Services you connect</h2>
   <p>
-    If you connect your own AI account or agent, that provider’s terms and prices apply. It may charge you directly, and
-    we can’t refund those charges.
+    We may restrict online access to protect other users, investigate abuse or address a breach of these terms.
+    You can ask us to review a restriction by email. You may stop using the app at any time.
+    Uninstalling it does not cancel a subscription.
   </p>
 
-  <h2>Liability and governing law</h2>
-  <p><Fact name="liability" missing="limits on liability" /></p>
-  <p>Governing law and courts: <Fact name="governingLaw" missing="country or state, and courts" />.</p>
-  <p>Nothing in these terms takes away rights you have under consumer law.</p>
+  <h2>Service issues and disputes</h2>
+  <p>
+    We cannot guarantee uninterrupted online access or that a generated result will meet a particular creative brief.
+    If something goes wrong, email <a href={`mailto:${legal.contactEmail}`}>{legal.contactEmail}</a> with the
+    relevant order or task ID and a description of the issue.
+  </p>
+  <p>
+    If we cannot resolve an issue together, you may bring a claim before a court or consumer authority
+    with jurisdiction. The laws that apply to your claim determine our responsibility for losses.
+    You keep all mandatory consumer protections, warranties and remedies available where you live.
+  </p>
 
-  <h2>Contact</h2>
-  <p>Questions about these terms: <Fact name="contactEmail" missing="support email" />.</p>
+  <h2>Updates to these terms</h2>
+  <p>
+    We will post changes here with a new effective date and provide any notice or request any consent required by law.
+    The terms in effect when you purchased apply to that purchase, subject to mandatory legal protections.
+  </p>
 </Legal>

@@ -69,6 +69,12 @@ try {
       assert.match(page(""), /Câu hỏi mẫu\?/);
       assert.match(page("changelog"), /Bản mẫu đầu tiên/);
       assert.match(page("blog/bai-mau"), /Bài viết mẫu/);
+      for (const path of ["terms", "privacy", "refunds"]) {
+        const html = page(path);
+        assert.match(html, /href="mailto:contact@emotionstudio\.dev"/);
+        assert.match(html, /<time datetime="\d{4}-\d{2}-\d{2}"/);
+        assert.doesNotMatch(html, /<mark\b|noindex|this is a draft/i);
+      }
       for (const path of ["", "download", "blog", "blog/bai-mau", "changelog", "profile"]) {
         const html = page(path);
         assert.match(html, /data-account-trigger/);

@@ -1,57 +1,90 @@
 ---
-import Fact from "../components/Fact.astro";
 import Legal from "../layouts/Legal.astro";
+import { legal } from "../lib/legal.ts";
 ---
 
-<Legal title="Refund Policy" description="How cancellations, refunds and returned credits work in Emotion Studio.">
+<Legal title="Refund Policy" description="How to request a refund for an Emotion Studio Pro purchase or credit top-up, stop a renewal and check what happens to your credits.">
   <p>
-    This policy covers Pro subscriptions and credit top-ups. Polar is the merchant of record, so it processes both the
-    payment and any refund.
+    For an unused Pro subscription, renewal or credit top-up, email{" "}
+    <a href={`mailto:${legal.contactEmail}`}>{legal.contactEmail}</a>{" "}
+    <strong>within {legal.unusedRefundDays} days of the charge</strong> to request a refund review.
+    Polar is the merchant of record for these purchases and processes approved refunds.
   </p>
 
-  <h2>Cancel Pro</h2>
-  <p>
-    Open <a href="/profile/">your account</a>, choose <strong>Manage billing</strong> and cancel on Polar’s page. You
-    won’t be charged again, and Pro stays active until the end of the period you’ve paid for. Until then, you can undo
-    the cancellation in the same place.
-  </p>
-  <p>
-    Unused monthly credits expire when that period ends. Top-up credits stay in your account but are locked until you
-    have Pro again.
-  </p>
-
-  <h2>When you can get a refund</h2>
-  <p><Fact name="refundTerms" missing="refund window and conditions for Pro and top-ups" /></p>
-  <p>This policy doesn’t limit any refund or withdrawal rights you have by law.</p>
-
-  <h2>Ask for a refund</h2>
-  <p>
-    Email <Fact name="contactEmail" missing="support email" /> from the address on your account. Include the order number
-    from your Polar receipt and tell us what went wrong.
-  </p>
-
-  <h2>What happens after a refund</h2>
+  <h2>What qualifies for review?</h2>
   <ul>
-    <li>Polar refunds the matching share of tax along with the price.</li>
-    <li>We remove the credits that came with the refunded purchase. For a partial refund, we remove a matching share.</li>
-    <li>We only remove unused credits from that purchase. Your other credits aren’t affected.</li>
-    <li>A refund doesn’t cancel Pro by itself. Cancel your subscription too if you don’t want it to renew.</li>
+    <li>
+      <strong>Pro purchases and renewals.</strong> We check whether you used credits issued for the
+      billing period in question. Using the free local editor does not count as credit use.
+    </li>
+    <li>
+      <strong>Credit top-ups.</strong> We check the credits from that specific order.
+      You can still request a review if you spent credits from another purchase.
+    </li>
+    <li>
+      <strong>Billing and delivery problems.</strong> Contact us promptly if a payment was duplicated,
+      unauthorized or incorrect, or if you paid but never received Pro access or credits.
+      The {legal.unusedRefundDays}-day limit and unused-credit condition do not apply to these reports.
+    </li>
   </ul>
-
-  <h2>Payment disputes</h2>
   <p>
-    If you dispute a payment with your bank, the unused credits from that purchase are locked until the dispute is
-    settled. Polar may refund a payment itself to prevent a dispute. In that case it also cancels the related
-    subscription.
+    We review each request against the order and credit history. If a task is pending, we may need to
+    confirm its final charge first. A change of mind after credits have been used, or dissatisfaction
+    with a delivered AI result, does not automatically qualify for a refund.
+  </p>
+  <p>
+    Under the <a href={legal.buyerTerms}>Polar Buyer Terms</a>, past subscription periods are generally
+    non-refundable unless the service was not provided or the law requires a refund. You keep all rights
+    to withdraw from a purchase, obtain a remedy or dispute a charge under applicable law.
+    Those rights take priority over the review conditions above.
+  </p>
+
+  <h2>How to request a refund</h2>
+  <ol>
+    <li>Use the email address on your Emotion Studio account to write to <a href={`mailto:${legal.contactEmail}`}>{legal.contactEmail}</a>.</li>
+    <li>Include the order number from the Polar receipt, the charge date, the amount and a short explanation.</li>
+    <li>For a missing AI result, include the task ID if available. Keep passwords, sign-in codes and full card numbers out of the email.</li>
+  </ol>
+  <p>
+    We will reply by email about the decision or any details we need. Polar sends approved refunds
+    through the payment method used for the order. Your bank or payment provider determines when the credit appears.
+  </p>
+
+  <h2>How to stop a renewal</h2>
+  <p>
+    Before your next billing date, open <a href="/profile/">your account</a>, select <strong>Manage billing</strong>{" "}
+    and confirm cancellation in Polar. You can also contact <a href="mailto:support@polar.sh">Polar support</a>.
+    Keep the confirmation. You can undo a scheduled cancellation in the billing portal before the period ends.
+  </p>
+  <p>
+    A scheduled cancellation leaves Pro active through the paid period. Monthly credits then expire.
+    Unused top-ups stay in your account and become available when you resume Pro.{" "}
+    <strong>Requesting a refund does not stop renewal.</strong> Cancel separately to avoid a future charge.
+  </p>
+
+  <h2>After a refund or dispute</h2>
+  <p>
+    Polar includes the applicable share of tax in the refund. We remove the unused credits from that
+    purchase. For a partial refund, we reverse the corresponding proportion of credits, rounded down to
+    a whole credit. This also applies to credits later released from a hold on that purchase.
+    Credits from other orders are unaffected.
+  </p>
+  <p>
+    During a payment dispute we may freeze the unused credits from that order. The outcome determines
+    whether those credits are released or reversed. If Polar issues a refund to prevent a dispute,
+    it may also cancel the related subscription.
   </p>
 
   <h2>Failed AI tasks</h2>
   <p>
-    Failed tasks are handled in credits, not money. If we confirm that a result can’t be delivered, the held credits go
-    back to your balance. A model may have a lower return rate for attempts the AI provider still charges for. The app
-    shows that rate before you start.
+    If an AI task fails and the provider makes no charge, we release all reserved credits.
+    If the provider charges for the attempt, the return rate shown when you submitted the task applies,
+    even if that rate is zero. Credits stay on hold while we investigate an uncertain result.
+    Returned credits retain their original expiration date.
   </p>
   <p>
-    Charges from AI accounts you connect yourself are between you and that provider. We can’t refund them.
+    A credit adjustment changes your balance in Emotion Studio. To request a payment refund, use the
+    email process above. For charges billed directly by an AI provider you connected yourself,
+    contact that provider.
   </p>
 </Legal>

@@ -1,86 +1,118 @@
 ---
-import Fact from "../components/Fact.astro";
 import Legal from "../layouts/Legal.astro";
+import { legal } from "../lib/legal.ts";
 ---
 
-<Legal title="Privacy Policy" description="What data Emotion Studio collects, where it goes and how long it’s kept.">
+<Legal title="Privacy Policy" description="What stays on your computer, what Emotion Studio sends for AI tasks, how long we keep files and how to request access or deletion.">
   <p>
-    This policy covers the Emotion Studio desktop app, this website and the online services we run for them. Your data
-    is handled by <Fact name="entity" missing="legal name of the provider" />,{" "}
-    <Fact name="address" missing="business address" />.
+    {legal.entity} is responsible for the personal data we handle through our desktop app, website and online services.
+    For a privacy question, a copy of your data or an account deletion request, email{" "}
+    <a href={`mailto:${legal.contactEmail}`}>{legal.contactEmail}</a>.
   </p>
 
   <h2>What stays on your computer</h2>
   <p>
-    Your projects, source files and exported videos are stored on your computer. So are the API keys you add for your own
-    AI accounts, which the app encrypts, and the app’s log of your AI activity. We don’t receive any of these unless you
-    submit something for a task that runs through Emotion.
+    You can edit and export without an account. Local editing keeps your projects, source media and exports on your
+    device. The download page uses browser information about your operating system and processor to suggest an
+    installer. If you verify an installer, the browser checks the file locally without uploading it to us.
   </p>
   <p>
-    When you use an AI account or agent you connected yourself, your computer sends the request straight to that provider.
-    Its privacy policy applies.
+    If you connect your own AI account or agent, the desktop app sends your request and the material you select
+    directly to that service. The provider’s privacy and retention policies apply. Check those policies before
+    sharing client footage, faces, voices or other personal data.
   </p>
 
-  <h2>What we collect</h2>
-  <h3>Account</h3>
+  <h2>What we collect and why</h2>
+  <h3>Account and sign-in</h3>
   <p>
-    We store your email address, your name and profile picture if your sign-in method provides them, and when your account
-    was created. Google and password sign-in run on Firebase Authentication, a Google service. We never receive your
-    password. For each session, we record your IP address and browser or app details. We also use IP addresses to limit
-    repeated sign-in attempts.
+    We use your email, account ID, verification status, account creation date and any name or picture shared
+    by your sign-in provider to identify your account. We use session and device identifiers, IP addresses and
+    browser or app details to authorize devices, limit repeated attempts and investigate suspicious activity.
+    Google and password sign-in use Firebase Authentication. We receive proof of sign-in from Firebase.
   </p>
-  <h3>Purchases</h3>
+  <h3>AI tasks through Emotion Studio</h3>
   <p>
-    We send Polar your account ID and email address to start a checkout. You enter payment details on Polar’s page, and we
-    don’t receive your full card number. Polar sends us order, subscription, refund and dispute records. These can include
-    your name, email and billing address.
+    When you submit a task, we process the prompt, settings and media you select to generate or edit the result.
+    We record the model, file metadata, task identifiers, status, timing, credit adjustments and results to
+    deliver your work, account for usage and investigate failures. Submitting a task does not upload your whole project.
   </p>
-  <h3>AI tasks that run through Emotion</h3>
+  <h3>Orders and support</h3>
   <p>
-    We receive the prompt, settings and files you submit for the task, not the rest of your project. We also record the
-    task’s status, the credits used and the result.
+    We send your account ID and email to Polar to start checkout. Polar collects your payment details.
+    We receive order, subscription, refund and dispute records that may include your name, email and billing address.
+    We use them to activate plans, issue credits, resolve billing issues and keep financial records.
+    We do not receive your full card number.
   </p>
-  <h3>Website and service logs</h3>
   <p>
-    This site has no advertising or analytics trackers. A cookie keeps you signed in. Your browser also stores when your
-    session expires and the details of an unfinished checkout. Our hosting provider, Cloudflare, processes technical data
-    such as IP addresses to deliver and protect the service, and keeps logs that help us fix problems.
+    If you email us, we use your address, message and any attachments to handle your request.
+    Please share only what we need. Never send passwords, sign-in codes, API keys or card details.
+  </p>
+  <h3>Cookies, browser storage and logs</h3>
+  <p>
+    A session cookie keeps you signed in. Local storage remembers your session expiry, and session storage
+    helps the browser resume an unfinished checkout. Clearing site data may sign you out or interrupt checkout.
+    Our website uses no advertising or analytics trackers. Hosting and security logs may include your IP address,
+    request details, timestamps and errors.
   </p>
 
-  <h2>How we use it</h2>
-  <p>
-    We use this data to sign you in, provide your plan and credits, run the AI tasks you request, handle payments and
-    refunds, prevent abuse and fix problems.
-  </p>
-
-  <h2>Who receives it</h2>
+  <h2>Who receives your information</h2>
   <ul>
-    <li><strong>Cloudflare</strong> hosts the website, database and files, and delivers sign-in codes by email.</li>
-    <li><strong>Google</strong> provides Firebase Authentication.</li>
-    <li><strong>Polar</strong> sells our plans and top-ups, and handles payments, tax and invoices.</li>
+    <li><a href="https://www.cloudflare.com/privacypolicy/">Cloudflare</a> hosts and protects our website, API, databases and files, and delivers sign-in emails.</li>
+    <li><a href="https://firebase.google.com/support/privacy">Google Firebase</a> handles Google and email/password authentication.</li>
+    <li><a href="https://polar.sh/legal/privacy-policy">Polar</a> handles checkout, subscriptions, payments, taxes, receipts, refunds and disputes as merchant of record.</li>
     <li>
-      <strong>AI providers</strong> receive the prompt, settings and files needed for each task you run through Emotion:{" "}
-      <Fact name="aiProviders" missing="names of the AI providers" />.
+      The AI provider for the selected model receives the request data needed to run your task.
+      Supported integrations include Runway and ViLao. Availability and routing depend on the model and service
+      configuration. You can ask us which provider processes a particular model before submitting a task.
     </li>
   </ul>
-  <p>These companies may process data outside your country.</p>
+  <p>
+    These companies may process information outside your country. Their own retention periods may differ from ours.
+    We may also disclose information when required by law or to protect users and the service against fraud or abuse.
+  </p>
 
-  <h2>How long we keep it</h2>
+  <h2>How long we keep data</h2>
   <ul>
-    <li>Files you upload for an AI task can be used for 24 hours, then they’re queued for deletion.</li>
-    <li>Results can be downloaded for 7 days after the task finishes, then they’re queued for deletion.</li>
-    <li>If a task needs a manual check, we keep its files until the check is finished.</li>
+    <li><strong>Unfinished uploads</strong> expire after 1 hour. Validated input files are available for new tasks for 24 hours.</li>
+    <li><strong>Generated files</strong> are available to download for 7 days after the task finishes. Save a local copy before the link expires.</li>
     <li>
-      Account, prompt, credit and purchase records aren’t deleted automatically. We keep them for{" "}
-      <Fact name="recordRetention" missing="how long, and what is kept after an account is deleted" />.
+      <strong>File deletion</strong> runs after expiry. Files needed for a queued, running or unresolved task
+      may be kept until processing or review ends. Expiry and permanent deletion can happen at different times.
+    </li>
+    <li>
+      <strong>Account, prompt and transaction records</strong> have no automatic expiry when a file expires.
+      We keep them to operate your account, maintain credit balances, handle support and resolve disputes.
+      You can request deletion at any time.
     </li>
   </ul>
-
-  <h2>Your choices</h2>
   <p>
-    To get a copy of your data, correct it or delete your account, email{" "}
-    <Fact name="contactEmail" missing="support email" /> from the address on your account. Depending on where you live, you
-    may have other rights, including the right to complain to a data protection authority.
+    When we handle a verified deletion request, we remove or anonymize data we no longer need.
+    We may retain purchase and credit records, security evidence or correspondence for as long as needed
+    for accounting, legal obligations, fraud prevention and unresolved claims. Deleting an account does
+    not erase files on your computer or records independently held by another provider.
   </p>
-  <p>You can edit on your computer without signing in.</p>
+
+  <h2>Your rights and choices</h2>
+  <p>
+    Where a legal basis is required, we process data to provide the services you request, meet legal duties,
+    protect our legitimate interests in security and reliability, or act on your consent where needed.
+    If we rely on consent, you may withdraw it at any time.
+  </p>
+  <p>
+    Depending on where you live, you may ask to access, correct, export, restrict or delete your data,
+    object to processing or complain to your local data protection authority. Email{" "}
+    <a href={`mailto:${legal.contactEmail}`}>{legal.contactEmail}</a> from the address on your account
+    and describe your request. We may ask you to verify your identity first.
+  </p>
+  <p>
+    To stop a paid renewal, follow the <a href="/refunds">cancellation instructions</a>.
+    If you are a parent or guardian and believe a child shared personal data without the required permission,
+    contact us so we can investigate and address it.
+  </p>
+
+  <h2>Policy changes</h2>
+  <p>
+    We publish updates on this page with the date they take effect. We will provide additional notice
+    or seek your consent when required by law.
+  </p>
 </Legal>

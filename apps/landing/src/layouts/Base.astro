@@ -1,6 +1,7 @@
 ---
 import Icon from "../components/Icon.astro";
 import Account from "../components/Account.astro";
+import { legalLinks } from "../lib/legal.ts";
 import "../styles/global.css";
 
 interface Props {
@@ -24,11 +25,6 @@ const links = [
   { href: "/changelog", text: "Changelog" },
 ];
 const footerLinks = links.filter(({ href }) => !href.startsWith("/#"));
-const legalLinks = [
-  { href: "/terms", text: "Terms" },
-  { href: "/privacy", text: "Privacy" },
-  { href: "/refunds", text: "Refunds" },
-];
 ---
 
 <!doctype html>

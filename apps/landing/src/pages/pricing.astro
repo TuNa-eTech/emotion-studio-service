@@ -1,7 +1,7 @@
 ---
 import Base from "../layouts/Base.astro";
 import Icon from "../components/Icon.astro";
-import { formatNumber, pricing } from "../lib/legal.ts";
+import { formatNumber, legal, pricing } from "../lib/legal.ts";
 
 const { proUsd, proCredits, creditsPerUsd, minTopUpUsd, maxTopUpUsd } = pricing;
 const usd = (value: number) => `$${formatNumber(value)}`;
@@ -41,11 +41,15 @@ const details = [
   },
   {
     title: "What happens if a task fails?",
-    answer: "If we confirm that a result can’t be delivered, the held credits go back to your balance. Some models may return only part of them if the AI provider still charges for the attempt. The app shows the return rate before you start.",
+    answer: "If the provider makes no charge, all held credits are released. If it bills for the attempt, the return rate shown before you started applies. That rate can be zero. If the outcome is unclear, credits stay on hold while we check.",
   },
   {
     title: "Can I cancel anytime?",
     answer: "Yes. Open Manage billing from your account page. Pro stays active until the end of the period you’ve paid for, and you won’t be charged again.",
+  },
+  {
+    title: "Can I request a refund?",
+    answer: `You can request a review of an unused Pro purchase, renewal or top-up within ${legal.unusedRefundDays} days of the charge. This window does not limit reports of billing errors, missing purchases or your rights under law.`,
   },
   {
     title: "Is tax included?",
@@ -108,6 +112,7 @@ const details = [
     </dl>
     <p class="more muted">
       Read the <a href="/refunds">refund policy</a> and <a href="/terms">terms of service</a>.
+      For help, email <a href={`mailto:${legal.contactEmail}`}>{legal.contactEmail}</a>.
     </p>
   </section>
 </Base>
