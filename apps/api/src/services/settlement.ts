@@ -47,7 +47,8 @@ async function context(db: Db, jobId: string, appId?: string) {
     throw new AppError("invalid_state", "Phân bổ credit chưa khớp");
   }
   const reservation = await db.select().from(quotaReservations).where(eq(quotaReservations.jobId, jobId)).get();
-  if (row.job.snapshot?.plan === "trial" && !reservation) throw new AppError("invalid_state", "Thiếu lượt đã giữ");
+  if (parts.some(({ lot }) => lot.source === "trial") && !reservation)
+    throw new AppError("invalid_state", "Thiếu lượt đã giữ");
   return { ...row, parts, reservation };
 }
 

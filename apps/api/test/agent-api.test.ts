@@ -106,7 +106,7 @@ async function setup(plan = "pro", balance = 10000) {
     expect(r.status, text).toBe(200);
     return events(text);
   };
-  return { api, request, open, finish, call, settings, publish, account, root, license };
+  return { api, request, open, finish, call, settings, publish, account, root, license, email };
 }
 
 it("giữ một lần, chạy công cụ, tính tổng rồi làm tròn và kiểm kê", async () => {
@@ -843,4 +843,30 @@ it("hướng dẫn riêng cho lỗi mạng, quá giờ, sai định dạng, chuy
     if (error === network || (error instanceof ChatError && error.error.code === "provider_timeout"))
       expect(first.costMicros).toBeGreaterThan(0);
   }
+});
+it("hết lượt chat Trial chỉ được dùng phần cấp tay và đối soát đúng", async () => {
+  const h = await setup("trial");
+  await h.publish({ enabled: true, credits: 10000, limits: { image: 1, video: 1, audio: 1, chat: 1 } }, "trial");
+  const first = await h.open();
+  await h.call(first.id);
+  await h.finish(first.id);
+  expect(await h.api("/models")).toMatchObject({ quota: { used: 1, held: 0 } });
+  await admin("POST", h.root + "/credits/grants", { requestKey: uuid(), email: h.email, amount: 1500, note: reason });
+  expect(await h.api("/models")).toMatchObject({ status: "ready", quota: null });
+  const turn = await h.open();
+  expect(turn.heldCredits).toBe(1500);
+  await h.call(turn.id);
+  expect((await h.finish(turn.id)).chargedCredits).toBeGreaterThan(0);
+  expect(await admin("POST", h.root + "/ai/wallets/audit", {})).toMatchObject({ held: 0, exceptions: [] });
+});
+
+it.each(["free", "trial"])("Emotion dùng credit cấp tay trên %s kể cả khi giữ toàn bộ số dư", async (plan) => {
+  const h = await setup(plan);
+  await admin("POST", h.root + "/credits/grants", { requestKey: uuid(), email: h.email, amount: 2000, note: reason });
+  expect(await h.api("/models")).toMatchObject({ status: "ready", quota: null });
+  const t = await h.open();
+  expect(t.heldCredits).toBe(2000);
+  expect((await h.call(t.id)).at(-1)?.event).toBe("done");
+  expect((await h.finish(t.id)).chargedCredits).toBeGreaterThan(0);
+  expect(await admin("POST", h.root + "/ai/wallets/audit", {})).toMatchObject({ held: 0, exceptions: [] });
 });

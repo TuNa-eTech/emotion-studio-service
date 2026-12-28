@@ -12,11 +12,9 @@ import {
   Slug,
 } from "@app-hub/contracts";
 import { createRoute, z } from "@hono/zod-openapi";
-import type { Context } from "hono";
-import { requireUser } from "../../auth/user.ts";
-import { type AppEnv, createRouter, errorResponses, jsonBody, jsonResponse } from "../../lib/http.ts";
+import { caller } from "./caller.ts";
+import { createRouter, errorResponses, jsonBody, jsonResponse } from "../../lib/http.ts";
 import { createJob, getJob, jobByKey, serveResult } from "../../services/ai-jobs.ts";
-import { requireApp } from "../../services/apps.ts";
 import { quote } from "../../services/admission.ts";
 import { publicBalance, publicAccess } from "../../services/studio-access.ts";
 import { catalogFor } from "../../services/studio-config.ts";
@@ -30,10 +28,6 @@ const params = z.object({ app: Slug });
 const jobParams = params.extend({ id: Id });
 const noStore = { "Cache-Control": "no-store" };
 
-async function caller(c: Context<AppEnv>, slug: string) {
-  const user = await requireUser(c.env, c.req.raw.headers);
-  return { user, app: await requireApp(c.var.db, slug) };
-}
 
 aiRoutes.openapi(
   createRoute({

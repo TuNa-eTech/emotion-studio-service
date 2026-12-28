@@ -6,6 +6,7 @@ export * from "./templates.ts";
 export * from "./posts.ts";
 export * from "./accounts.ts";
 export * from "./credits.ts";
+export * from "./manual-grants.ts";
 export * from "./ai.ts";
 export * from "./studio.ts";
 export * from "./providers.ts";

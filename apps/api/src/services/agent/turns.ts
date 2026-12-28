@@ -86,10 +86,10 @@ export async function openTurn(env: Env, db: Db, o: Owner, input: OpenTurn) {
       if (input.effort && !m.efforts.includes(input.effort))
         throw new AppError("unsupported_options", "Mức suy nghĩ không khả dụng");
       // Kiểm tra trước để báo đúng số thiếu, rồi reserve kiểm tra lại từng lô trong batch vì ví có thể vừa đổi.
-      checkFunds(w, "chat", Math.ceil(m.ceilingCredits / MIN_HOLD_DIVISOR));
+      const funds = checkFunds(w, "chat", Math.ceil(m.ceilingCredits / MIN_HOLD_DIVISOR));
       const catalog = w.catalog?.settings ?? defaults("catalog");
       if (catalog.scope !== "catalog") throw paused();
-      const heldCredits = Math.min(m.ceilingCredits, w.access.availableCredits);
+      const heldCredits = Math.min(m.ceilingCredits, funds.available);
       const id = crypto.randomUUID();
       const accountId = w.account.id;
       // Snapshot chốt giá và đích gọi suốt lượt, đồng thời ngăn cron audio nhận nhầm job.
@@ -103,6 +103,7 @@ export async function openTurn(env: Env, db: Db, o: Owner, input: OpenTurn) {
         formula: cfg.s.formula ?? catalog.value.formula,
         creditsPerUsd: catalog.value.creditsPerUsd,
         plan: tier,
+        manualOnly: funds.manualOnly,
         quality: m.id,
         digest: capability,
         units: 0,
@@ -176,8 +177,9 @@ export async function admitCall(env: Env, db: Db, o: Owner, id: string, key: str
   available(row, key);
   const { s, job, calls, spent } = row;
   const wallet = await readWallet(db, o.appId, o.userId);
-  if (!wallet.verified || wallet.access.plan === "free" || (wallet.access.plan === "trial" && !wallet.trialEnabled))
-    throw paused();
+  // Lượt có thể đã giữ hết phần cấp tay, nên kiểm tra nguồn lúc giữ thay vì số dư còn lại.
+  const activePlan = wallet.access.plan === "pro" || (wallet.access.plan === "trial" && wallet.trialEnabled);
+  if (!wallet.verified || (!s.manualOnly && !activePlan)) throw paused();
   const cfg = await config(env, db, o, s.agent.id).catch(() => {
     throw paused();
   });

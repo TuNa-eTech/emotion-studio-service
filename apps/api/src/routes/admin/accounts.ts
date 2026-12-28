@@ -57,6 +57,6 @@ export const accountRoutes = createRouter()
     async (c) => {
       const { app: slug, id } = c.req.valid("param");
       const app = await requireApp(c.var.db, slug);
-      return c.json(await updateLicense(c.var.db, app.id, id, c.req.valid("json")), 200);
+      return c.json(await updateLicense(c.var.db, app.id, id, c.req.valid("json"), c.var.admin.email), 200);
     },
   );

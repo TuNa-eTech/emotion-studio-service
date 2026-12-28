@@ -8,3 +8,4 @@ export * from "./reports.ts";
 export * from "./billing.ts";
 export * from "./media.ts";
 export * from "./agent.ts";
+export * from "./manual-grants.ts";
