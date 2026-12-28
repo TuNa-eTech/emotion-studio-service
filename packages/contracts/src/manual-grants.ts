@@ -52,6 +52,28 @@ export const ManualGrant = Grant.superRefine((v, ctx) => {
 });
 export type ManualGrant = z.infer<typeof ManualGrant>;
 
+/** Khi ghi đơn cho cùng gói đang dùng, giữ nguyên hạn chỉ hợp lệ nếu có thêm credit. */
+export function renewalError(
+  input: ManualGrant,
+  current: Pick<License, "plan" | "status" | "expiresAt" | "updatedAt">,
+) {
+  const next = input.license;
+  if (
+    !input.payment ||
+    !next ||
+    current.status !== "active" ||
+    current.plan !== next.plan ||
+    !next.expectedUpdatedAt ||
+    Date.parse(next.expectedUpdatedAt) !== Date.parse(current.updatedAt)
+  )
+    return null;
+  const before = current.expiresAt ? Date.parse(current.expiresAt) : Infinity;
+  const after = next.expiresAt ? Date.parse(next.expiresAt) : Infinity;
+  if (after < before) return "Đơn này sẽ rút ngắn hạn đang có. Hãy chọn hạn mới hoặc chỉ cấp credit.";
+  if (after === before && !input.credits) return "Đơn chưa thêm quyền lợi. Hãy gia hạn license hoặc cấp thêm credit.";
+  return null;
+}
+
 export const GrantReceipt = Grant.extend({
   actor: z.string(),
   createdAt: Timestamp,

@@ -120,6 +120,33 @@ it("chưa xác minh không thể nhận bằng phiên cũ hoặc cấp trực ti
   expect(await me("/credits/entries")).toHaveLength(2);
 });
 
+it("không ghi nhận thanh toán chỉ để giữ nguyên hoặc rút ngắn gói đang có", async () => {
+  const initial = sale();
+  await submit({ ...initial, credits: 0, payment: null });
+  const current = (await lookup()).license!;
+  const renewal = { ...sale(), credits: 0 };
+  const license = { ...initial.license!, expectedUpdatedAt: current.updatedAt };
+  await submit({ ...renewal, license }, 422);
+  await submit({ ...renewal, license: { ...license, expectedUpdatedAt: current.updatedAt.replace("Z", "0Z") } }, 422);
+  await submit({ ...renewal, license: { ...license, expiresAt: new Date(Date.now() + 3600000).toISOString() } }, 422);
+  expect((await history()).items).toHaveLength(1);
+  expect((await lookup()).license).toEqual(current);
+  const extended = { ...renewal, license: { ...license, expiresAt: null } };
+  const receipt = await submit(extended);
+  expect(await submit(extended)).toEqual(receipt);
+  expect((await lookup()).license?.expiresAt).toBeNull();
+  expect((await history()).items).toHaveLength(2);
+});
+
+it("API cũ không thể chèn license trước khi khách nhận đơn đang chờ", async () => {
+  email = crypto.randomUUID() + "@example.com";
+  await submit({ ...sale(), userId: null });
+  token = await signIn(email);
+  await admin("POST", "/apps/" + app + "/licenses", { email, plan: "trial", expiresAt: null }, 409);
+  expect(await me()).toMatchObject({ plan: "pro", availableCredits: 300000 });
+  expect((await history()).items[0]?.receivedAt).toBeTruthy();
+});
+
 it("hủy đơn chờ trước khi xác minh, không thể dùng lại chứng từ hoặc cộng lại khi phát lại", async () => {
   email = crypto.randomUUID() + "@example.com";
   const input = { ...sale(), userId: null, license: null };

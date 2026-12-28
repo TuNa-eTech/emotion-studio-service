@@ -1,5 +1,6 @@
 import {
   GrantReceipt,
+  renewalError,
   type GrantHistory,
   type GrantHistoryQuery,
   type GrantTarget,
@@ -13,7 +14,7 @@ import { licenses, manualGrants, user } from "../db/schema/index.ts";
 import { AppError, isUniqueViolation, notFound } from "../lib/errors.ts";
 import { ensureAccount, manualCreditStatements } from "./credits.ts";
 import { guard, stale } from "./ledger.ts";
-import { getEntitlement, nextLicenseVersion, toLicense, toUser } from "./licenses.ts";
+import { getEntitlement, nextLicenseVersion, noPendingLicense, toLicense, toUser } from "./licenses.ts";
 import { publicAccess } from "./studio-access.ts";
 
 const byOwner = (appId: string, userId: string) => and(eq(licenses.appId, appId), eq(licenses.userId, userId));
@@ -107,6 +108,18 @@ async function delivery(db: Db, row: Row, userId: string) {
     if (!expectedUpdatedAt) {
       statements.push(db.insert(licenses).values({ appId, userId, plan, expiresAt }));
     } else {
+      if (payment) {
+        const current = await db.select().from(licenses).where(byOwner(appId, userId)).get();
+        if (current) {
+          const issue = renewalError(row, {
+            plan: current.plan,
+            status: current.status,
+            updatedAt: current.updatedAt.toISOString(),
+            expiresAt: current.expiresAt?.toISOString() ?? null,
+          });
+          if (issue) throw new AppError("invalid_state", issue);
+        }
+      }
       statements.push(
         db
           .update(licenses)
@@ -165,16 +178,7 @@ export async function issueGrant(db: Db, appId: string, actor: string, input: Ma
   try {
     await db.batch([
       db.insert(manualGrants).values(row),
-      ...(input.license && input.userId
-        ? [
-            guard(
-              db,
-              sql`NOT EXISTS (SELECT 1 FROM manual_grants
-        WHERE appId=${appId} AND email=${input.email} AND license IS NOT NULL
-          AND receivedAt IS NULL AND cancelledAt IS NULL)`,
-            ),
-          ]
-        : []),
+      ...(input.license && input.userId ? [noPendingLicense(db, appId, input.email)] : []),
       ...actions,
     ]);
   } catch (error) {

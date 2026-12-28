@@ -62,17 +62,32 @@ export async function requireUserByEmail(db: Db, email: string): Promise<typeof 
   return row;
 }
 
+/** Cả hai đường cấp trực tiếp phải tôn trọng license chờ từ trước khi xác minh. */
+export const noPendingLicense = (db: Db, appId: string, email: string) =>
+  guard(
+    db,
+    sql`NOT EXISTS (SELECT 1 FROM manual_grants WHERE appId=${appId} AND email=${email}
+    AND license IS NOT NULL AND receivedAt IS NULL AND cancelledAt IS NULL)`,
+  );
+
 export async function createLicense(db: Db, appId: string, input: CreateLicense): Promise<License> {
   const owner = await requireUserByEmail(db, input.email);
-  const row = await orConflict(
-    db
-      .insert(licenses)
-      .values({ appId, userId: owner.id, plan: input.plan, expiresAt: toDate(input.expiresAt) })
-      .returning()
-      .get(),
-    "Người này đã có license cho app này",
-  );
-  return getLicense(db, appId, row.id);
+  const id = crypto.randomUUID();
+  try {
+    await orConflict(
+      db.batch([
+        noPendingLicense(db, appId, owner.email),
+        db
+          .insert(licenses)
+          .values({ id, appId, userId: owner.id, plan: input.plan, expiresAt: toDate(input.expiresAt) }),
+      ]),
+      "Người này đã có license cho app này",
+    );
+  } catch (error) {
+    if (!stale(error)) throw error;
+    throw new AppError("conflict", "Đã có license chờ nhận cho email này.");
+  }
+  return getLicense(db, appId, id);
 }
 
 export const nextLicenseVersion = () => sql`max(updatedAt + 1, ${Date.now()})`;

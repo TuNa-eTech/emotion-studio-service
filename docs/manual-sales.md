@@ -13,6 +13,7 @@ Mở **Emotion Studio → License và credit** trong CMS. Có thể tra cứu b�
 ## Khi xác nhận
 
 - **Kiểm tra trước khi cấp** cho xem người nhận và toàn bộ quyền lợi. Chỉ sau **Xác nhận cấp** mới ghi đơn. Nếu mất phản hồi, bấm **Thử lại cùng mã** hoặc tra lịch sử trước khi tạo yêu cầu khác. Mã đơn đã hủy vẫn được lưu và không dùng lại.
+- Với đơn bán tiếp cùng gói còn hiệu lực, hãy tăng hạn hoặc cộng thêm credit. Đơn bán không được rút ngắn thời hạn của gói đó. Nếu khách chỉ mua credit, chọn **Chỉ cấp credit**.
 - Tài khoản đã xác minh nhận ngay. Khách chưa đăng nhập hoặc chưa xác minh được giữ đơn theo email. Khách xác minh đúng email và mở app hoặc trang hồ sơ để nhận. App đang mở có thể chọn **Settings → Plans & credits → Refresh**. Không tạo tài khoản hộ khách và không gửi thư tự động.
 - Hạn license là ngày cố định theo giờ địa phương của người cấp, kể cả khi khách xác minh muộn. Đơn chờ không kéo dài ngày hết hạn. Mỗi email chỉ có một license chờ trong một ứng dụng. Có thể cấp thêm credit riêng.
 - Khi nhập sai, chọn **Hủy đơn chờ** trước khi khách nhận. Không hủy được đơn đã nhận. Ghi và hủy đơn đều không chuyển tiền, hoàn tiền hoặc sửa thuê bao Polar. Số tiền trong đơn chỉ phục vụ đối chiếu nội bộ và không được cộng vào báo cáo doanh thu Polar.

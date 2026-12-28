@@ -1,4 +1,11 @@
-import { GrantLookup, GrantReceipt, GrantTarget, ManualGrant, StudioPermissions } from "@app-hub/contracts";
+import {
+  GrantLookup,
+  GrantReceipt,
+  GrantTarget,
+  ManualGrant,
+  renewalError,
+  StudioPermissions,
+} from "@app-hub/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { BadgeCheck, Plus, X } from "lucide-react";
 import { Dialog } from "radix-ui";
@@ -192,6 +199,8 @@ function Editor({
       note: field("note"),
     });
     if (!parsed.success) return setError(parsed.error.issues[0]?.message ?? "Kiểm tra lại thông tin.");
+    const issue = current && renewalError(parsed.data, current);
+    if (issue) return setError(issue);
     setError("");
     setDraft(parsed.data);
     form.closest('[role="dialog"]')?.scrollTo(0, 0);
