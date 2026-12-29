@@ -1,4 +1,4 @@
-import { type Connection, ConnectionCheck, providerInfo, StudioAuditEntry, type StudioCatalog } from "@app-hub/contracts";
+import { type Connection, ConnectionCheck, providerInfo, StudioAuditEntry, type StudioState } from "@app-hub/contracts";
 import { Link } from "@tanstack/react-router";
 import { useContext, useState } from "react";
 import { z } from "zod";
@@ -7,10 +7,69 @@ import { Button } from "@/components/ui/button";
 import { request } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 import { AddConnection, EditConnection, type Change } from "./connection-form";
-import { operations, useCatalog, useConnections } from "./setup";
+import { operations, useAgent, useCatalog, useConnections } from "./setup";
 import { base, Result, row, Studio, useAction, useRead } from "./shared";
 
-type Used = StudioCatalog["models"];
+import { connectionUsage } from "./connection-usage";
+
+type Used = { model: string }[];
+type Queries = Record<"catalog" | "agent", ReturnType<typeof useCatalog>>;
+const groups = ["catalog", "agent"] as const;
+
+function Usage({ item, queries, impact = false }: { item: Connection; queries: Queries; impact?: boolean }) {
+  const { app } = useContext(Studio);
+  const rows = groups.map((tab) => {
+    const q = queries[tab];
+    const state: typeof StudioState._output | undefined = q.data;
+    return { tab, q, state, entries: connectionUsage(state, item.id) };
+  });
+  if (rows.every(({ q, entries }) => q.isSuccess && !entries.length)) return <>Chưa có model nào</>;
+  return (
+    <div className="space-y-2">
+      {impact && <p className="font-medium">Các model cần kiểm tra sau khi thay đổi kết nối</p>}
+      {rows.map(({ tab, q, state, entries }) => {
+        const title = tab === "agent" ? "Emotion" : "Media";
+        if (q.isError)
+          return (
+            <div key={tab} role="alert">
+              Chưa tải được {title}.{" "}
+              <Button type="button" size="sm" variant="outline" onClick={() => void q.refetch()}>
+                Thử lại
+              </Button>
+            </div>
+          );
+        if (!state) return <p key={tab}>Đang tải {title}…</p>;
+        if (!entries.length) return null;
+        return (
+          <div key={tab}>
+            <strong>{title}</strong>
+            <ul className="space-y-1">
+              {entries.map(({ model, index, enabled, version, published, target }) => (
+                <li key={version + "-" + index}>
+                  <Link
+                    className="underline underline-offset-4"
+                    to="/apps/$app/ai"
+                    params={{ app }}
+                    search={{ tab, row: target ?? index, version: target === undefined ? version : state.revision }}
+                  >
+                    {"capability" in model
+                      ? operations[model.capability] + " · " + model.model
+                      : "AI viết code / Chat · " + model.name + " (" + model.id + ")"}
+                  </Link>
+                  {" · "}
+                  {published ? "Đã công bố" : "Nháp có thay đổi"} v{version}
+                  {model.isDefault && " · Mặc định"}
+                  {(!model.enabled || !enabled || !item.enabled) && " · Đã tắt"}
+                  {target === undefined && " · Đã đổi hoặc bỏ trong nháp"}
+                </li>
+              ))}
+            </ul>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
 function CheckResult({ check, item, used }: { check: ConnectionCheck; item: Connection; used: Used }) {
   const code = check.httpStatus ? " (HTTP " + check.httpStatus + ")" : "";
   if (check.status !== "ok") {
@@ -46,7 +105,8 @@ function CheckResult({ check, item, used }: { check: ConnectionCheck; item: Conn
   );
 }
 
-function Item({ item, used, write }: { item: Connection; used: Used; write: boolean }) {
+function Item({ item, queries, write }: { item: Connection; queries: Queries; write: boolean }) {
+  const used = groups.flatMap((tab) => connectionUsage(queries[tab].data, item.id).map((r) => r.model));
   const { app, roles } = useContext(Studio);
   const { run, busy, feedback } = useAction();
   const [change, edit] = useState<Change | null>(null);
@@ -73,18 +133,7 @@ function Item({ item, used, write }: { item: Connection; used: Used; write: bool
         )}
         <dt className="text-muted-foreground">Dùng cho</dt>
         <dd>
-          {used.length ? (
-            <ul className="space-y-1">
-              {used.map((m, i) => (
-                <li key={i}>
-                  {operations[m.capability]}: <span className="font-mono text-sm">{m.model || "chưa đặt tên"}</span>
-                  {!m.enabled && " (tắt)"}
-                </li>
-              ))}
-            </ul>
-          ) : (
-            "Chưa có model nào"
-          )}
+          <Usage item={item} queries={queries} />
         </dd>
         <dt className="text-muted-foreground">Cập nhật</dt>
         <dd>{formatDate(item.changedAt)}</dd>
@@ -127,6 +176,11 @@ function Item({ item, used, write }: { item: Connection; used: Used; write: bool
         {feedback}
       </div>
       {check && !busy && <CheckResult check={check} item={item} used={used} />}
+      {(change === "rotate" || (change === "toggle" && item.enabled)) && (
+        <div className="rounded-lg border p-4">
+          <Usage item={item} queries={queries} impact />
+        </div>
+      )}
       {change && <EditConnection key={change} item={item} change={change} close={() => edit(null)} />}
     </article>
   );
@@ -135,8 +189,7 @@ function Item({ item, used, write }: { item: Connection; used: Used; write: bool
 export function Connections() {
   const { app, roles } = useContext(Studio);
   const query = useConnections(app);
-  const settings = useCatalog(app).data?.settings;
-  const models = settings?.scope === "catalog" ? settings.value.models : [];
+  const queries = { catalog: useCatalog(app), agent: useAgent(app) };
   const write = roles.includes("secrets");
   const [adding, add] = useState(false);
   return (
@@ -148,12 +201,7 @@ export function Connections() {
               {[...list]
                 .sort((a, b) => Number(b.enabled) - Number(a.enabled))
                 .map((c) => (
-                  <Item
-                    key={c.id + c.revision}
-                    item={c}
-                    write={write}
-                    used={models.filter((m) => m.providerAccountId === c.id)}
-                  />
+                  <Item key={c.id + c.revision} item={c} write={write} queries={queries} />
                 ))}
             </Section>
           )}

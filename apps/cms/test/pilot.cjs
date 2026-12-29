@@ -36,7 +36,7 @@ async function test() {
       .waitFor();
     await email.fill("absent@example.test");
     await button("Tra mã").click();
-    await p.getByText(/chưa có tài khoản/).waitFor();
+    await p.getByText(/chưa có tài khoản/i).waitFor();
     await email.fill("tester@localhost.test");
     await email.press("Enter");
     await button("Thêm vào nhóm").click();

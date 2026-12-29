@@ -1,13 +1,20 @@
-import { type Connection, mappingKey, type ModelApproval, type StudioCatalog, type StudioModel, vndToMicros } from "@app-hub/contracts";
+import {
+  type Connection,
+  mappingKey,
+  type ModelApproval,
+  type StudioCatalog,
+  type StudioModel,
+  vndToMicros,
+} from "@app-hub/contracts";
 import { Link, useSearch } from "@tanstack/react-router";
-import { useContext, useState } from "react";
+import { useContext, useState, useEffect } from "react";
 import { Status } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { AddModel } from "./add-model";
 import { AudienceEditor } from "./audience";
 import { Approval, ModelFields, overlaps, problems } from "./model-fields";
 import { Formula, Optional, Preview, priceSummary } from "./price";
-import { isApproved, operations, useApprovals, useConnections } from "./setup";
+import { isApproved, operations, useAgent, useApprovals, useConnections } from "./setup";
 import { TrialRun } from "./trial-run";
 import { Check, grid, Num, Result, row, Studio } from "./shared";
 
@@ -43,7 +50,7 @@ function Row({
     );
   };
   return (
-    <details open={open} className="border-t">
+    <details id={"catalog-model-" + index} open={open} className="border-t">
       <summary>
         <span className="mr-3">
           {operations[m.capability]}: <span className="font-mono text-sm">{m.model || "chưa đặt tên"}</span>
@@ -80,12 +87,25 @@ function Row({
           index={index}
         />
         <TrialRun
-          key={JSON.stringify([m.providerAccountId, m.model, m.capability, m.mapping, m.aspectRatios, m.resolutions, m.durationsMs])}
+          key={JSON.stringify([
+            m.providerAccountId,
+            m.model,
+            m.capability,
+            m.mapping,
+            m.aspectRatios,
+            m.resolutions,
+            m.durationsMs,
+          ])}
           m={m}
           account={account}
           patch={edit ? patch : undefined}
         />
-        <Approval key={approved + m.model + m.capability + mappingKey(m.mapping)} m={m} account={account} approved={approved} />
+        <Approval
+          key={approved + m.model + m.capability + mappingKey(m.mapping)}
+          m={m}
+          account={account}
+          approved={approved}
+        />
         {edit && (
           <Button
             type="button"
@@ -102,12 +122,32 @@ function Row({
   );
 }
 
-export function Catalog({ v, set, edit }: { edit: boolean; v: StudioCatalog; set: (v: StudioCatalog) => void }) {
-  const { app } = useContext(Studio);
-  const { connection } = useSearch({ from: "/apps/$app/ai" });
+export function Catalog({
+  v,
+  set,
+  edit,
+  target,
+}: {
+  target?: number;
+  edit: boolean;
+  v: StudioCatalog;
+  set: (v: StudioCatalog) => void;
+}) {
+  const { app, roles } = useContext(Studio);
+  const { connection, intent } = useSearch({ from: "/apps/$app/ai" });
   const connections = useConnections(app);
+  const agent = useAgent(app);
+  const current = agent.data?.published?.settings;
+  const running =
+    current?.scope === "agent" && current.value.enabled ? current.value.models.filter((m) => m.enabled).length : 0;
   const approvals = useApprovals(app);
-  const [adding, setAdding] = useState(!!connection || !v.models.length);
+  const loaded = !!connections.data && !!approvals.data;
+  useEffect(() => {
+    if (target !== undefined && loaded)
+      document.querySelector<HTMLElement>("#catalog-model-" + target + " > summary")?.focus();
+  }, [target, loaded]);
+  const [adding, setAdding] = useState(connection !== undefined || intent === "add" || !v.models.length);
+  const [preferred, remember] = useState(connection);
   const [added, setAdded] = useState<number>();
   const patch = (p: Partial<StudioCatalog>) => set({ ...v, ...p });
   /** Đổi tỷ giá thì tính lại mọi giá vốn đã nhập bằng VND. Bỏ tỷ giá thì giữ số USD đang có. */
@@ -127,10 +167,24 @@ export function Catalog({ v, set, edit }: { edit: boolean; v: StudioCatalog; set
           {(approved) => (
             <>
               <div className="space-y-4">
-                <h3 className="section-title">Model</h3>
+                <p className="rounded-lg bg-muted p-3">
+                  AI viết code / Chat ·{" "}
+                  {agent.isError ? "Chưa tải được" : !agent.data ? "Đang tải…" : running + " model đang bật"}
+                  {agent.data?.draft && " · Có bản nháp"} ·{" "}
+                  <Link
+                    className="underline underline-offset-4"
+                    to="/apps/$app/ai"
+                    params={{ app }}
+                    search={{ tab: "agent" }}
+                  >
+                    Quản lý tại Emotion
+                  </Link>
+                </p>
+                <h3 className="section-title">Model media</h3>
                 {!v.models.length && (
                   <p className="text-muted-foreground">
-                    Chưa có model. Mỗi model gồm một mục đích, một kết nối, cách gọi, các lựa chọn cho người dùng và giá.
+                    Chưa có model. Mỗi model gồm một mục đích, một kết nối, cách gọi, các lựa chọn cho người dùng và
+                    giá.
                   </p>
                 )}
                 {v.models.map((_, i) => (
@@ -141,7 +195,7 @@ export function Catalog({ v, set, edit }: { edit: boolean; v: StudioCatalog; set
                     accounts={accounts}
                     approvals={approved}
                     edit={edit}
-                    open={added === i}
+                    open={(added ?? target) === i}
                     setRate={setRate}
                     set={(models) => {
                       if (models.length < v.models.length) setAdded(undefined);
@@ -159,15 +213,19 @@ export function Catalog({ v, set, edit }: { edit: boolean; v: StudioCatalog; set
                         params={{ app }}
                         search={{ tab: "connections" }}
                       >
-                        Tạo kết nối
+                        {roles.includes("secrets") ? "Tạo kết nối" : "Xem kết nối"}
                       </Link>
                     </p>
                   ) : adding ? (
                     <AddModel
                       accounts={accounts}
                       models={v.models}
-                      initial={connection}
-                      close={() => setAdding(false)}
+                      initial={preferred}
+                      remember={remember}
+                      close={() => {
+                        setAdding(false);
+                        requestAnimationFrame(() => document.getElementById("catalog-add")?.focus());
+                      }}
                       add={(m) => {
                         patch({ models: [...v.models, m] });
                         setAdded(v.models.length);
@@ -178,16 +236,19 @@ export function Catalog({ v, set, edit }: { edit: boolean; v: StudioCatalog; set
                     <Button
                       type="button"
                       variant="outline"
-                      disabled={v.models.length >= 128}
-                      onClick={() => setAdding(true)}
+                      id="catalog-add"
+                      onClick={(event) => {
+                        if (event.detail < 2) setAdding(true);
+                      }}
                     >
                       Thêm model
                     </Button>
                   ))}
               </div>
               <fieldset className="min-w-0 space-y-4 border-t pt-5" disabled={!edit}>
-                <h3 className="section-title">Thiết lập chung</h3>
-                <Check title="Cho phép sử dụng dịch vụ AI" value={v.enabled} set={(enabled) => patch({ enabled })} />
+                <h3 className="section-title">Thiết lập media</h3>
+                <p>Tắt media vẫn giữ Emotion độc lập. Tỷ lệ credit/USD đã công bố áp dụng cả cho Emotion.</p>
+                <Check title="Bật tạo ảnh, video và lời đọc" value={v.enabled} set={(enabled) => patch({ enabled })} />
                 <AudienceEditor value={v} edit={edit} set={(audience) => patch({ audience })} />
                 <div className={grid}>
                   <Num

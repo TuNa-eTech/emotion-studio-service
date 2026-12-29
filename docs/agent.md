@@ -51,11 +51,25 @@ Số tin assistant sau tin user chọn phần tử, bắt đầu từ 0. `delayM
 ## Đưa một model vào sử dụng
 
 1. Vào **Dịch vụ AI → Kết nối**. Chọn ViLao hoặc API tương thích OpenAI, nhập tên gợi nhớ, khóa và lý do rồi chọn **Tạo kết nối**. Với máy local, chọn **Mô phỏng cục bộ** để thử miễn phí.
-2. Mở **Emotion**, nhập **Ngân sách mỗi ngày UTC (USD)**. Chọn nhóm thử theo email trước khi mở rộng. Mỗi người được mở đồng thời ba tin theo mặc định. Có thể giữ công thức của danh mục media hoặc đặt biên lợi nhuận riêng.
-3. Chọn **Thêm model Emotion**. Tên hiển thị và mã là hai giá trị ứng dụng nhìn thấy. Chọn kết nối, bấm **Lấy danh sách model** rồi chọn hoặc nhập đúng tên tại nhà cung cấp. Kiểm tra số token ngữ cảnh, đầu ra, khả năng xem ảnh và các mức suy nghĩ. Chọn một model đang bật làm mặc định.
-4. Nhập ba giá cho **một triệu token**. Nếu báo giá theo nghìn, nhân 1.000 trước khi nhập. Với giá VND, nhập tỷ giá trước rồi chọn **Nhập giá bằng VND**. Xem ví dụ cạnh trần credit. Ví dụ dùng tám lần gọi với tổng 150.000 token vào, trong đó 105.000 dùng lại, và 6.000 token ra. Giới hạn Trial còn phụ thuộc cả quà credit và số **Tin nhắn Emotion** trong thẻ **Trial**. Để 0 nếu chưa mở cho Trial.
+2. Trên dòng kết nối, chọn **Thêm model → Dùng để làm gì → AI viết code / Chat → Tiếp tục với Emotion**. Cũng có thể bắt đầu ở **Model và giá → Thêm model**, hoặc vào thẳng **Emotion → Thêm model Emotion**. Xác nhận đúng tài khoản rồi chọn **Thêm vào bản nháp**. Nếu có thay đổi chưa lưu, chọn ở lại, lưu nháp kèm lý do hoặc bỏ thay đổi. Khi gặp xung đột phiên bản, so sánh trước khi nạp bản mới.
+3. Trong **Emotion**, nhập **Ngân sách mỗi ngày UTC (USD)**. Nên chọn **Chỉ nhóm thử**, tra email đã xác minh rồi thêm người dùng vào nhóm. Nhóm trống sẽ chặn mọi người. Mỗi người được mở đồng thời ba tin theo mặc định. Nhập tên hiển thị và mã duy nhất, giữ mã ổn định khi đổi tên. Bấm **Lấy danh sách model** nếu có quyền quản lý khóa hoặc nhập tên tại nhà cung cấp. Việc có tên trong danh sách chưa chứng minh model hỗ trợ công cụ. Kiểm tra số token ngữ cảnh, đầu ra (từ 1.024 token và nhỏ hơn ngữ cảnh), khả năng xem ảnh và các mức suy nghĩ. Chọn một model đang bật làm mặc định.
+4. Nhập ba giá cho **một triệu token**. Nếu báo giá theo nghìn, nhân 1.000 trước khi nhập. Với giá VND, nhập tỷ giá trước rồi chọn **Nhập giá bằng VND**. Xem ví dụ cạnh trần credit. Ví dụ dùng tám lần gọi với tổng 150.000 token vào, trong đó 105.000 dùng lại, và 6.000 token ra. Giới hạn Trial còn phụ thuộc cả quà credit và số **Tin nhắn Emotion** trong thẻ **Trial**. Để 0 nếu chưa tặng tin cho Trial. Credit cấp tay vẫn dùng được trên Free và Trial. Ví dụ, trần 50.000 credit đòi hỏi tối thiểu 10.000 credit khả dụng để mở lượt. Đây là mức bắt đầu, chi phí tin dài có thể cao hơn.
 5. Mở **Nâng cao** nếu cần đổi trường giới hạn đầu ra, cách gửi mức suy nghĩ, yêu cầu số token hoặc gửi lại suy nghĩ. Chọn **Chạy thử** rồi xác nhận chi phí. Lượt thử dùng ngay thông số trên màn hình. Không ghi nội dung kiểm tra vào sổ.
-6. Đọc kết quả, sửa chỗ chưa đạt, nhập lý do và chọn **Duyệt model**. Duyệt gắn với kết nối, tên thật, khả năng trò chuyện và cách gọi. Đổi cách gọi cần duyệt lại. Ghi cách đã kiểm chứng, bật Emotion, xem **So với bản đang chạy**, nhập lý do và chọn **Lưu nháp**. Nhập lý do công bố và xác nhận **Công bố bản…**. Muốn quay lại, mở **Lịch sử phiên bản**, chọn bản đã công bố, nhập lý do rồi **Khôi phục bản…**.
+6. Đọc kết quả, sửa chỗ chưa đạt và xác nhận các lưu ý. CMS chỉ mở duyệt mới khi nhận đủ các bước yêu cầu cho đích đang xem. Nếu luồng bị ngắt, xem **Nhật ký** trước khi cân nhắc chạy lại. Nhập lý do và chọn **Duyệt model**. Duyệt gắn với kết nối, tên thật, khả năng trò chuyện và cách gọi. Đổi cách gọi cần duyệt lại. Ghi cách đã kiểm chứng, bật Emotion, xem **So với bản đang chạy**, nhập lý do và chọn **Lưu nháp**. Nhập lý do công bố và xác nhận **Công bố bản…**. Muốn quay lại, mở **Lịch sử phiên bản**, chọn bản đã công bố, nhập lý do rồi **Khôi phục bản…**.
+
+7. Trong **Kết nối → Dùng cho**, kiểm tra bản đã công bố và thay đổi trong nháp của cả media và Emotion. Mở app với tài khoản trong và ngoài nhóm, kiểm tra **Tác vụ → Tin nhắn Emotion** và ví trước khi mở rộng. Nếu cần dừng, tắt riêng Emotion rồi lưu và công bố. Thay đổi cấu hình trong CMS độc lập với việc deploy Worker.
+
+### Kiểm tra trước phát hành
+
+Dùng dữ liệu cục bộ riêng, cùng `DEV_STATE_DIR` và `DEV_PORT_OFFSET=700` cho API, CMS, DB và các lệnh dưới đây. Sau `pnpm db:migrate`, `pnpm db:seed` và khi hai Worker đang chạy, dùng Playwright với Chrome như các bài kiểm tra giao diện còn lại.
+
+```sh
+pnpm --filter @app-hub/cms test
+node apps/cms/test/agent-model.cjs
+node apps/cms/test/agent-access.cjs
+```
+
+Bài đầu dùng mô phỏng, tạo app tạm, thử quyền nhóm bằng hai tài khoản và đối chiếu khoản thu. Bài thứ hai dùng phản hồi mẫu cho danh sách của nhà cung cấp, kiểm tra sáu mục đích media, quyền và giới hạn. Không dùng khóa thật trong các bài này.
 
 ### Đọc kết quả thử
 

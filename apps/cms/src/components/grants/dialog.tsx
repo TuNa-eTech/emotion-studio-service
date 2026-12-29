@@ -10,6 +10,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { BadgeCheck, Plus, X } from "lucide-react";
 import { Dialog } from "radix-ui";
 import { useRef, useState, type ReactElement } from "react";
+import { minimumCredits } from "@/components/ai/agent-rules";
+import { useAgent } from "@/components/ai/setup";
 import { useRead } from "@/components/ai/shared";
 import { TextField } from "@/components/form";
 import { Button } from "@/components/ui/button";
@@ -131,11 +133,52 @@ function Lookup({ initial, ...props }: Flow & { initial?: string }) {
   if (!result.data || permissions.isPending) return <p role="status">Đang tra cứu tài khoản…</p>;
   const review = !!permissions.data?.includes("review");
   if (mode !== "license" && !review) return <p role="alert">Bạn cần quyền đối soát để cấp credit hoặc ghi đơn.</p>;
-  return <Editor {...props} target={result.data} review={review} reset={() => setEmail("")} />;
+  return (
+    <Editor
+      {...props}
+      target={result.data}
+      view={!!permissions.data?.includes("view")}
+      review={review}
+      reset={() => setEmail("")}
+    />
+  );
+}
+
+function CreditHint({ app, amount }: { app: string; amount: number }) {
+  const agent = useAgent(app);
+  const current = agent.data?.published?.settings;
+  if (agent.isError) return <p>Chưa kiểm tra được mức tối thiểu của Emotion.</p>;
+  if (current?.scope !== "agent" || !current.value.enabled) return null;
+  const models = current.value.models.filter((m) => m.enabled);
+  const main = models.find((m) => m.isDefault);
+  if (!main) return null;
+  const min = minimumCredits(main.ceilingCredits);
+  return (
+    <div className="space-y-1 text-sm" role="status">
+      <p>
+        Emotion · {main.name} cần tối thiểu {formatNumber(min)} credit khả dụng để bắt đầu một tin.
+      </p>
+      {amount > 0 && amount < min && (
+        <p>Nếu ví trống, riêng khoản cấp này còn thiếu {formatNumber(min - amount)} credit cho model mặc định.</p>
+      )}
+      {models.length > 1 && (
+        <details>
+          <summary className="cursor-pointer">Mức tối thiểu theo model</summary>
+          {models.map((m) => (
+            <p key={m.id}>
+              {m.name} · {formatNumber(minimumCredits(m.ceilingCredits))} credit
+            </p>
+          ))}
+        </details>
+      )}
+      <p>Người nhận vẫn cần thuộc phạm vi cho phép và dịch vụ còn ngân sách.</p>
+    </div>
+  );
 }
 
 function Editor({
   app,
+  view,
   mode,
   target: found,
   review,
@@ -145,6 +188,7 @@ function Editor({
 }: Flow & {
   target: GrantTarget;
   review: boolean;
+  view: boolean;
   reset: () => void;
 }) {
   const client = useQueryClient();
@@ -158,6 +202,7 @@ function Editor({
   const originalDay = current?.expiresAt ? day(new Date(current.expiresAt)) : "";
   const [today] = useState(() => day(new Date()));
   const [end, setEnd] = useState(() => originalDay || (sale && !current ? extendDay("", 30) : ""));
+  const [amount, setAmount] = useState(0);
   const [currency, setCurrency] = useState("VND");
   const [draft, setDraft] = useState<ManualGrant>();
   const [saved, setSaved] = useState<GrantReceipt>();
@@ -309,6 +354,7 @@ function Editor({
         {review && (
           <TextField
             name="credits"
+            onChange={(e) => setAmount(e.target.valueAsNumber)}
             type="number"
             step={1}
             min={plan ? 0 : 1}
@@ -319,6 +365,7 @@ function Editor({
             hint="Dùng được cả trên Free và Trial. Tối đa 10.000.000 mỗi lần."
           />
         )}
+        {view && review && <CreditHint app={app} amount={amount} />}
         {(!target.pendingLicense || review) && (
           <>
             <TextField

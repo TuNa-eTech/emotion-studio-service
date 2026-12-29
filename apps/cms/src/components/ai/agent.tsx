@@ -4,24 +4,27 @@ import {
   AgentEffort,
   AgentEstimate,
   AgentPreview,
-  ConnectionCheck,
-  callingKey,
+  providerInfo,
   vndToMicros,
   type AgentSettings,
   type AgentModelSettings as Model,
   type Connection,
 } from "@app-hub/contracts";
-import { useContext, useId, useState } from "react";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import { useContext, useEffect, useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { request } from "@/lib/api";
-import { base, Check, Choice, Field, grid, Num, row, Studio, useAction } from "./shared";
-import { SetupSteps, useConnections, useApprovals } from "./setup";
+import { Check, Choice, Field, grid, Num, row, Studio } from "./shared";
+import { SetupSteps, useConnections, useApprovals, useTrial, useCatalog } from "./setup";
 import { AudienceEditor } from "./audience";
 import { Formula } from "./price";
 import { formatUsd } from "./usd";
 import { AgentTest } from "./agent-test";
+import { AddAgent } from "./add-agent";
+import { useModelList } from "./model-list";
+import { connectionProblem, minimumCredits, modelErrors, sameTarget, targetProblem } from "./agent-rules";
 
 const efforts = { low: "Thấp", medium: "Vừa", high: "Cao" };
 const prices = { input: "Đầu vào", cached: "Đầu vào dùng lại", output: "Đầu ra" };
@@ -96,13 +99,19 @@ function Pricing({
         value={m.ceilingCredits}
         set={(ceilingCredits) => update({ ceilingCredits })}
       />
+      {Number.isSafeInteger(m.ceilingCredits) && m.ceilingCredits > 0 && (
+        <p>
+          Cần tối thiểu <strong>{formatNumber(minimumCredits(m.ceilingCredits))} credit</strong> để bắt đầu. Mỗi tin giữ
+          tối đa bằng trần, chỉ thu phần sử dụng và trả lại phần dư. Cấp tay dùng được cả trên Free và Trial.
+        </p>
+      )}
+      {!price.cachedMicros && <p>Giá dùng lại đang bằng 0. Xác minh nhà cung cấp miễn phí phần này.</p>}
       {data && (
         <div className="rounded-lg bg-muted p-3">
           <p>Ví dụ 8 lần gọi, tổng 150.000 token vào (70% dùng lại) và 6.000 token ra.</p>
           <p>
-            Chi phí {formatUsd(data.costMicros)} USD · Thu {formatNumber(data.credits)} credit. Trần tương đương{" "}
-            {formatNumber(Math.floor(m.ceilingCredits / data.credits))} tin như vậy. Trial mỗi tháng tối đa{" "}
-            {formatNumber(data.trialMessages)} tin.
+            Chi phí {formatUsd(data.costMicros)} USD · Thu {formatNumber(data.credits)} credit. Với quà Trial mỗi tháng,
+            ước tính tối đa {formatNumber(data.trialMessages)} tin.
           </p>
           {data.credits > m.ceilingCredits && (
             <strong role="alert">Trần chưa đủ một tin mẫu. Tăng trần để tránh dừng sớm.</strong>
@@ -115,28 +124,63 @@ function Pricing({
 type Props = { v: AgentSettings; set: (s: AgentSettings) => void; edit: boolean };
 function ModelEditor({
   m,
+  index,
+  budget,
   v,
   edit,
   accounts,
   update,
   remove,
-}: { m: Model; accounts: Connection[]; update: (p: Partial<Model>) => void; remove: () => void } & Omit<Props, "set">) {
-  const { app, roles } = useContext(Studio);
-  const action = useAction();
+}: {
+  m: Model;
+  index: number;
+  budget: number;
+  accounts: Connection[];
+  update: (p: Partial<Model>) => void;
+  remove: () => void;
+} & Omit<Props, "set">) {
+  const { app } = useContext(Studio);
   const id = useId();
   const account = accounts.find((c) => c.id === m.providerAccountId);
-  const [list, show] = useState<ConnectionCheck>();
+  const lookup = useModelList(account, false);
+  const issue = connectionProblem(account);
+  const errors = modelErrors(m, v.models);
+  const duplicate = v.models.findIndex((x) => x !== m && m.model && sameTarget(x, m));
+  const matches = lookup.list?.filter((name) => name.toLowerCase().includes(m.model.toLowerCase()));
   const patch = (p: Partial<Model["calling"]>) => update({ calling: { ...m.calling, ...p } });
   const example = { price: m.price, formula: v.formula };
-  const { data } = useQuery({
+  const { data, isError } = useQuery({
     queryKey: ["studio", app, "estimate", example],
     queryFn: () => request(AgentEstimate, "POST", "/apps/" + app + "/studio/agent/estimate", example),
     enabled: AgentPreview.safeParse(example).success && m.price.inputMicros > 0 && m.price.outputMicros > 0,
     retry: false,
   });
-  const choices = Object.fromEntries(accounts.map((c) => [c.id, c.label]));
+  const choices = Object.fromEntries(
+    accounts
+      .filter((c) => !connectionProblem(c))
+      .map((c) => [c.id, c.label + " (" + providerInfo[c.provider].name + ")"]),
+  );
   return (
-    <article className="space-y-4 rounded-xl border p-4">
+    <article id={"agent-model-" + index} tabIndex={-1} className="space-y-4 rounded-xl border p-4">
+      {issue && <p role="alert">{issue}</p>}
+      {errors.length > 0 && (
+        <p className="text-destructive" role="status">
+          {errors.join(" ")}
+        </p>
+      )}
+      {duplicate >= 0 && (
+        <p>
+          Cùng đích gọi với{" "}
+          <Button
+            type="button"
+            variant="link"
+            onClick={() => document.getElementById("agent-model-" + duplicate)?.focus()}
+          >
+            {v.models[duplicate]?.name} · {v.models[duplicate]?.id}
+          </Button>
+          . Kiểm tra trước khi giữ cả hai biến thể.
+        </p>
+      )}
       <fieldset className="min-w-0 space-y-4" disabled={!edit}>
         <div className={row}>
           <strong>
@@ -147,9 +191,11 @@ function ModelEditor({
             value={m.enabled}
             set={(enabled) => update({ enabled, isDefault: enabled && m.isDefault })}
           />
-          <Button type="button" variant="outline" onClick={remove}>
-            Xóa model
-          </Button>
+          {edit && (
+            <Button type="button" variant="outline" onClick={remove}>
+              Xóa model
+            </Button>
+          )}
         </div>
         <div className={grid}>
           <Field title="Tên hiển thị">
@@ -161,9 +207,14 @@ function ModelEditor({
           <Choice
             title="Kết nối"
             value={m.providerAccountId}
-            options={{ "": "Chọn kết nối", ...choices }}
+            options={{
+              "": "Chọn kết nối",
+              ...(issue && m.providerAccountId
+                ? { [m.providerAccountId]: (account?.label ?? "Kết nối cũ") + " · Không khả dụng" }
+                : {}),
+              ...choices,
+            }}
             set={(providerAccountId) => {
-              show(undefined);
               update({ providerAccountId, model: "" });
             }}
           />
@@ -171,38 +222,39 @@ function ModelEditor({
             <Input
               required
               list={id}
+              autoComplete="off"
+              data-provider-model
+              maxLength={200}
               value={m.model}
               onChange={(e) => update({ model: e.target.value })}
               placeholder="Chọn hoặc nhập tên thật"
             />
           </Field>
           <datalist id={id}>
-            {list?.models.map((n) => (
+            {matches?.map((n) => (
               <option key={n} value={n} />
             ))}
           </datalist>
-          {roles.includes("secrets") && account && (
-            <Button
-              type="button"
-              variant="outline"
-              disabled={action.busy}
-              onClick={() =>
-                void action.run(async () =>
-                  show(await request(ConnectionCheck, "POST", base(app) + "connections/" + account.id + "/models")),
-                )
-              }
-            >
+          {edit && lookup.allowed && !issue && (
+            <Button type="button" variant="outline" disabled={lookup.busy} onClick={lookup.reload}>
               Lấy danh sách model
             </Button>
           )}
-          {list && (
-            <p>
-              {list.models.length
-                ? "Chọn từ danh sách trong ô model."
-                : "Không có danh sách. Nhập tên model trực tiếp."}
-            </p>
+          <p className="text-sm text-muted-foreground sm:col-span-2" role="status">
+            {lookup.note ||
+              (lookup.list
+                ? "Gõ để tìm hoặc nhập trực tiếp. Danh sách chưa xác nhận khả năng gọi công cụ."
+                : "Nhập tên chính xác. Cần thử gọi công cụ trước khi duyệt.")}
+          </p>
+          {edit && !!matches?.length && (
+            <div className={row + " col-span-full"}>
+              {matches.slice(0, 8).map((name) => (
+                <Button type="button" size="sm" variant="outline" key={name} onClick={() => update({ model: name })}>
+                  <span className="truncate">{name}</span>
+                </Button>
+              ))}
+            </div>
           )}
-          {action.feedback}
           <Num
             title="Ngữ cảnh (token)"
             min={1}
@@ -217,7 +269,6 @@ function ModelEditor({
           />
           <Check title="Xem được ảnh" value={m.vision} set={(vision) => update({ vision })} />
         </div>
-        {m.maxOutputTokens >= m.contextTokens && <p role="alert">Đặt đầu ra nhỏ hơn ngữ cảnh.</p>}
         <div className={row}>
           Mức suy nghĩ
           {AgentEffort.options.map((level) => (
@@ -244,6 +295,7 @@ function ModelEditor({
             />
           )}
         </div>
+        {isError && <p role="alert">Chưa ước tính được giá. Kiểm tra giá, tỷ lệ và kết nối.</p>}
         <Pricing data={data} m={m} v={v} update={update} />
         <Field title="Ghi chú kiểm chứng">
           <Input maxLength={500} value={m.evidence} onChange={(e) => update({ evidence: e.target.value })} />
@@ -274,39 +326,70 @@ function ModelEditor({
         </details>
       </fieldset>
       <AgentTest
-        key={JSON.stringify({ ...m, evidence: undefined, name: undefined })}
+        key={JSON.stringify([account?.revision, m.providerAccountId, m.model, m.calling, m.efforts, m.vision, m.price])}
         m={m}
         reservedMicros={data?.reservedMicros}
-        dailyMicros={v.dailyMicros}
+        dailyMicros={budget}
+        valid={!issue && !errors.length}
         simulated={account?.provider === "simulated"}
       />
     </article>
   );
 }
-export function AgentEditor({ v, set, edit, live }: Props & { live: boolean }) {
+export function AgentEditor({
+  v,
+  set,
+  edit,
+  live,
+  first,
+  limit,
+  target,
+}: Props & {
+  live: boolean;
+  first: boolean;
+  limit?: number;
+  target?: number;
+}) {
   const { app } = useContext(Studio);
-  const accounts = useConnections(app).data?.filter((c) => c.enabled && c.provider !== "runway") ?? [];
-  const approvals = useApprovals(app).data ?? [];
+  const { connection, intent } = useSearch({ from: "/apps/$app/ai" });
+  const navigate = useNavigate();
+  const [adding, start] = useState(false);
+  const [added, focus] = useState<number>();
+  const connections = useConnections(app);
+  const accounts = connections.data ?? [];
+  const approvals = useApprovals(app);
+  const catalog = useCatalog(app).data;
+  const media = catalog?.published?.settings ?? (catalog?.revision === 0 ? catalog.settings : undefined);
+  const trial = useTrial(app).data?.published?.settings;
   const active = v.models.filter((m) => m.enabled);
-  const ready = active.filter(
-    (m) =>
-      m.price.inputMicros &&
-      m.price.outputMicros &&
-      accounts.some(
-        (c) =>
-          c.id === m.providerAccountId &&
-          (c.provider === "simulated" ||
-            approvals.some(
-              (a) =>
-                a.model === m.model &&
-                a.mapping === callingKey(m.calling) &&
-                a.providerAccountId === c.id &&
-                a.capability === "agent.chat.v1",
-            )),
-      ),
-  );
-  const add = () => {
-    const a = accounts[0]!;
+  const ready = active.filter((m) => approvals.data && !targetProblem(m, accounts, approvals.data));
+  const empty = v.audience.mode === "selected" && v.audience.userIds.length === 0;
+  const close = () => {
+    start(false);
+    if (intent)
+      void navigate({
+        to: "/apps/$app/ai",
+        params: { app },
+        search: { tab: "agent" },
+        replace: true,
+        ignoreBlocker: true,
+        resetScroll: false,
+      });
+  };
+  useEffect(() => {
+    const index = added ?? target;
+    if (index === undefined || intent === "add") return;
+    const article = document.getElementById("agent-model-" + index);
+    const input = article?.querySelector<HTMLInputElement>("input[data-provider-model]");
+    const frame = requestAnimationFrame(() => {
+      if (added !== undefined && input) input.focus();
+      else article?.focus();
+      article?.scrollIntoView({ block: "start" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [added, target, intent]);
+  const add = (a: Connection) => {
+    if (v.models.length >= 16 || connectionProblem(a)) return;
     const sim = a.provider === "simulated";
     let sequence = 1;
     while (v.models.some((m) => m.id === "emotion-" + sequence)) sequence++;
@@ -329,6 +412,8 @@ export function AgentEditor({ v, set, edit, live }: Props & { live: boolean }) {
         ? { inputMicros: 1000000, cachedMicros: 500000, outputMicros: 2000000 }
         : { inputMicros: 0, cachedMicros: 0, outputMicros: 0 },
     };
+    close();
+    focus(v.models.length);
     set({ ...v, models: [...v.models, model] });
   };
   return (
@@ -336,7 +421,7 @@ export function AgentEditor({ v, set, edit, live }: Props & { live: boolean }) {
       <SetupSteps
         product="Emotion"
         steps={[
-          { tab: "connections", name: "Kết nối trò chuyện", done: accounts.length > 0 },
+          { tab: "connections", name: "Kết nối trò chuyện", done: accounts.some((c) => !connectionProblem(c)) },
           { tab: "agent", name: "Đặt ngân sách ngày", done: v.dailyMicros > 0 },
           { tab: "agent", name: "Chọn model mặc định", done: active.some((m) => m.isDefault) },
           {
@@ -345,24 +430,73 @@ export function AgentEditor({ v, set, edit, live }: Props & { live: boolean }) {
             done: active.length > 0 && active.every((m) => m.price.inputMicros > 0 && m.price.outputMicros > 0),
           },
           { tab: "agent", name: "Duyệt model", done: active.length > 0 && ready.length === active.length },
+          { tab: "agent", name: "Xác định người dùng", done: !empty },
           { tab: "agent", name: "Bật và công bố", done: live },
         ]}
       />
-      <p role="status">
-        {!accounts.length
-          ? "Tạo kết nối trò chuyện trong thẻ Kết nối."
-          : !v.dailyMicros
-            ? "Đặt ngân sách ngày để chạy thử."
-            : !active.length
-              ? "Thêm hoặc bật một model."
-              : ready.length < active.length
-                ? "Kiểm tra kết nối, nhập giá và duyệt từng model."
-                : !v.enabled
-                  ? "Bật Emotion khi sẵn sàng."
-                  : live
-                    ? "Đang dùng bản đã công bố."
-                    : "Kiểm tra thay đổi, lưu nháp rồi công bố."}
+      <p className="text-sm">
+        {media?.scope === "catalog"
+          ? formatNumber(media.value.creditsPerUsd) + " credit/USD"
+          : "Theo tỷ lệ credit/USD đang áp dụng"}{" "}
+        ·{" "}
+        <Link to="/apps/$app/ai" params={{ app }} search={{ tab: "catalog" }} className="underline">
+          Model và giá
+        </Link>{" "}
+        ·{" "}
+        <Link to="/apps/$app/ai" params={{ app }} search={{ tab: "trial" }} className="underline">
+          Quà Trial ·{" "}
+          {trial?.scope === "trial" && trial.value.enabled ? (trial.value.limits.chat ?? 0) + " tin/tháng" : "Chưa bật"}
+        </Link>{" "}
+        ·{" "}
+        <Link to="/apps/$app/ai" params={{ app }} search={{ tab: "jobs" }} className="underline">
+          Đối soát tin nhắn
+        </Link>{" "}
+        ·{" "}
+        <Link to="/apps/$app/ai" params={{ app }} search={{ tab: "audit" }} className="underline">
+          Nhật ký
+        </Link>
       </p>
+      {first && <p>Nên bắt đầu với nhóm thử. Chỉ mở rộng sau khi kiểm tra công cụ, chi phí và ví.</p>}
+      {empty && <p role="status">Nhóm thử đang trống. Chưa có tài khoản nào gửi tin được.</p>}
+      {connections.isPending || approvals.isPending ? (
+        <p role="status">Đang kiểm tra kết nối…</p>
+      ) : connections.isError || approvals.isError ? (
+        <p role="alert">
+          Chưa đọc được kết nối hoặc phê duyệt.{" "}
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              void connections.refetch();
+              void approvals.refetch();
+            }}
+          >
+            Thử lại
+          </Button>
+        </p>
+      ) : (
+        <p role="status">
+          {!accounts.some((c) => !connectionProblem(c))
+            ? "Tạo kết nối trò chuyện trong thẻ Kết nối."
+            : !v.dailyMicros
+              ? "Đặt ngân sách ngày để chạy thử."
+              : !active.length
+                ? "Thêm hoặc bật một model."
+                : ready.length < active.length
+                  ? "Kiểm tra kết nối, nhập giá và duyệt từng model."
+                  : !v.enabled
+                    ? "Bật Emotion khi sẵn sàng."
+                    : live
+                      ? "Đang dùng bản đã công bố."
+                      : "Kiểm tra thay đổi, lưu nháp rồi công bố."}
+        </p>
+      )}
+      {limit !== undefined && limit < v.dailyMicros && (
+        <p>
+          Chạy thử bị giới hạn bởi ngân sách đã công bố ({formatUsd(limit)} USD/ngày). Nếu cần tăng, công bố ngân sách
+          trước.
+        </p>
+      )}
       <fieldset disabled={!edit} className="min-w-0 space-y-3">
         <Check title="Bật Emotion" value={v.enabled} set={(enabled) => set({ ...v, enabled })} />
         <AudienceEditor agent value={v} edit={edit} set={(audience) => set({ ...v, audience })} />
@@ -424,19 +558,49 @@ export function AgentEditor({ v, set, edit, live }: Props & { live: boolean }) {
       {v.models.map((m, i) => (
         <ModelEditor
           key={i}
+          index={i}
+          budget={Math.min(v.dailyMicros, limit ?? v.dailyMicros)}
           m={m}
           v={v}
           edit={edit}
           accounts={accounts}
           update={(p) => set({ ...v, models: v.models.map((x) => (x === m ? { ...m, ...p } : x)) })}
-          remove={() => set({ ...v, models: v.models.filter((x) => x !== m) })}
+          remove={() => {
+            if (confirm("Xóa model này khỏi bản chỉnh sửa Emotion?")) {
+              focus(undefined);
+              set({ ...v, models: v.models.filter((x) => x !== m) });
+            }
+          }}
         />
       ))}
-      {edit && (
-        <Button type="button" variant="outline" disabled={!accounts.length || v.models.length >= 16} onClick={add}>
-          Thêm model Emotion
-        </Button>
-      )}
+      {edit &&
+        (v.models.length >= 16 ? (
+          <p role="status">Đã đủ 16 model Emotion. Hãy sửa hoặc xóa một model trước khi thêm.</p>
+        ) : adding || intent === "add" ? (
+          connections.data && (
+            <AddAgent
+              key={connection}
+              accounts={accounts}
+              initial={connection}
+              close={() => {
+                close();
+                requestAnimationFrame(() => document.getElementById("agent-add")?.focus());
+              }}
+              add={add}
+            />
+          )
+        ) : (
+          <Button
+            id="agent-add"
+            type="button"
+            variant="outline"
+            onClick={(event) => {
+              if (event.detail < 2) start(true);
+            }}
+          >
+            Thêm model Emotion
+          </Button>
+        ))}
     </>
   );
 }

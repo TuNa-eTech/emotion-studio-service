@@ -1,6 +1,6 @@
 import type { StudioPermissions } from "@app-hub/contracts";
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
-import { createContext, useContext, useId, useState, useRef, type ReactNode } from "react";
+import { Fragment, createContext, useContext, useId, useState, useRef, type ReactNode } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
@@ -31,7 +31,7 @@ export function Result<T>({ query, children }: { query: UseQueryResult<T>; child
     return (
       <div role="alert" className="space-y-3">
         <p>{message(query.error)}</p>
-        <Button variant="outline" onClick={() => void query.refetch()}>
+        <Button type="button" variant="outline" onClick={() => void query.refetch()}>
           Thử lại
         </Button>
       </div>
@@ -109,7 +109,7 @@ export function Cards<T extends string>({
   title: string;
   value: T | null;
   set: (v: T) => void;
-  options: { value: T; name: string; note?: ReactNode }[];
+  options: { value: T; name: string; note?: ReactNode; disabled?: boolean; group?: string; wide?: boolean }[];
 }) {
   const name = useId();
   return (
@@ -117,22 +117,28 @@ export function Cards<T extends string>({
       <legend className="mb-2 font-medium">{title}</legend>
       <div className={grid}>
         {options.map((o) => (
-          <label
-            key={o.value}
-            className="flex cursor-pointer items-start gap-3 rounded-lg border border-input p-3 has-checked:border-primary has-checked:bg-accent has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring"
-          >
-            <input
-              type="radio"
-              className="mt-1 size-4 shrink-0 accent-primary"
-              name={name}
-              checked={value === o.value}
-              onChange={() => set(o.value)}
-            />
-            <span className="min-w-0">
-              <span className="block font-medium">{o.name}</span>
-              {o.note && <span className="block text-sm text-muted-foreground">{o.note}</span>}
-            </span>
-          </label>
+          <Fragment key={o.value}>
+            {o.group && <span className="col-span-full text-sm font-medium text-muted-foreground">{o.group}</span>}
+            <label
+              className={
+                (o.wide ? "col-span-full " : "") +
+                "flex cursor-pointer has-disabled:cursor-not-allowed has-disabled:bg-muted items-start gap-3 rounded-lg border border-input p-3 has-checked:border-primary has-checked:bg-accent has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring"
+              }
+            >
+              <input
+                type="radio"
+                className="mt-1 size-4 shrink-0 accent-primary"
+                name={name}
+                disabled={o.disabled}
+                checked={value === o.value}
+                onChange={() => set(o.value)}
+              />
+              <span className="min-w-0">
+                <span className="block font-medium">{o.name}</span>
+                {o.note && <span className="block text-sm text-muted-foreground">{o.note}</span>}
+              </span>
+            </label>
+          </Fragment>
         ))}
       </div>
     </fieldset>
