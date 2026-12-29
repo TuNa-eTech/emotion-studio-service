@@ -23,7 +23,11 @@ const tabs = {
 const search = z.object({
   tab: z.enum(tabsKeys()).optional(),
   /** Mở sẵn form thêm model cho kết nối này. */
-  connection: z.string().optional().catch(undefined),
+  connection: z.string().max(100).optional().catch(""),
+  intent: z.literal("add").optional().catch(undefined),
+  // Chỉ đưa vị trí và phiên bản vào URL, không đưa tên tại nhà cung cấp.
+  row: z.coerce.number().int().min(0).max(127).optional().catch(undefined),
+  version: z.coerce.number().int().positive().optional().catch(undefined),
 });
 function tabsKeys() {
   return Object.keys(tabs) as (keyof typeof tabs)[];

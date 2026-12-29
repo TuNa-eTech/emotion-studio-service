@@ -6,7 +6,7 @@ async function test() {
   const b = await chromium.launch({ channel: "chrome" });
   const p = await b.newPage();
   const slug = "cms-test-" + Date.now();
-  const root = "http://localhost:5573";
+  const root = "http://localhost:" + (5173 + Number(process.env.DEV_PORT_OFFSET ?? 400));
   const path = root + "/apps/" + slug + "/ai";
   const api = root + "/api/apps/" + slug + "/ai";
   const shots = process.env.CMS_SHOTS;
@@ -111,7 +111,7 @@ async function test() {
     );
     // Chỉ dùng model mô phỏng trong ứng dụng thử mới.
     {
-      await input("Cho phép sử dụng dịch vụ AI").check();
+      await input("Bật tạo ảnh, video và lời đọc").check();
       await reason();
       await btn("Lưu nháp").click();
       await btn("Công bố bản 3").waitFor();
@@ -160,7 +160,9 @@ async function test() {
     await btn("Lưu nháp").click();
     await see("Dữ liệu đã thay đổi");
     assert.equal((await (await p.request.get(endpoint)).json()).revision, 6);
+    assert.equal(await input("Credit mỗi tháng").inputValue(), "420000");
     await tab("Ví credit");
+    await btn("Bỏ thay đổi").click();
     await see("Số ví");
     await p.getByRole("combobox", { name: "Tài khoản" }).selectOption({ index: 1 });
     await see("Khả dụng");

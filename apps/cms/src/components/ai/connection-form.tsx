@@ -29,9 +29,9 @@ function Secret({ title }: { title: string }) {
 }
 
 const notes: Record<StudioProvider, string> = {
-  vilao: "Ảnh, video và lời đọc",
+  vilao: "AI viết code / Chat, ảnh, video và lời đọc",
   runway: "Tạo, sửa và nối video",
-  custom: "Tự nhập URL và tên model",
+  custom: "AI viết code / Chat và media. Tự nhập URL và tên model.",
   simulated: "Không gọi mạng, chỉ có khi chạy local",
 };
 const choices = (["vilao", "runway", "custom", ...(import.meta.env.DEV ? (["simulated"] as const) : [])] as const).map(

@@ -870,3 +870,42 @@ it.each(["free", "trial"])("Emotion dùng credit cấp tay trên %s kể cả kh
   expect((await h.finish(t.id)).chargedCredits).toBeGreaterThan(0);
   expect(await admin("POST", h.root + "/ai/wallets/audit", {})).toMatchObject({ held: 0, exceptions: [] });
 });
+
+
+it.each(["free", "trial"])("ngưỡng hiển thị ở CMS khớp số dư thực %s khi Trial không có lượt chat", async (plan) => {
+  const h = await setup(plan);
+  const price = h.settings.models[0]!;
+  await h.publish({ ...h.settings, models: [{ ...price, ceilingCredits: 50_000 }] });
+  if (plan === "trial")
+    await h.publish({ enabled: true, credits: 300_000, limits: { chat: 0, image: 1, video: 0, audio: 0 } }, "trial");
+  const grant = (amount: number) =>
+    admin("POST", h.root + "/credits/grants", { requestKey: uuid(), email: h.email, amount, note: reason });
+  await grant(9999);
+  expect(await h.api("/turns", choice(), 402)).toMatchObject({ error: { code: "insufficient_credit" } });
+  await grant(1);
+  const turn = await h.open();
+  expect(turn.heldCredits).toBe(10_000);
+  await h.call(turn.id);
+  expect((await h.finish(turn.id)).chargedCredits).toBeGreaterThan(0);
+  expect(await admin("POST", h.root + "/ai/wallets/audit", {})).toMatchObject({ held: 0, exceptions: [] });
+});
+
+it("tắt riêng Emotion giữa lượt, trả giữ rồi công bố lại bản tốt, không đổi danh mục", async () => {
+  const h = await setup();
+  const catalog = h.root + "/ai/settings/catalog";
+  const before = await admin("GET", catalog);
+  const turn = await h.open();
+  await h.call(turn.id);
+  await h.publish({ ...h.settings, enabled: false });
+  expect(await h.api("/models")).toMatchObject({ status: "paused", models: [] });
+  await h.api("/turns", choice(), 503);
+  const blocked = await h.request("/agent/turns/" + turn.id + "/calls/" + uuid(), message());
+  expect(blocked.status).toBe(503);
+  const receipt = await h.finish(turn.id);
+  expect(receipt.calls).toBe(1);
+  expect(receipt.chargedCredits).toBeGreaterThan(0);
+  expect(await admin("POST", h.root + "/ai/wallets/audit", {})).toMatchObject({ held: 0, exceptions: [] });
+  await h.publish(h.settings);
+  expect(await h.api("/models")).toMatchObject({ status: "ready" });
+  expect(await admin("GET", catalog)).toEqual(before);
+});

@@ -26,3 +26,7 @@ body:has(.studio-ai) {
     position: relative;
   }
 }
+
+.studio-ai [id^="agent-model-"] {
+  scroll-margin-top: 6rem;
+}
