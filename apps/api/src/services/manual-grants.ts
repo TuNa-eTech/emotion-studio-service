@@ -8,7 +8,7 @@ import {
   type User,
 } from "@app-hub/contracts";
 import type { BatchItem } from "drizzle-orm/batch";
-import { and, asc, desc, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { licenses, manualGrants, manualSaleFinance, manualSaleFinanceChanges, user } from "../db/schema/index.ts";
 import { AppError, isUniqueViolation, notFound } from "../lib/errors.ts";
@@ -89,10 +89,28 @@ function receipt(row: Row): GrantReceipt {
   });
 }
 
+// Chỉ ghép phí lúc lập đơn. Lần đối soát đầu tiên của đơn cũ cũng có thể là phiên bản 1.
+async function originalReceipts(db: Db, appId: string, rows: Row[]) {
+  const keys = rows.filter((r) => r.payment).map((r) => r.requestKey);
+  if (!keys.length) return rows.map(receipt);
+  const h = manualSaleFinanceChanges;
+  const initial = await db
+    .select({ key: h.requestKey, fee: h.feeMinor, rate: h.vndPerUsd })
+    .from(h)
+    .where(and(eq(h.appId, appId), inArray(h.requestKey, keys), eq(h.revision, 1), eq(h.atIssue, true)));
+  const byKey = new Map(initial.map((i) => [i.key, i]));
+  return rows.map((row) => {
+    const terms = byKey.get(row.requestKey);
+    if (!row.payment || terms?.fee == null) return receipt(row);
+    const payment = { ...row.payment, feeMinor: terms.fee, ...(terms.rate !== null && { vndPerUsd: terms.rate }) };
+    return receipt({ ...row, payment });
+  });
+}
+
 async function replay(db: Db, appId: string, actor: string, input: ManualGrant) {
   const row = await db.select().from(manualGrants).where(eq(manualGrants.requestKey, input.requestKey)).get();
   if (!row) return null;
-  const original = receipt(row);
+  const original = (await originalReceipts(db, appId, [row]))[0]!;
   const submitted = GrantReceipt.parse({ ...original, ...input, actor });
   if (row.appId !== appId || JSON.stringify(original) !== JSON.stringify(submitted))
     throw new AppError("request_key_conflict", "Mã yêu cầu đã dùng cho giao dịch khác.");
@@ -176,6 +194,13 @@ export async function issueGrant(db: Db, appId: string, actor: string, input: Ma
     ? await delivery(db, row, input.userId)
     : [guard(db, sql`NOT EXISTS (SELECT 1 FROM user WHERE email=${input.email} AND emailVerified=1)`)];
   const { payment, requestKey } = input;
+  // Giữ đúng bốn trường trong JSON để phiên bản API trước vẫn đọc được khi quay lui.
+  const legacyPayment = payment && {
+    channel: payment.channel,
+    reference: payment.reference,
+    currency: payment.currency,
+    amountMinor: payment.amountMinor,
+  };
   // Giữ biên nhận ban đầu bất biến để phát lại sau đối soát không ghi đè số đã chốt.
   const finance =
     payment?.feeMinor === undefined
@@ -191,11 +216,11 @@ export async function issueGrant(db: Db, appId: string, actor: string, input: Ma
         };
   try {
     await db.batch([
-      db.insert(manualGrants).values(row),
+      db.insert(manualGrants).values({ ...row, payment: legacyPayment }),
       ...(finance
         ? [
             db.insert(manualSaleFinance).values(finance),
-            db.insert(manualSaleFinanceChanges).values({ ...finance, reason: "Ghi nhận khi lập đơn" }),
+            db.insert(manualSaleFinanceChanges).values({ ...finance, atIssue: true, reason: "Ghi nhận khi lập đơn" }),
           ]
         : []),
       ...(input.license && input.userId ? [noPendingLicense(db, appId, input.email)] : []),
@@ -287,6 +312,7 @@ export async function grantHistory(db: Db, appId: string, query: GrantHistoryQue
     )
     .orderBy(desc(sql`manual_grants.rowid`))
     .limit(26);
-  const items = rows.slice(0, 25).map(receipt);
+  const page = rows.slice(0, 25);
+  const items = query.includeFinance ? await originalReceipts(db, appId, page) : page.map(receipt);
   return { items, next: rows.length > 25 ? items.at(-1)!.requestKey : null };
 }

@@ -51,7 +51,13 @@ const audit = async (s: ManualGrant) =>
 it("ghi phí 0 khi lập đơn, giữ biên nhận gốc sau khi sửa tỷ giá, phí và phát lại", async () => {
   const s = sale("DH-VND");
   const input = { ...s, payment: { ...s.payment!, feeMinor: 0, vndPerUsd: 24500 } };
-  const saved = await admin("POST", grants, input);
+  const saved = await admin<ManualGrant>("POST", grants, input);
+  // API và tab CMS cũ chỉ nhận bốn trường thanh toán ban đầu.
+  const stored = await env.DB.prepare("select payment from manual_grants where requestKey=?")
+    .bind(s.requestKey)
+    .first<string>("payment");
+  expect(JSON.parse(stored!)).toEqual(s.payment);
+  expect(saved.payment).toEqual(input.payment);
   expect((await list()).items).toHaveLength(0);
   expect((await list({ missing: false, search: "dh-vnd" })).items).toMatchObject([
     { vndPerUsd: 24500, feeMinor: 0, revision: 1, actor: "editor@example.com" },
@@ -64,6 +70,9 @@ it("ghi phí 0 khi lập đơn, giữ biên nhận gốc sau khi sửa tỷ giá
   await admin("POST", path + "apply", change);
   await admin("POST", path + "apply", change, 409);
   expect(await admin("POST", grants, input)).toEqual(saved);
+  expect(await admin("POST", grants + "/history", { includeFinance: true })).toEqual({ items: [saved], next: null });
+  const previous = { ...saved, payment: s.payment };
+  expect(await admin("POST", grants + "/history", {})).toEqual({ items: [previous], next: null });
   await admin("POST", grants, { ...input, payment: { ...input.payment, feeMinor: 1 } }, 409);
   expect(await audit(s)).toMatchObject([
     { revision: 1, feeMinor: 0, previousRate: null, vndPerUsd: 24500 },
@@ -92,6 +101,8 @@ it("đối soát cùng lúc đơn VND và USD cũ, loại quà tặng và đơn 
     { currency: "USD", vndPerUsd: null, feeMinor: 25 },
     { currency: "VND", vndPerUsd: 25000, feeMinor: 0 },
   ]);
+  expect(await admin("POST", grants, vnd)).toMatchObject({ payment: vnd.payment });
+  await admin("POST", grants, { ...vnd, payment: { ...vnd.payment!, feeMinor: 0, vndPerUsd: 25000 } }, 409);
 });
 
 it("hủy xen giữa lần kiểm tra cuối và lúc ghi làm hủy cả lô, gồm cả lịch sử", async () => {

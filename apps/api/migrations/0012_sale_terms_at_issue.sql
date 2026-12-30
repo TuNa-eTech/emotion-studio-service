@@ -1,0 +1,1 @@
+ALTER TABLE `manual_sale_finance_changes` ADD `atIssue` integer DEFAULT false NOT NULL;

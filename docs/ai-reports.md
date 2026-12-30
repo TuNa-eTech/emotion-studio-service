@@ -26,7 +26,7 @@ Báo cáo sử dụng chỉ ghi nhận yêu cầu qua dịch vụ Emotion Studio
 
 ### Giao diện lập trình và kiểm thử
 
-- Cài migration `0011` trước API, sau đó CMS. Không cần bản cập nhật desktop cho báo cáo. Không cần ghi lại lịch sử ví. Hai báo cáo cũ **Lãi theo lượt** và **Đơn thanh toán** giữ quy tắc Polar riêng.
+- Cài migration `0011` và `0012` trước API, sau đó CMS. Báo cáo dùng lịch sử ví hiện có và chạy độc lập với phiên bản desktop. Hai báo cáo cũ **Lãi theo lượt** và **Đơn thanh toán** giữ quy tắc Polar riêng.
 - POST dưới `/api/apps/{app}/reports` với `overview`, `users`, `users/detail` (cần `userId`) và `users/export`. Hợp đồng ở `packages/contracts/src/insights.ts`.
 - Chạy `pnpm --filter @app-hub/api exec vitest run test/insights.test.ts test/manual-sales.test.ts test/model-mapping.test.ts`. Để thử các thẻ mới, dùng D1 riêng theo quy trình bên dưới. Thêm `import { insightFixture } from "./apps/api/test/fixtures/insights.ts"` và nối `...insightFixture()` sau `...reviewTraceFixture` trong mảng câu lệnh, rồi chạy `node apps/cms/test/insights.cjs` cùng biến môi trường. Bộ mẫu có 206 user. Chạy kịch bản cũ trên D1 riêng không thêm bộ mẫu này.
 

@@ -94,6 +94,7 @@ export const GrantReceipt = Grant.extend({
 export type GrantReceipt = z.infer<typeof GrantReceipt>;
 export const GrantHistoryQuery = z.object({
   search: z.string().trim().max(320).optional(),
+  includeFinance: z.boolean().optional(),
   pending: z.boolean().optional(),
   before: Id.optional(),
 });

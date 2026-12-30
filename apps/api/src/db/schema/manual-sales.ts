@@ -31,6 +31,7 @@ export const manualSaleFinanceChanges = sqliteTable(
   "manual_sale_finance_changes",
   {
     ...fields(),
+    atIssue: integer({ mode: "boolean" }).notNull().default(false),
     previousRate: integer(),
     previousFee: integer(),
     reason: text().notNull(),

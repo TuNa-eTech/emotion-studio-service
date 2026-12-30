@@ -21,7 +21,7 @@ export function History({ app, review }: { app: string; review: boolean }) {
   const client = useQueryClient();
   const q = useQuery({
     queryKey: [...key, search, pending, before],
-    queryFn: () => request(GrantHistory, "POST", base(app) + "/history", { search, pending, before }),
+    queryFn: () => request(GrantHistory, "POST", base(app) + "/history", { search, pending, before, includeFinance: true }),
     gcTime: 0,
     retry: false,
   });

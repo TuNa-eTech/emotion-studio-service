@@ -39,8 +39,9 @@ Khi còn lượt và credit dùng thử cho loại tác vụ đó, hệ thống 
 ## Vận hành
 
 - Nhân sự cần đăng nhập CMS qua Cloudflare Access. License riêng dùng quyền hiện có. Trong `AI_ADMIN_GRANTS`, cấp `view` để xem ví và lịch sử, `review` để cộng credit, ghi đơn hoặc hủy đơn chờ. Nhân sự bán hàng cần cả hai quyền cho đúng ứng dụng.
-- Áp dụng các migration đến `0011` trước khi đưa API mới lên. Sau API mới đến CMS, trang hồ sơ và desktop. Desktop cũ có thể còn chặn tạo nội dung trên Free.
+- Áp dụng các migration đến `0012` trước khi đưa API mới lên. Sau API mới đến CMS, trang hồ sơ và desktop. Desktop cũ có thể còn chặn tạo nội dung trên Free.
 - API quản trị dùng `POST /api/apps/{app}/manual-grants` và các đường dẫn con `/lookup`, `/history`, `/{id}/cancel`. Mã yêu cầu cố định cho mỗi lần xác nhận. Mã đơn, kênh, số tiền và ghi chú nội bộ không đi vào sổ công khai.
+- Để API cũ đọc được biên nhận, phí và tỷ giá ban đầu chỉ nằm trong lịch sử tài chính có cờ `atIssue`. CMS gửi `includeFinance: true` khi đọc `/history` để xem số lúc lập đơn. Đối soát về sau không sửa số ban đầu hoặc làm thay đổi kết quả gửi lại đơn cũ.
 - Khi có nhiều đơn chờ, mỗi lần truy cập API của app nhận tối đa 10 đơn theo thứ tự tạo. Hai thiết bị cùng truy cập không cộng hai lần. Nếu có xung đột với license phát sinh từ API cũ, đơn vẫn chờ để nhân sự kiểm tra.
 - Dưới `/api/apps/{app}/reports/manual-sales`, gọi `POST /list` với quyền `view`. Các bước `POST /preview` và `POST /apply` yêu cầu thêm `review`. Phí `feeMinor` tính bằng đồng hoặc cent. Tỷ giá `vndPerUsd` chỉ dùng cho đơn VND. API tiếp nhận biên nhận cũ thiếu cả hai trường và giữ trạng thái chưa chốt đến khi đối soát.
 
