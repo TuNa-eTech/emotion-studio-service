@@ -656,8 +656,8 @@ it("chạy thử từ bản nháp một lần, ghi chi phí và chỉ lưu kết
   const audit = JSON.stringify(await admin("GET", h.root + "/ai/audit"));
   expect(audit).toContain("agent.result");
   expect(audit).toContain("Dùng kết quả công cụ");
-  expect(audit).not.toMatch(/read_code|Dữ liệu mẫu|data:image|Đã nhận/);
-  expect(JSON.stringify(stored)).not.toMatch(/read_code|Dữ liệu mẫu|data:image|Đã nhận/);
+  expect(audit).not.toMatch(/read_scene|read_project|Bình minh|Dữ liệu mẫu|data:image|Đã nhận/);
+  expect(JSON.stringify(stored)).not.toMatch(/read_scene|read_project|Bình minh|Dữ liệu mẫu|data:image|Đã nhận/);
   expect((await report(h.root)).agent).toMatchObject({ tests: 1, testCostMicros: cost, messages: 0 });
   for (const [model, index, status] of [
     ["refuse-limit", 0, "failed"],

@@ -141,6 +141,41 @@ it("giới hạn chung theo byte UTF-8 cho văn bản, suy nghĩ và đối số
 it("từ chối một sự kiện quá lớn dù chưa có kết thúc", async () => {
   await expect(parse("data:" + "x".repeat(2 * 1024 * 1024), false)).rejects.toThrow();
 });
+it("ghép đối số sau phần mở lệnh rỗng, kể cả khi hai lệnh đan xen", async () => {
+  const start = (index: number, args: unknown) =>
+    delta({ tool_calls: [{ id: "toolu_" + index, index, function: { name: "read", arguments: args } }] });
+  const piece = (index: number, args: string) => delta({ tool_calls: [{ index, function: { arguments: args } }] });
+  const raw =
+    start(0, {}) +
+    start(1, "{}") +
+    start(2, "{}") +
+    piece(0, "") +
+    piece(1, '{"b":') +
+    piece(0, '{"a":') +
+    piece(1, "2}") +
+    piece(0, "1}") +
+    done;
+  for (const bytes of [false, true]) {
+    expect((await parse(raw, bytes)).answer.message.tool_calls?.map((t) => t.function.arguments)).toEqual([
+      '{"a":1}',
+      '{"b":2}',
+      "{}",
+    ]);
+  }
+});
+it("không vứt bỏ đối số thực hoặc tự sửa hai đối tượng nối liền trong cùng một mảnh", async () => {
+  const start = (args: string) =>
+    delta({ tool_calls: [{ id: "toolu_0", index: 0, function: { name: "edit", arguments: args } }] });
+  const piece = (args: string) => delta({ tool_calls: [{ index: 0, function: { arguments: args } }] });
+  for (const raw of [
+    start('{}{"b":2}'),
+    start('{"a":1}') + piece('{"b":2}'),
+    start("{") + piece("}") + piece('{"b":2}'),
+  ]) {
+    const { answer } = await parse(raw + done, true);
+    expect(() => JSON.parse(answer.message.tool_calls![0]!.function.arguments)).toThrow();
+  }
+});
 it("nhiều lệnh dùng chung chỉ số 0, phần sau không có mã", async () => {
   const chunk = (id: string | undefined, name: string | undefined, args: string) =>
     delta({ tool_calls: [{ id, index: 0, function: { name, arguments: args } }] });

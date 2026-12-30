@@ -134,12 +134,14 @@ function tokenCounts(u: Json): AgentUsage | undefined {
   return { inputTokens, outputTokens, cachedTokens: Math.min(cached, inputTokens), estimated: false };
 }
 
+export type ChatProgress = { chars: number; replacedEmptyInput?: boolean };
+
 /** Giữ bản tin đầy đủ cho lịch sử trong khi ứng dụng hiển thị dần từng phần. */
 export async function normalizeChat(
   response: Response,
   reasoning: boolean,
   emit: (e: AgentEvent) => void,
-  progress: { chars: number },
+  progress: ChatProgress,
   touch = () => {},
 ) {
   let content = "";
@@ -157,7 +159,18 @@ export async function normalizeChat(
   }
   let usage: AgentUsage | undefined;
   const extra: Json = Object.create(null);
-  const calls = new Map<number, { id: string; name: string; args: string; extra: Json; fn: Json; time: number }>();
+  const calls = new Map<
+    number,
+    {
+      id: string;
+      name: string;
+      args: string;
+      emptyStart: boolean;
+      extra: Json;
+      fn: Json;
+      time: number;
+    }
+  >();
   const send = (event: "text" | "thinking", text: string) => {
     if (!text) return;
     if (event === "text") content += text;
@@ -250,18 +263,32 @@ export async function normalizeChat(
         }
         if (i >= AGENT_MAX_TOOLS) throw new ChatError();
         if (match === undefined || current === undefined) latest.set(source, i);
-        const c = calls.get(i) ?? {
+        const previous = calls.get(i);
+        const c = previous ?? {
           id: "",
           name: "",
           args: "",
+          emptyStart: false,
           extra: Object.create(null),
           fn: Object.create(null),
           time: -Infinity,
         };
+        const sameCall = !id || id === c.id;
         c.id = str(id) || c.id;
         if (name && name !== c.name) c.name += str(name);
         const delta = args == null ? "" : typeof args === "string" ? args : JSON.stringify(args);
         account(delta);
+        // Khi chuyển luồng Claude sang Chat Completions, phần mở lệnh có thể mang input {}.
+        // Chỉ bỏ đối tượng rỗng ở mảnh mở riêng, không sửa chuỗi JSON hỏng hay ghi đè đối số thật.
+        if (!previous && !choice.message && c.id && c.name && delta.trim() === "{}") {
+          c.emptyStart = true;
+        } else if (c.emptyStart && delta.trim()) {
+          c.emptyStart = false;
+          if (!choice.message && sameCall && !name && delta.trimStart().startsWith("{")) {
+            c.args = "";
+            progress.replacedEmptyInput = true;
+          }
+        }
         c.args += delta;
         progress.chars += str(name).length;
         Object.assign(c.extra, fields);

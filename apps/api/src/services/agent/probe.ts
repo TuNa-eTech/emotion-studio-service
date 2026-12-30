@@ -10,7 +10,7 @@ import {
 } from "@app-hub/contracts";
 import { eq, sql } from "drizzle-orm";
 import { chatProvider, type Script } from "../../ai/chat-provider.ts";
-import { normalizeChat, ChatError } from "../../ai/chat-stream.ts";
+import { normalizeChat, ChatError, type ChatProgress } from "../../ai/chat-stream.ts";
 import type { Db } from "../../db/client.ts";
 import { agentTests, studioAudit } from "../../db/schema/index.ts";
 import { AppError, isUniqueViolation } from "../../lib/errors.ts";
@@ -19,35 +19,17 @@ import { guard, stale } from "../ledger.ts";
 import { published, currentVersion } from "../studio-versions.ts";
 import { probeReserve, PROBE_LIMIT, PROBE_CALLS, estimateInput, micros, units, CHARS_PER_TOKEN } from "./price.ts";
 import { withinDay, TEST_MS } from "./daily.ts";
+import { sampleCalls, toolProbe, toolProblem } from "./probe-tools.ts";
 
 const CALL_MS = 60_000;
 const PING_MS = 4_000;
 
 const prefix = "Dữ liệu mẫu để kiểm tra bộ nhớ đệm. ".repeat(220);
-const tool = (name: string) => ({
-  type: "function" as const,
-  function: {
-    name,
-    description: "Lấy mã kiểm tra",
-    parameters: { type: "object", properties: {}, additionalProperties: false },
-  },
-});
-const tools = [tool("read_code")];
-const pair = [...tools, tool("read_label")];
-const text = (content: string, offered: AgentCall["tools"] = []): AgentCall => ({
+const text = (content: string): AgentCall => ({
   messages: [{ role: "user", content }],
-  tools: offered,
+  tools: [],
   toolChoice: "auto",
 });
-const invocation = (name: string) => ({ function: { name, arguments: "{}" } });
-const valid = (value: string) => {
-  try {
-    const args = JSON.parse(value);
-    return !!args && typeof args === "object" && !Array.isArray(args) && !Object.keys(args).length;
-  } catch {
-    return false;
-  }
-};
 function picture(): AgentCall {
   const data = Buffer.alloc(64 * 64 * 4);
   for (let i = 0; i < data.length; i += 4) {
@@ -177,7 +159,7 @@ export async function startProbe(
     const abort = () => ctrl.abort();
     const timer = setTimeout(abort, Math.min(CALL_MS, deadline - start));
     signal.addEventListener("abort", abort, { once: true });
-    const progress = { chars: 0 };
+    const progress: ChatProgress = { chars: 0 };
     let firstAt: number | undefined;
     let refused = false;
     let usage;
@@ -201,7 +183,11 @@ export async function startProbe(
         error.causeKind = "length";
         throw error;
       }
-      return { ...answer, streamed: firstAt !== undefined && firstAt < Date.now() };
+      return {
+        ...answer,
+        streamed: firstAt !== undefined && firstAt < Date.now(),
+        replacedEmptyInput: progress.replacedEmptyInput,
+      };
     } catch (e) {
       if (e instanceof ChatError) {
         refused = e.httpStatus !== undefined && e.httpStatus >= 400 && e.httpStatus < 500;
@@ -268,31 +254,36 @@ export async function startProbe(
     await check(
       "Dùng kết quả công cụ",
       async () => {
-        const body = text("Gọi read_code một lần, sau đó chép chính xác mã nhận được.", tools);
-        const a = await sent(body, { toolCalls: [invocation("read_code")] });
-        const t = a.message.tool_calls?.[0];
-        if (!t || a.message.tool_calls?.length !== 1 || t.function.name !== "read_code" || !valid(t.function.arguments))
-          return ["failed", "Không gọi đúng công cụ, hãy chọn model hỗ trợ công cụ."];
-        const word = crypto.randomUUID().slice(0, 12);
+        const body = toolProbe(false);
+        const a = await sent(body, { toolCalls: sampleCalls.slice(0, 1) });
+        const problem = toolProblem(a.message, false);
+        if (problem) return ["failed", problem];
+        const t = a.message.tool_calls![0]!;
+        const title = "Bình minh " + crypto.randomUUID().slice(0, 12);
         const b = await sent(
-          { ...body, messages: [...body.messages, a.message, { role: "tool", tool_call_id: t.id, content: word }] },
-          { text: m.model === "wrong-result" ? "sai" : word },
+          { ...body, messages: [...body.messages, a.message, { role: "tool", tool_call_id: t.id, content: title }] },
+          { text: m.model === "wrong-result" ? "sai" : title },
         );
-        return b.message.content?.includes(word)
-          ? ["passed", "Model đã dùng đúng mã từ công cụ."]
+        if (b.message.tool_calls?.length || b.message.function_call)
+          return ["failed", "Model gọi lại công cụ sau khi đã nhận kết quả."];
+        return b.finish === "stop" && b.message.content?.includes(title)
+          ? [
+              "passed",
+              a.replacedEmptyInput
+                ? "Model đã dùng đúng tiêu đề. Đã ghép đối số sau phần mở lệnh rỗng."
+                : "Model đã dùng đúng tiêu đề từ công cụ.",
+            ]
           : ["failed", "Model bỏ qua kết quả, hãy kiểm tra cách gửi lịch sử."];
       },
       true,
     );
     await check("Hai công cụ", async () => {
-      const a = await sent(text("Gọi cả read_code và read_label trong cùng câu trả lời.", pair), {
-        toolCalls: pair.slice(0, m.model === "serial" ? 1 : 2).map((t) => invocation(t.function.name)),
+      const a = await sent(toolProbe(true), {
+        toolCalls: m.model === "serial" ? sampleCalls.slice(0, 1) : sampleCalls,
       });
-      const matched = pair.filter((t) =>
-        a.message.tool_calls?.some((x) => x.function.name === t.function.name && valid(x.function.arguments)),
-      ).length;
-      if (!matched) return ["failed", "Không gọi đúng công cụ nào, hãy kiểm tra hỗ trợ công cụ."];
-      return matched === pair.length
+      const problem = toolProblem(a.message, true);
+      if (problem) return ["failed", problem];
+      return a.message.tool_calls!.length === 2
         ? ["passed", "Gọi được cả hai công cụ cùng lúc."]
         : ["warning", "Model có thể cần gọi lần lượt từng công cụ."];
     });
@@ -342,7 +333,8 @@ export async function startProbe(
           c.cachedTokens +
           " dùng lại, " +
           c.outputTokens +
-          " ra",
+          " ra" +
+          (c.status === "failed" ? " — " + c.note : ""),
       )
       .join(" · ");
     await db.batch([
