@@ -1,0 +1,123 @@
+.insights {
+  container-type: inline-size;
+  --series-0: var(--accent-foreground);
+  --series-1: #b95309;
+  --series-2: #03785e;
+}
+.dark .insights {
+  --series-1: #ffa358;
+  --series-2: #61dfbb;
+}
+.insight-positive {
+  color: var(--series-2);
+}
+.insight-ink-0 {
+  background: var(--series-0);
+}
+.insight-ink-1 {
+  background: var(--series-1);
+}
+.insight-ink-2 {
+  background: var(--series-2);
+}
+.insights [data-slot="native-select-wrapper"] {
+  min-width: 0;
+  max-width: 100%;
+}
+.insights select[data-slot="native-select"] {
+  padding-right: 2rem;
+}
+.insights button {
+  white-space: normal;
+}
+.insights label:has(input[type="date"]) {
+  max-width: 12rem;
+}
+@media (width < 40rem) {
+  .reports nav[aria-label="Báo cáo"] {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .reports nav[aria-label="Báo cáo"] a {
+    padding: 0.625rem 0.375rem;
+  }
+  .insights [aria-label="Chọn nhanh kỳ UTC"] button {
+    padding-inline: 0.5rem;
+  }
+}
+.insights .insight-link {
+  color: var(--accent-foreground);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.insights .insight-link:hover {
+  color: var(--foreground);
+}
+.insights .insight-table {
+  width: 100%;
+  table-layout: fixed;
+  text-align: right;
+}
+.insight-table :is(th, td) {
+  padding: 0.875rem 0.375rem;
+}
+.insight-table th {
+  vertical-align: bottom;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--muted-foreground);
+}
+.insight-table :is(th, td):first-child {
+  text-align: left;
+  width: 20%;
+  padding-left: 0;
+}
+.insight-table :is(th, td):last-child {
+  padding-right: 0;
+}
+.insight-table tbody tr {
+  border-top: 1px solid var(--border);
+}
+.insight-table tbody tr:has(a):is(:hover, :focus-within) {
+  background: var(--muted);
+}
+.insight-table small {
+  color: var(--muted-foreground);
+}
+@container (width < 56rem) {
+  .insight-table,
+  .insight-table tbody {
+    display: block;
+  }
+  .insight-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .insight-table tr {
+    display: grid;
+    padding-block: 1rem;
+    gap: 0.875rem;
+    text-align: left;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
+  }
+  .insight-table tbody tr:first-child {
+    border-top: 0;
+  }
+  .insight-table td {
+    padding: 0;
+  }
+  .insight-table td:first-child {
+    grid-column: 1/-1;
+    width: auto;
+  }
+  .insight-table td[data-label]::before {
+    display: block;
+    content: attr(data-label);
+    font-size: 0.75rem;
+    color: var(--muted-foreground);
+  }
+}

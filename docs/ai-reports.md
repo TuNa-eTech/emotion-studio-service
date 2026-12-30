@@ -2,7 +2,35 @@
 
 Mở **Báo cáo AI** trong ứng dụng cần kiểm tra. Quyền quản trị được kiểm tra theo mã ứng dụng trong `AI_ADMIN_GRANTS`. Mọi thao tác cần `view`. Xuất CSV và nhập chi phí cần thêm `review`, đặt hoặc tắt ngưỡng cần thêm `edit`. Các API chỉ nằm trên service binding Admin, dùng POST dưới `/api/apps/{app}/reports`. Xem kiểu yêu cầu và phản hồi ở `packages/contracts/src/reports.ts`.
 
-## Đọc số
+## Tổng quan kinh doanh
+
+Ba thẻ đầu là báo cáo quản trị hợp nhất. Dùng thời gian UTC, gồm cả ngày đầu và ngày cuối. Tất cả con số tiền trong API đều theo phần triệu USD, trừ số gốc ghi rõ đồng hoặc cent. Giao diện dùng dấu phẩy thập phân. Mở đúng ứng dụng, chọn kỳ, sau đó chọn biểu đồ hoặc thẻ cần tra.
+
+- **Tổng quan kinh doanh** gộp số của người dùng, chi phí chạy thử nội bộ và tiền chưa gán chủ. Khi đối chiếu với bảng người dùng, cộng hai khoản ngoài bảng đúng một lần. Biểu đồ hiển thị các ngày phát sinh. Một người có thể thuộc nhiều gói trong kỳ.
+- **Theo người dùng** mặc định đưa người lỗ nhiều nhất lên đầu, kết quả thiếu dữ liệu ở cuối. Tìm email hoặc mã, mở một dòng để xem ví hiện tại, lịch sử đơn, lô và chi tiết từng tác vụ, từng lần gọi chat. Có thể mở từ License và credit. Mỗi trang 25 dòng. Tổng và CSV tính toàn kỳ sau lọc. Chỉ hiển thị tài khoản có phát sinh, kể cả chỉ có đơn hoặc chi phí.
+- **Nguồn thu và chi phí** cho biết số tiền gốc từng kênh, phân tích giá vốn theo gói, nguồn credit, dịch vụ, tài khoản dịch vụ, model và loại tác vụ. Chọn tên nhóm để lọc. Đối soát phí và tỷ giá tại cuối thẻ theo [hướng dẫn bán ngoài Polar](manual-sales.md).
+
+### Đọc lãi và tiền thu
+
+**Lãi đóng góp** bằng doanh thu của credit thực tiêu sau hoàn, trừ phí phân bổ và giá vốn AI. Tỷ suất bằng lãi đóng góp chia doanh thu phân bổ khi doanh thu dương. **Thu ròng** bằng tiền bán trong kỳ trừ hoàn và phí đơn. **Tiền còn lại sau giá vốn AI** bằng thu ròng trừ giá vốn AI phát sinh trong kỳ. Các số này chưa trừ chi phí vận hành chung. Bộ lọc kỹ thuật, gói hoặc nguồn credit chỉ cho biết phần sử dụng nên ẩn dòng tiền.
+
+- Đơn Polar dùng ngày thu, quy tắc ghép chủ và hoàn như bên dưới. Đơn ngoài dùng ngày lập biên nhận, ghép đúng ứng dụng, người đã nhận và mã lô. Đơn chờ chưa gán cho user, đơn hủy bị loại. Gói có credit phân bổ toàn bộ tiền cho credit. License bán riêng chỉ tính vào tiền thu. Phí cùng nguyên tệ, tỷ giá chốt cho từng đơn VND. Quy đổi đến µUSD gần nhất trước khi phân bổ. Khi điều chỉnh phí hoặc vốn, số liệu kỳ gốc thay đổi.
+- **Giá vốn Free** xét gói lúc mở tác vụ. **Chi phí tài trợ** chỉ gồm lô Trial và tặng hoặc bù có bằng chứng. Hai số có thể trùng nhau. Người có gói Free vẫn có thể mua credit ngoài Polar. Lô cũ không đủ bằng chứng ở nhóm chưa rõ nguồn.
+- Ví dụ bán 1.000 credit giá 250.000 đồng, phí 5.000 đồng, tỷ giá 25.000 đồng/USD. Một tác vụ Free dùng 40 credit mua và 60 credit tặng, vốn 0,300 USD. Ghi một yêu cầu, vốn tài trợ 0,180 USD, vốn phần mua 0,120 USD, doanh thu phân bổ 0,400 USD, phí phân bổ 0,008 USD và lãi 0,092 USD. Thu ròng của cả đơn là 9,800 USD. Khi lọc nguồn, tiền và vốn chỉ tính phần thuộc nguồn đó. Số lượt theo nguồn không cộng chéo.
+- Mỗi tin nhắn hoặc tác vụ media tính một yêu cầu. Lượt gọi tính theo bản ghi lần gọi chat và lần gửi media, loại thao tác chưa gửi, hỏi trạng thái, tải lại và bản gửi trùng. Token cache đã nằm trong token đầu vào. Giá vốn vẫn tính khi không thu credit. Khi chưa chốt, tạm chia dự phòng theo credit giữ và để trống lãi. Sau quyết toán chia giá vốn theo tỷ lệ thực tiêu. Lượt không thu có nhóm riêng.
+- Chi phí chat dùng giá và số token được ghi nhận, có thể là ước tính. Lượt thử media mới lấy giá vốn nhà cung cấp báo về hoặc ước tính theo cấu hình công bố khớp duy nhất. Không có số đáng tin cậy thì báo thiếu. Không suy ra chi phí từ nhật ký thử media cũ. Không tạo lại yêu cầu có thể bị tính tiền để tìm giá.
+
+### Phạm vi thống kê
+
+Báo cáo sử dụng chỉ ghi nhận yêu cầu qua dịch vụ Emotion Studio, kể cả khi tài khoản Free được dùng miễn phí. Tác vụ chạy trên máy hoặc qua khóa API và agent cá nhân không gửi số liệu sử dụng về Emotion Studio. Nếu người dùng chủ động chọn dịch vụ Emotion Studio cho một tác vụ, chỉ tác vụ đó được tính vào báo cáo.
+
+### Giao diện lập trình và kiểm thử
+
+- Cài migration `0011` trước API, sau đó CMS. Không cần bản cập nhật desktop cho báo cáo. Không cần ghi lại lịch sử ví. Hai báo cáo cũ **Lãi theo lượt** và **Đơn thanh toán** giữ quy tắc Polar riêng.
+- POST dưới `/api/apps/{app}/reports` với `overview`, `users`, `users/detail` (cần `userId`) và `users/export`. Hợp đồng ở `packages/contracts/src/insights.ts`.
+- Chạy `pnpm --filter @app-hub/api exec vitest run test/insights.test.ts test/manual-sales.test.ts test/model-mapping.test.ts`. Để thử các thẻ mới, dùng D1 riêng theo quy trình bên dưới. Thêm `import { insightFixture } from "./apps/api/test/fixtures/insights.ts"` và nối `...insightFixture()` sau `...reviewTraceFixture` trong mảng câu lệnh, rồi chạy `node apps/cms/test/insights.cjs` cùng biến môi trường. Bộ mẫu có 206 user. Chạy kịch bản cũ trên D1 riêng không thêm bộ mẫu này.
+
+## Đọc báo cáo Polar và lãi theo lượt
 
 - `query` nhận ngày đầu và ngày cuối theo UTC, gồm cả hai ngày. Trang bắt đầu từ 1, mỗi trang 25 tác vụ và 25 đơn. Tổng và `export` tính toàn kỳ. Bộ lọc mã người dùng áp dụng cả ba báo cáo. Các bộ lọc tác vụ chỉ áp dụng cho lãi theo lượt. Khi chọn nguồn credit, tính trọn tác vụ có lô nguồn đó. Không cộng các nhóm nguồn chồng lấn.
 - Tác vụ thuộc kỳ tạo, lấy model và dịch vụ thực chạy. Chỉ xét tác vụ có bản chụp cấu hình quản lý của Emotion. Mở từng dòng để xem mã ngoài, đơn vị, dự toán, ước tính, số xác nhận, lịch sử đối soát và từng lô. Tham số tìm kiếm `filter` là JSON mã hóa URL. Để mở một tác vụ, truyền `{jobId,from:"1970-01-01",to:"9999-12-31"}`.

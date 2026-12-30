@@ -9,3 +9,5 @@ export * from "./billing.ts";
 export * from "./media.ts";
 export * from "./agent.ts";
 export * from "./manual-grants.ts";
+export * from "./manual-sales.ts";
+export * from "./insights.ts";

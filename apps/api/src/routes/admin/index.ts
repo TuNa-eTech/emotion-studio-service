@@ -1,3 +1,4 @@
+import { manualSalesRoutes } from "./manual-sales.ts";
 import { reportRoutes } from "./reports.ts";
 import type { AuthenticateAdmin } from "../../auth/access.ts";
 import { createRootRouter } from "../../lib/http.ts";
@@ -32,6 +33,7 @@ export function createAdminApp(authenticate: AuthenticateAdmin) {
     aiRoutes,
     studioRoutes,
     reportRoutes,
+    manualSalesRoutes,
     billingRoutes,
     mediaRoutes,
   ]) {

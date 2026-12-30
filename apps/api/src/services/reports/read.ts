@@ -1,7 +1,7 @@
 import { agentSpend, agentBooks } from "./reconcile.ts";
 import { includeAgent, type Spend } from "./agent.ts";
 import { cohortSql, serviceSql, kpis, type CohortCounts, type ServiceCounts } from "./kpis.ts";
-import { DEFAULT_OFFER } from "../billing/offers.ts";
+import { orders } from "./orders.ts";
 import { FinancialReport, type ReportFilter, type ReportJob, type ReportOrder } from "@app-hub/contracts";
 import { share, summarize, aggregate, type Call } from "./finance.ts";
 
@@ -19,25 +19,6 @@ const calls = `${owners}, managed as (
 ), selected as (select * from managed m where
  ${["kind", "quality", "model", "provider", "providerAccountId", "jobId"].map((k) => `(json_extract(?5,'$.${k}') is null or m.${k}=json_extract(?5,'$.${k}'))`).join(" and ")}
  and (json_extract(?5,'$.source') is null or exists(select 1 from job_allocations x join credit_lots l on l.id=x.lotId where x.jobId=m.jobId and l.source=json_extract(?5,'$.source'))))`;
-// Hoàn liên quan đến tranh chấp đã mất chỉ trừ phần lớn hơn, giống sổ Polar.
-// Chỉ gán người mua sau khi đã kiểm tra chủ đơn, kể cả đơn hoàn hết trước lúc cấp.
-const orders = `sales as (
- select o.*, o.fulfillment in ('granted','not_granted') and o.id not in (
- select i.orderId from billing_issues i where i.orderId is not null and i.kind='identity_conflict' and i.status='open'
- ) attributed, 'polar:'||o.environment||':'||o.organizationId||':order:'||o.polarOrderId sourceKey,
- coalesce(o.feeCents,case when o.totalCents=0 then 0 else
- (o.totalCents*coalesce(json_extract(f."values",'$.feeEstimateBps'),${DEFAULT_OFFER.feeEstimateBps})+9999)/10000+coalesce(json_extract(f."values",'$.feeEstimateFixedCents'),${DEFAULT_OFFER.feeEstimateFixedCents}) end) baseFee
- from billing_orders o left join billing_offers f on f.id=o.offerId and f.appId=o.appId
- where o.appId=?1 and (?2 is null or o.userId=?2) and o.environment=?6 and o.organizationId=?7 and o.userId is not null and o.paid=1 and o.kind is not null and lower(o.currency)='usd'
-), lost as (select d.* from billing_adjustments d join sales s on s.id=d.orderId where d.kind='dispute' and d.status in ('lost','prevented')),
-refunds as (select r.orderId,d.polarId,sum(r.amountCents) amount from billing_adjustments r join sales s on s.id=r.orderId
- left join lost d on d.orderId=r.orderId and d.polarId=r.polarDisputeId where r.kind='refund' and r.status='succeeded' group by r.orderId,d.polarId),
-adjustments as (select orderId,sum(amount) returned,case when count(*)=count(fee) then sum(fee) end disputeFee from (
-select orderId,amount,0 fee from refunds where polarId is null union all
-select d.orderId,max(d.amountCents,coalesce(r.amount,0)),d.feeCents from lost d left join refunds r on d.orderId=r.orderId and d.polarId=r.polarId
-) group by orderId),
-priced as (select s.*,min(s.netCents,max(s.refundedCents,coalesce(d.returned,0))) refunded,
-s.baseFee+case when d.orderId is null then 0 else d.disputeFee end fee from sales s left join adjustments d on s.id=d.orderId)`;
 const allocations = `with ${calls},${orders}, ranked as (
  select x.*,l.amount,l.reversed,l.source,l.sourceKey,a.userId,
  coalesce(sum(coalesce(x.charged,0)-x.adjusted) over(partition by l.id order by j.createdAt,j.id rows between unbounded preceding and 1 preceding),0) prior

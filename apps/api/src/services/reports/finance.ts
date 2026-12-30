@@ -130,16 +130,16 @@ export function aggregate(jobs: ReportJob[]) {
   return totals;
 }
 
+export const csvCell = (v: unknown) => {
+  const s = String(v ?? "");
+  return (
+    '"' +
+    (typeof v === "string" && /^[\s\p{Cf}]*[=+@\-\t\r\n＝＋－＠]/u.test(s) ? "'" : "") +
+    s.replaceAll('"', '""') +
+    '"'
+  );
+};
 export function csv(report: FinancialReport) {
-  const escape = (v: unknown) => {
-    const s = String(v ?? "");
-    return (
-      '"' +
-      (typeof v === "string" && /^[\s\p{Cf}]*[=+@\-\t\r\n＝＋－＠]/u.test(s) ? "'" : "") +
-      s.replaceAll('"', '""') +
-      '"'
-    );
-  };
   return [
     [
       "Tác vụ",
@@ -303,6 +303,6 @@ export function csv(report: FinancialReport) {
       report.agent.issues,
     ],
   ]
-    .map((row) => row.map(escape).join(","))
+    .map((row) => row.map(csvCell).join(","))
     .join("\r\n");
 }

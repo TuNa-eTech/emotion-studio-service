@@ -281,6 +281,10 @@ describe("chạy thử", () => {
     expect(await again()).toMatchObject({ status: "failed", externalId: "v1" });
     http.mockResolvedValueOnce(Response.json({ id: "v1", status: "in_progress" }));
     expect(await again()).toMatchObject({ status: "waiting", externalId: "v1" });
+    const spend = await env.DB.prepare("select id,externalId,status from trial_spend where appId=? and id=?")
+      .bind(appId, sent.id)
+      .all();
+    expect(spend.results).toEqual([{ id: sent.id, externalId: "v1", status: "waiting" }]);
     expect(http.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1);
   });
 
@@ -291,7 +295,12 @@ describe("chạy thử", () => {
     const body = { providerAccountId: id, model: "fixture", request: picture({ aspectRatio: "1:1" }), reason };
     const { reason: _, ...missing } = body;
     await admin("POST", path, missing, 400);
-    expect(await admin("POST", path, body, 200)).toMatchObject({ status: "passed", files: [{ width: 1, height: 1 }] });
+    const result = await admin<{ id: string }>("POST", path, body, 200);
+    expect(result).toMatchObject({ status: "passed", files: [{ width: 1, height: 1 }] });
+    const spend = await env.DB.prepare("select actualMicros,status from trial_spend where appId=? and id=?")
+      .bind(appId, result.id)
+      .first();
+    expect(spend).toEqual({ actualMicros: 0, status: "passed" });
   });
 
   it("tóm tắt phản hồi che khóa, cắt chuỗi dài và bỏ chữ ký của liên kết", () => {

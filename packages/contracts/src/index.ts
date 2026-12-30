@@ -17,3 +17,5 @@ export * from "./billing.ts";
 export * from "./assets.ts";
 export * from "./agent.ts";
 export * from "./agent-admin.ts";
+export * from "./insights.ts";
+export * from "./manual-sales.ts";

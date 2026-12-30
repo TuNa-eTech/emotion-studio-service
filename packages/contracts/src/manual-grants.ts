@@ -23,13 +23,23 @@ const LicenseChange = z.strictObject({
   expectedUpdatedAt: Timestamp.nullable(),
 });
 
+export const ManualSaleRate = z.int().min(1000).max(1_000_000);
+
 /** Số nguyên theo đồng hoặc cent. Chứng từ và ghi chú nội bộ chỉ hiện trong CMS. */
-const Payment = z.strictObject({
-  channel: z.string().trim().min(1).max(80),
-  reference: z.string().trim().min(1).max(100),
-  currency: z.enum(["VND", "USD"]),
-  amountMinor: z.int().positive(),
-});
+const Payment = z
+  .strictObject({
+    channel: z.string().trim().min(1).max(80),
+    reference: z.string().trim().min(1).max(100),
+    currency: z.enum(["VND", "USD"]),
+    amountMinor: z.int().positive(),
+    // Giữ nguyên các biên nhận cũ chưa biết phí hoặc tỷ giá.
+    feeMinor: z.int().nonnegative().optional(),
+    vndPerUsd: ManualSaleRate.optional(),
+  })
+  .refine(
+    (p) => (p.feeMinor === undefined || p.currency === "USD" ? p.vndPerUsd === undefined : p.vndPerUsd !== undefined),
+    "Ghi phí theo tiền tệ gốc, chỉ nhập tỷ giá cho đơn VND.",
+  );
 
 const Grant = z.strictObject({
   requestKey: Id,

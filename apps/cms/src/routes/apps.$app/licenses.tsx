@@ -1,6 +1,7 @@
 import { StudioPermissions } from "@app-hub/contracts";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { useState } from "react";
 import { z } from "zod";
 import { useRead } from "@/components/ai/shared";
 import { Collection } from "@/components/collection";
@@ -29,6 +30,7 @@ function LicensesPage() {
   const review = !!permissions.data?.includes("review");
   const view = !!permissions.data?.includes("view");
   const { data: licenses } = useSuspenseQuery(licensesQuery(app));
+  const [today] = useState(() => new Date().toISOString().slice(0, 10));
   return (
     <div className="space-y-6">
       <PageHeader
@@ -40,7 +42,7 @@ function LicensesPage() {
             {review && (
               <>
                 <GrantDialog app={app} mode="credit" />
-                <GrantDialog app={app} mode="sale" />
+                {view && <GrantDialog app={app} mode="sale" />}
               </>
             )}
           </>
@@ -103,6 +105,20 @@ function LicensesPage() {
               label: "Thao tác",
               render: (license) => (
                 <div className="flex flex-wrap gap-2 max-md:justify-end">
+                  {view && (
+                    <Button variant="outline" size="sm" asChild>
+                      <Link
+                        to="/apps/$app/reports"
+                        params={{ app }}
+                        search={{
+                          tab: "users",
+                          insight: { from: today.slice(0, 8) + "01", to: today, userId: license.user.id },
+                        }}
+                      >
+                        Xem sử dụng
+                      </Link>
+                    </Button>
+                  )}
                   <GrantDialog
                     app={app}
                     email={license.user.email}

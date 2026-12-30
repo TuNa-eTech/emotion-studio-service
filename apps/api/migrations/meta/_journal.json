@@ -78,6 +78,13 @@
       "when": 1798470610597,
       "tag": "0010_manual_grants",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1798645865731,
+      "tag": "0011_ai_reports",
+      "breakpoints": true
     }
   ]
 }

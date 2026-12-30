@@ -80,6 +80,14 @@ export function GrantSummary({ value }: { value: ManualGrant }) {
           <dd>{payment.reference}</dd>
           <dt>Đã thu</dt>
           <dd>{money(payment)}</dd>
+          <dt>Phí khi lập đơn</dt>
+          <dd>{payment.feeMinor === undefined ? "Chưa ghi" : money({ ...payment, amountMinor: payment.feeMinor })}</dd>
+          {payment.currency === "VND" && (
+            <>
+              <dt>Tỷ giá khi lập đơn</dt>
+              <dd>{payment.vndPerUsd ? formatNumber(payment.vndPerUsd) + " VND/USD" : "Chưa ghi"}</dd>
+            </>
+          )}
         </>
       )}
       {note && (

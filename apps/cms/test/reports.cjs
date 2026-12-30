@@ -35,7 +35,8 @@ async function run() {
   };
   try {
     await p.goto(origin + "/apps/review-trace/ai?tab=jobs");
-    await p.getByRole("combobox", { name: "Trạng thái" }).selectOption("failed");
+    const jobs = p.locator("section").filter({ has: p.getByRole("heading", { name: "Tác vụ và đối soát" }) });
+    await jobs.getByRole("combobox", { name: "Trạng thái" }).selectOption("failed");
     await p.locator("main summary").first().press("Enter");
     await tab("Lịch sử chi phí tác vụ");
     await see("Tác vụ 70700000-0000-4000-8000-000000000010 / failed");
@@ -137,7 +138,7 @@ async function run() {
     await see("4,454 USD");
     await shot("adjusted");
     await p.goto(url({ model: "empty" }));
-    await see("Không có dữ liệu");
+    await see("Chưa có tác vụ ảnh, video hoặc âm thanh.");
     await shot("empty");
     await p.route("**/reports/query", async (r) => {
       await new Promise((resolve) => setTimeout(resolve, 1400));

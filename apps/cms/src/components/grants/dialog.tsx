@@ -3,6 +3,7 @@ import {
   GrantReceipt,
   GrantTarget,
   ManualGrant,
+  ManualSaleRate,
   renewalError,
   StudioPermissions,
 } from "@app-hub/contracts";
@@ -11,7 +12,7 @@ import { BadgeCheck, Plus, X } from "lucide-react";
 import { Dialog } from "radix-ui";
 import { useRef, useState, type ReactElement } from "react";
 import { minimumCredits } from "@/components/ai/agent-rules";
-import { useAgent } from "@/components/ai/setup";
+import { useAgent, useCatalog } from "@/components/ai/setup";
 import { useRead } from "@/components/ai/shared";
 import { TextField } from "@/components/form";
 import { Button } from "@/components/ui/button";
@@ -132,6 +133,8 @@ function Lookup({ initial, ...props }: Flow & { initial?: string }) {
     );
   if (!result.data || permissions.isPending) return <p role="status">Đang tra cứu tài khoản…</p>;
   const review = !!permissions.data?.includes("review");
+  if (mode === "sale" && !permissions.data?.includes("view"))
+    return <p role="alert">Bạn cần quyền xem và đối soát để ghi đơn ngoài Polar.</p>;
   if (mode !== "license" && !review) return <p role="alert">Bạn cần quyền đối soát để cấp credit hoặc ghi đơn.</p>;
   return (
     <Editor
@@ -141,6 +144,30 @@ function Lookup({ initial, ...props }: Flow & { initial?: string }) {
       review={review}
       reset={() => setEmail("")}
     />
+  );
+}
+
+function SaleRate({ app }: { app: string }) {
+  const published = useCatalog(app).data?.published?.settings;
+  const rate = published?.scope === "catalog" ? published.value.vndPerUsd : undefined;
+  const [value, setValue] = useState("");
+  return (
+    <div className="grid gap-2">
+      <TextField
+        name="rate"
+        label="Tỷ giá chốt (VND/USD)"
+        inputMode="numeric"
+        required
+        placeholder="Số đồng cho 1 USD"
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+      />
+      {rate && (
+        <Button type="button" variant="outline" size="sm" onClick={() => setValue(String(rate))}>
+          Dùng tỷ giá danh mục · {formatNumber(rate)}
+        </Button>
+      )}
+    </div>
   );
 }
 
@@ -222,6 +249,8 @@ function Editor({
           channel: field("channel"),
           currency,
           amountMinor: paymentAmount(field("price"), currency),
+          feeMinor: paymentAmount(field("fee"), currency),
+          ...(currency === "VND" ? { vndPerUsd: paymentAmount(field("rate"), "VND") } : {}),
         }
       : null;
     if (payment && (!payment.channel || !payment.reference)) return setError("Nhập kênh bán và mã đơn.");
@@ -231,6 +260,14 @@ function Editor({
           ? "Nhập số đồng nguyên dương, không thêm dấu phân cách."
           : "Nhập số USD dương với tối đa hai chữ số thập phân.",
       );
+    if (payment && (!Number.isSafeInteger(payment.feeMinor) || payment.feeMinor < 0))
+      return setError(
+        currency === "VND"
+          ? "Phí phải là số đồng nguyên, có thể bằng 0."
+          : "Nhập phí USD từ 0, tối đa hai chữ số thập phân.",
+      );
+    if (payment && currency === "VND" && !ManualSaleRate.safeParse(payment.vndPerUsd).success)
+      return setError("Nhập tỷ giá nguyên từ 1.000 đến 1.000.000 VND cho 1 USD.");
     const expiresAt =
       end && plan ? (end === originalDay ? current!.expiresAt : new Date(end + "T23:59:59.999").toISOString()) : null;
     if (expiresAt && Date.parse(expiresAt) <= Date.now()) return setError("Hãy gia hạn hoặc chọn không thời hạn.");
@@ -305,6 +342,15 @@ function Editor({
                 <option>USD</option>
               </NativeSelect>
             </label>
+            <TextField
+              key={currency}
+              name="fee"
+              label={`Phí giao dịch (${currency})`}
+              inputMode={currency === "VND" ? "numeric" : "decimal"}
+              hint="Nhập 0 nếu không mất phí."
+              required
+            />
+            {currency === "VND" && <SaleRate app={app} />}
           </div>
         )}
         {mode !== "credit" && !target.pendingLicense && (

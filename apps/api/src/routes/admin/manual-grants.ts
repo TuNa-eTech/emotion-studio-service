@@ -43,6 +43,7 @@ export const manualGrantRoutes = createRouter()
       const actor = c.var.admin.email;
       const input = c.req.valid("json");
       // License riêng giữ quyền Access như trước. Mọi đơn và lần cộng credit cần quyền đối soát của app.
+      if (input.payment?.feeMinor !== undefined) requireStudioRole(c.env, actor, app.id, "view");
       if (input.credits || input.payment) requireStudioRole(c.env, actor, app.id, "review");
       return c.json(await issueGrant(c.var.db, app.id, actor, input), 200);
     },

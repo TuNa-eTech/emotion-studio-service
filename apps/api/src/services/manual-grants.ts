@@ -10,7 +10,7 @@ import {
 import type { BatchItem } from "drizzle-orm/batch";
 import { and, asc, desc, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
-import { licenses, manualGrants, user } from "../db/schema/index.ts";
+import { licenses, manualGrants, manualSaleFinance, manualSaleFinanceChanges, user } from "../db/schema/index.ts";
 import { AppError, isUniqueViolation, notFound } from "../lib/errors.ts";
 import { ensureAccount, manualCreditStatements } from "./credits.ts";
 import { guard, stale } from "./ledger.ts";
@@ -175,9 +175,29 @@ export async function issueGrant(db: Db, appId: string, actor: string, input: Ma
   const actions = input.userId
     ? await delivery(db, row, input.userId)
     : [guard(db, sql`NOT EXISTS (SELECT 1 FROM user WHERE email=${input.email} AND emailVerified=1)`)];
+  const { payment, requestKey } = input;
+  // Giữ biên nhận ban đầu bất biến để phát lại sau đối soát không ghi đè số đã chốt.
+  const finance =
+    payment?.feeMinor === undefined
+      ? null
+      : {
+          requestKey,
+          appId,
+          actor,
+          updatedAt: now,
+          revision: 1,
+          feeMinor: payment.feeMinor,
+          vndPerUsd: payment.vndPerUsd ?? null,
+        };
   try {
     await db.batch([
       db.insert(manualGrants).values(row),
+      ...(finance
+        ? [
+            db.insert(manualSaleFinance).values(finance),
+            db.insert(manualSaleFinanceChanges).values({ ...finance, reason: "Ghi nhận khi lập đơn" }),
+          ]
+        : []),
       ...(input.license && input.userId ? [noPendingLicense(db, appId, input.email)] : []),
       ...actions,
     ]);

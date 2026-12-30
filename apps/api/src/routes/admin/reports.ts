@@ -1,5 +1,10 @@
+import { insights } from "../../services/reports/insights.ts";
 import {
   ReportFilter,
+  InsightFilter,
+  InsightOverview,
+  InsightUsers,
+  InsightDetail,
   ReportRule,
   FinancialReport,
   ReportCsv,
@@ -103,5 +108,56 @@ reportRoutes.openapi(
     const id = await authorize(c, c.req.valid("param").app, "edit");
     const input = c.req.valid("json");
     return c.json(await saveRule(c.env.DB, id, c.var.admin.email, input), 200);
+  },
+);
+reportRoutes.openapi(
+  createRoute({
+    method: "post",
+    path: "/apps/{app}/reports/overview",
+    request: { params: z.object({ app: Slug }), body: jsonBody(InsightFilter) },
+    responses: { 200: jsonResponse(InsightOverview, "Tổng quan kinh doanh"), ...errorResponses },
+  }),
+  async (c) => {
+    const id = await authorize(c, c.req.valid("param").app, "view");
+    return c.json(await insights(c.env, id, c.req.valid("json"), "overview"), 200);
+  },
+);
+reportRoutes.openapi(
+  createRoute({
+    method: "post",
+    path: "/apps/{app}/reports/users",
+    request: { params: z.object({ app: Slug }), body: jsonBody(InsightFilter) },
+    responses: { 200: jsonResponse(InsightUsers, "Chi phí theo người dùng"), ...errorResponses },
+  }),
+  async (c) => {
+    const id = await authorize(c, c.req.valid("param").app, "view");
+    return c.json(await insights(c.env, id, c.req.valid("json"), "users"), 200);
+  },
+);
+reportRoutes.openapi(
+  createRoute({
+    method: "post",
+    path: "/apps/{app}/reports/users/detail",
+    request: {
+      params: z.object({ app: Slug }),
+      body: jsonBody(InsightFilter.safeExtend({ userId: z.string().trim().min(1).max(320) })),
+    },
+    responses: { 200: jsonResponse(InsightDetail, "Chi tiết sử dụng"), ...errorResponses },
+  }),
+  async (c) => {
+    const id = await authorize(c, c.req.valid("param").app, "view");
+    return c.json(await insights(c.env, id, c.req.valid("json"), "detail"), 200);
+  },
+);
+reportRoutes.openapi(
+  createRoute({
+    method: "post",
+    path: "/apps/{app}/reports/users/export",
+    request: { params: z.object({ app: Slug }), body: jsonBody(InsightFilter) },
+    responses: { 200: jsonResponse(ReportCsv, "Xuất toàn kỳ theo người dùng"), ...errorResponses },
+  }),
+  async (c) => {
+    const id = await authorize(c, c.req.valid("param").app, "review");
+    return c.json(await insights(c.env, id, c.req.valid("json"), "export"), 200);
   },
 );

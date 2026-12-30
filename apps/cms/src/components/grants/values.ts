@@ -19,7 +19,7 @@ export function paymentAmount(text: string, currency: string) {
   return parts ? Number(parts[1] + (parts[2] ?? "").padEnd(2, "0")) : NaN;
 }
 
-export function money(p: NonNullable<ManualGrant["payment"]>) {
+export function money(p: Pick<NonNullable<ManualGrant["payment"]>, "currency" | "amountMinor">) {
   return new Intl.NumberFormat("vi-VN", { style: "currency", currency: p.currency }).format(
     p.amountMinor / (p.currency === "USD" ? 100 : 1),
   );

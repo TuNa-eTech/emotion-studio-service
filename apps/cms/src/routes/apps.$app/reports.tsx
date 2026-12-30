@@ -1,8 +1,16 @@
 import { formatNumber, formatRate } from "@/lib/format";
 import { KpiPanel } from "@/components/reports/kpis";
 import { Activity, Comparison } from "@/components/reports/comparison";
+import { InsightReports } from "@/components/reports/insights";
 import "@/components/reports/reports.css";
-import { ReportFilter, ReportCsv, FinancialReport, StudioPermissions, type ReportJob } from "@app-hub/contracts";
+import {
+  ReportFilter,
+  ReportCsv,
+  FinancialReport,
+  StudioPermissions,
+  InsightFilter,
+  type ReportJob,
+} from "@app-hub/contracts";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -15,6 +23,9 @@ import { Input } from "@/components/ui/input";
 import { request } from "@/lib/api";
 
 const tabs = {
+  overview: "Tổng quan kinh doanh",
+  users: "Theo người dùng",
+  sources: "Nguồn thu và chi phí",
   usage: "Lãi theo lượt",
   cash: "Đơn thanh toán",
   adoption: "Nhu cầu Pro",
@@ -25,6 +36,8 @@ const keys = Object.keys(tabs) as (keyof typeof tabs)[];
 const search = z.object({
   tab: z.enum(keys).optional(),
   filter: ReportFilter.optional(),
+  insight: InsightFilter.optional(),
+  detailPage: z.int().positive().max(10000000).optional(),
 });
 export const Route = createFileRoute("/apps/$app/reports")({
   validateSearch: search,
@@ -162,7 +175,51 @@ function Job({ j }: { j: ReportJob }) {
 }
 function Dashboard({ app, roles }: { app: string; roles: string[] }) {
   const [now] = useState(() => date(Date.now()).slice(0, 10));
-  const { tab = "usage", filter = { from: now.slice(0, 8) + "01", to: now } } = Route.useSearch();
+  const query = Route.useSearch();
+  const tab = query.tab ?? (query.filter ? "usage" : "overview");
+  const current = tab === "overview" || tab === "users" || tab === "sources";
+  const month = { from: now.slice(0, 8) + "01", to: now };
+  const { from, to, userId } = (current ? query.insight : query.filter) ?? { ...month, userId: undefined };
+  const review = roles.includes("review");
+  return (
+    <>
+      <nav className="flex flex-wrap border-b" aria-label="Báo cáo">
+        {keys
+          .filter((k) => k !== "import" || review)
+          .map((k) => (
+            <Link
+              key={k}
+              to="/apps/$app/reports"
+              params={{ app }}
+              search={
+                k === "overview" || k === "users" || k === "sources"
+                  ? { tab: k, insight: { from, to, userId: k === "users" && tab !== "users" ? userId : undefined } }
+                  : { tab: k, filter: { from, to, userId } }
+              }
+              aria-current={k === tab ? "page" : undefined}
+            >
+              {tabs[k]}
+            </Link>
+          ))}
+      </nav>
+      {current ? (
+        <InsightReports
+          key={tab}
+          app={app}
+          tab={tab}
+          review={review}
+          month={month}
+          filter={query.insight ?? month}
+          detailPage={query.detailPage ?? 1}
+        />
+      ) : (
+        <ExistingReports app={app} roles={roles} month={month} />
+      )}
+    </>
+  );
+}
+function ExistingReports({ app, roles, month }: { app: string; roles: string[]; month: ReportFilter }) {
+  const { tab = "usage", filter = month } = Route.useSearch();
   const navigate = Route.useNavigate();
   const path = "/apps/" + app + "/reports/";
   const [reset, setReset] = useState(0);
@@ -177,7 +234,6 @@ function Dashboard({ app, roles }: { app: string; roles: string[] }) {
   const refresh = () => void query.refetch();
   const page = filter.page ?? 1;
   const usage = tab === "usage";
-  const period = { from: filter.from, to: filter.to, userId: filter.userId };
   const change = (value: ReportFilter) => void navigate({ search: { tab, filter: value } });
   async function download() {
     try {
@@ -193,21 +249,6 @@ function Dashboard({ app, roles }: { app: string; roles: string[] }) {
   }
   return (
     <>
-      <nav className="flex flex-wrap border-b" aria-label="Báo cáo">
-        {keys
-          .filter((k) => k !== "import" || review)
-          .map((k) => (
-            <Link
-              key={k}
-              to="/apps/$app/reports"
-              params={{ app }}
-              search={{ tab: k, filter: period }}
-              aria-current={k === tab ? "page" : undefined}
-            >
-              {tabs[k]}
-            </Link>
-          ))}
-      </nav>
       {tab !== "alerts" && tab !== "import" && (
         <form
           className="space-y-3"
@@ -247,7 +288,7 @@ function Dashboard({ app, roles }: { app: string; roles: string[] }) {
               onClick={() => {
                 setReset(reset + 1);
                 setError("");
-                change({ from: now.slice(0, 8) + "01", to: now });
+                change(month);
               }}
             >
               Đặt lại
@@ -360,7 +401,9 @@ function Dashboard({ app, roles }: { app: string; roles: string[] }) {
                       />
                       <p role="status">
                         {a.issues
-                          ? "Có " + formatNumber(a.issues) + " sai lệch. Kiểm tra ví, sổ credit và chi phí từng lần gọi."
+                          ? "Có " +
+                            formatNumber(a.issues) +
+                            " sai lệch. Kiểm tra ví, sổ credit và chi phí từng lần gọi."
                           : "Đã đối chiếu tiền giữ, credit đã thu và chi phí Emotion."}
                       </p>
                       <h3 className="font-semibold">Ảnh, video và âm thanh</h3>
