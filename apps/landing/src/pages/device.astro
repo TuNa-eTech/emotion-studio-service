@@ -47,20 +47,31 @@ import { polarSandbox } from "../lib/hub.ts";
 
 <style>
   .panel {
-    max-width: 30rem;
+    max-width: 29rem;
+    margin-inline: auto;
+    padding: clamp(1.25rem, 4vw, 2.25rem);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 1.25rem;
   }
 
   h1 {
-    font-size: 1.75rem;
+    font-size: clamp(1.6rem, 4vw, 2.1rem);
+    line-height: 1.12;
+    letter-spacing: -.045em;
   }
 
-  [data-step] {
+  [data-step="confirm"] {
     justify-items: start;
   }
+
+  #code { letter-spacing: .12em; }
 
   code {
     font-size: 1.125rem;
     letter-spacing: 0.08em;
+    color: var(--text);
+    font-weight: 600;
   }
 </style>
 

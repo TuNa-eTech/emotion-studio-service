@@ -84,8 +84,11 @@ try {
       }
       assert.match(page(""), /"@type":"WebSite"/);
       assert.match(page(""), /href="\/blog\/edit-video-with-ai-chat\/"/);
-      assert.match(page(""), /srcset="\/paper\/mobile\/whale\.webp"/);
-      assert.match(downloads, /srcset="\/paper\/mobile\/balloon\.webp"/);
+      assert.match(page(""), /poster="\/reel\/sun\.webp"/);
+      assert.match(page(""), /aria-label="Showreel timeline"/);
+      assert.match(page(""), /id="agents"/);
+      assert.match(page(""), /<template[^>]*>\s*<iframe[^>]*src="https:\/\/www\.youtube-nocookie\.com\/embed\/[\w-]{11}\?/);
+      assert.match(downloads, /src="\/reel\/peak\.webp"/);
       assert.doesNotMatch(page(""), /href="\/(pricing|blog|changelog|terms|privacy|refunds)"/);
       for (const path of ["terms", "privacy", "refunds"]) {
         const html = page(path);

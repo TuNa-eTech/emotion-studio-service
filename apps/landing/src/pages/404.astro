@@ -3,6 +3,37 @@ import Base from "../layouts/Base.astro";
 ---
 
 <Base title="Page not found | Emotion Studio" description="We couldn’t find the page you requested." noindex>
-  <h1>Page not found</h1>
-  <p class="muted" style="margin-top: 1rem">This link may be out of date. <a href="/">Back to home</a></p>
+  <section>
+    <p class="code">404</p>
+    <h1>Page not found</h1>
+    <p>This link may be out of date.</p>
+    <a class="button" href="/">Back to home</a>
+  </section>
 </Base>
+
+<style>
+  section {
+    border-radius: 1.25rem;
+    padding: clamp(2.5rem, 7vw, 6rem) clamp(1.4rem, 5vw, 4.5rem);
+    background: linear-gradient(90deg, var(--bg), transparent 100%),
+      url("/reel/orbit.webp") 70% 38% / cover;
+    border: 1px solid var(--line);
+  }
+
+  .code {
+    font-weight: 600;
+    font-size: 1.1rem;
+    margin-bottom: .7rem;
+    color: var(--accent);
+  }
+
+  h1 { font-size: clamp(2.2rem, 5vw, 4rem); }
+  h1 + p { margin: 1rem 0 2rem; }
+
+  @media (max-width: 40rem) {
+    section {
+      padding-top: 11rem;
+      background-image: linear-gradient(transparent, var(--bg) 72%), url("/reel/orbit.webp");
+    }
+  }
+</style>

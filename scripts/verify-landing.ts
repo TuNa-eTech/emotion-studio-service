@@ -23,8 +23,9 @@ for (const { href } of legalLinks) {
   assert.doesNotMatch(page, /<mark\b|noindex|this is a draft/i);
 }
 const home = await get("/");
-assert.match(home, /\/paper\/whale\.webp/);
-assert.match(home, /srcset="\/paper\/mobile\/whale\.webp"/);
+assert.match(home, /poster="\/reel\/sun\.webp"/);
+assert.match(home, /aria-label="Showreel timeline"/);
+assert.match(home, /youtube-nocookie\.com\/embed\/[\w-]{11}\?/);
 assert.match(home, /"@type":"WebSite"/);
 assert.ok((await get("/robots.txt")).includes(`Sitemap: ${siteOrigin}/sitemap.xml`));
 const sitemap = await get("/sitemap.xml");
@@ -38,12 +39,12 @@ for (const slug of ["edit-video-with-ai-chat", "reframe-video-for-shorts", "expo
   assert.ok(post.includes(`rel="canonical" href="${siteOrigin}${path}"`));
   assert.match(post, /"@type":"BlogPosting"/);
 }
-// Kiểm tra cả tệp JS mà trang thực sự tham chiếu để phát hiện HTML cũ hoặc thiếu mã cuộn sau khi deploy.
+// Kiểm tra cả tệp JS mà trang thực sự tham chiếu để phát hiện HTML cũ hoặc thiếu trình phát sau khi deploy.
 const scripts = [...home.matchAll(/<script\b[^>]*\bsrc="(\/_astro\/[^"]+\.js)"/g)];
 const sources = await Promise.all(scripts.map(([, path]) => get(path!)));
-assert.ok([home, ...sources].some(source => source.includes("scrollend") && source.includes("ResizeObserver")),
-  "Trang chủ chưa tải bản tối ưu cuộn");
-assert.match(await get("/download/"), /\/paper\/balloon\.webp/);
+assert.ok([home, ...sources].some(source => source.includes("Pause showreel") && source.includes("currentTime")),
+  "Trang chủ chưa tải mã điều khiển timeline");
+assert.match(await get("/download/"), /src="\/reel\/peak\.webp"/);
 assert.match(await get("/pricing/"), /href="\/refunds\/"/);
 assert.match(await get("/profile/"), /noindex/);
 const verification = "/googlef3be232bd59640f7.html";
