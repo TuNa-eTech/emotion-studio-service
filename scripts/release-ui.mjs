@@ -49,11 +49,6 @@ try {
       reducedMotion: width === 375 ? "no-preference" : "reduce",
     });
     await page.addInitScript(({ system, cpu }) => {
-      window.paperMotion = [];
-      document.addEventListener("animationstart", event => {
-        window.paperMotion.push(event.animationName);
-        if (document.documentElement.matches(".arriving.returning")) window.paperReturn = true;
-      });
       Object.defineProperty(navigator, "userAgentData", {
         configurable: true,
         value: {
@@ -104,6 +99,8 @@ try {
       assert.equal(await link.getAttribute("href"), "/download/");
       await link.click();
       await page.waitForURL("**/download/");
+      await page.locator("#downloads #download-title").waitFor();
+      await page.locator("#downloads [data-list]").waitFor();
     };
     const downloads = page.locator("#downloads");
     assert.equal(await downloads.count(), 0);
@@ -141,20 +138,9 @@ try {
     };
     await visitDownloads();
     assert.equal(await downloads.evaluate(node => !!node.closest("dialog")), false);
-    if (width === 375) {
-      // Các mảnh giấy của cả hai trang xuất hiện cùng lúc trong quá trình chuyển cảnh.
-      await page.waitForFunction(() => window.paperMotion.filter(name => name.startsWith("dock")).length === 5);
-      if (await page.evaluate(() => "CSSViewTransitionRule" in window && "PageSwapEvent" in window)) {
-        assert.equal(await page.evaluate(() => window.paperMotion.filter(name => name === "rip").length), 5);
-      }
-      await page.waitForFunction(() => !document.documentElement.classList.contains("arriving"));
-    } else {
-      assert.equal(await page.locator("html.arriving").count(), 0);
-    }
-    await page.locator("[data-watch]").press("Enter");
-    await page.locator("#reel[open]").waitFor();
-    await page.keyboard.press("Escape");
-    await page.locator("#reel").waitFor({ state: "hidden" });
+    const art = downloads.locator('img[src="/reel/peak.webp"]');
+    await art.evaluate(image => image.decode());
+    assert.ok(await art.isVisible());
     await downloads.getByText("Version 0.1.0").waitFor();
     assert.equal(await links.count(), 3);
     await checkRecommendation();
@@ -350,7 +336,7 @@ try {
     await page.locator("main a[data-download]").click();
     await page.waitForURL("**/download/");
     await downloads.getByText(/preparing the first release/).waitFor();
-    assert.equal(await page.locator("html.arriving").count(), 0);
+    await page.locator("#downloads #download-title").waitFor();
 
     // Cả hai logo quay về cảnh đầu, kể cả khi đã cuộn xuống chân trang tải.
     for (const section of ["header", "footer"]) {
@@ -359,26 +345,16 @@ try {
       assert.equal(await logo.getAttribute("href"), "/");
       await logo.click();
       await page.waitForURL(landing + "/");
-      await page.locator(".hero .whale").waitFor();
-      if (width === 375) {
-        await page.waitForFunction(() => window.paperMotion.filter(name => name.startsWith("dock")).length === 5);
-        assert.ok(await page.evaluate(() => window.paperReturn));
-        if (await page.evaluate(() => "CSSViewTransitionRule" in window && "PageSwapEvent" in window)) {
-          assert.equal(await page.evaluate(() => window.paperMotion.filter(name => name.startsWith("rip")).length), 5);
-        }
-        await page.locator("html.arriving, html.returning").waitFor({ state: "detached" });
-      } else {
-        assert.equal(await page.locator("html.arriving, html.returning").count(), 0);
-        assert.equal(await page.evaluate(() => window.paperMotion.some(name => /^(dock|rip)/.test(name))), false);
-      }
+      await page.locator("#headline").waitFor();
+      await page.locator(".hero [data-watch]").first().waitFor();
+      assert.equal(await downloads.count(), 0);
     }
     if (width === 375) {
       await page.goto(landing + "/download/");
       await page.locator("header .menu").click();
       await page.locator('header a[href="/#studio"]').click();
       await page.waitForURL(landing + "/#studio");
-      assert.equal(await page.locator("html.arriving, html.returning").count(), 0);
-      assert.equal(await page.evaluate(() => window.paperMotion.some(name => /^(dock|rip)/.test(name))), false);
+      await page.locator("#studio").waitFor();
     }
     assert.deepEqual(errors, []);
     await page.close();

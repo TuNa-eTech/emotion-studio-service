@@ -1,6 +1,4 @@
-const studio = document.querySelector<HTMLElement>("#studio")!;
-const panel = studio.querySelector<HTMLElement>(".frame")!;
-const demo = studio.querySelector<HTMLElement>(".demo")!;
+const studio = document.querySelector<HTMLElement>("#agents")!;
 const cut = studio.querySelector<HTMLElement>(".cut")!;
 const video = cut.querySelector("video")!;
 const toggle = cut.querySelector<HTMLButtonElement>(".toggle-cut")!;
@@ -8,8 +6,10 @@ const seek = cut.querySelector("input")!;
 const elapsed = cut.querySelector<HTMLElement>(".time")!;
 const duration = cut.querySelector<HTMLElement>(".duration")!;
 const ratio = cut.querySelector<HTMLElement>(".ratio")!;
+const conversation = studio.querySelector<HTMLElement>(".conversation")!;
 const request = studio.querySelector<HTMLElement>(".request")!;
 const reply = studio.querySelector<HTMLElement>(".reply")!;
+const caption = cut.querySelector<HTMLElement>(".title")!;
 const title = cut.querySelector<HTMLElement>(".word")!;
 const kicker = cut.querySelector<HTMLElement>(".subtitle-line")!;
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
@@ -22,9 +22,7 @@ const shots = [
   { focus: "78%", kicker: "In orbit", title: "Beyond" },
 ];
 let visible = false;
-let wasInView = false;
 let playing = !reduced.matches;
-let assembled = false;
 let frame = 0;
 
 function clock(t: number) {
@@ -60,20 +58,8 @@ function tick() {
   if (!video.paused) frame = videoFrames ? video.requestVideoFrameCallback(tick) : requestAnimationFrame(tick);
 }
 
-function stopEffects() {
-  studio.classList.remove("started");
-  demo.getAnimations({ subtree: true }).forEach(animation => animation.cancel());
-}
-
 function sync() {
-  const inView = visible && !panel.inert && !document.hidden && !document.querySelector("dialog[open], .film.expanded");
-  if (inView && !assembled) {
-    assembled = true;
-    if (!reduced.matches) assemble();
-  } else if (!inView && wasInView) {
-    stopEffects();
-  }
-  wasInView = inView;
+  const inView = visible && !document.hidden && !document.querySelector("dialog[open]");
   if (!playing || !inView) {
     if (!video.paused) video.pause();
   } else if (video.paused) {
@@ -106,20 +92,44 @@ seek.addEventListener("input", () => {
 });
 video.addEventListener("loadedmetadata", drawCut);
 
+function arrive(element: HTMLElement, delay = 0) {
+  element.getAnimations().forEach(animation => animation.cancel());
+  element.animate([{ opacity: 0, translate: "0 10px" }, { opacity: 1, translate: "0 0" }], {
+    duration: 440, delay, easing: "cubic-bezier(.2,.76,.22,1)", fill: "backwards",
+  });
+}
+
+const message = request.parentElement!;
+const answer = reply.parentElement!;
+message.dataset.initial = request.textContent!;
+answer.dataset.initial = reply.textContent!;
+const intro = new IntersectionObserver(entries => {
+  if (!entries.some(entry => entry.isIntersecting)) return;
+  intro.disconnect();
+  if (reduced.matches) return;
+  arrive(message);
+  thumbs.forEach((thumb, i) => arrive(thumb, 60 + i * 55));
+  arrive(answer, 300);
+}, { threshold: .2 });
+intro.observe(conversation);
+
 // Dùng bản phim mẫu trên máy. Mỗi lệnh thay đổi một thuộc tính, giữ nguyên các lựa chọn khác.
 for (const button of studio.querySelectorAll<HTMLButtonElement>("[data-edit]")) {
   button.addEventListener("click", () => {
     const data = button.dataset;
     const active = cut.classList.toggle(data.edit!);
     button.querySelector("span")!.textContent = (active ? data.undo : data.original)!;
+    button.setAttribute("aria-pressed", String(active));
     request.textContent = (active ? data.request : data.restore)!;
     reply.textContent = (active ? data.reply : data.restored)!;
     if (!reduced.matches) {
-      [request, reply].forEach((text, i) => {
-        text.getAnimations().forEach(effect => effect.cancel());
-        text.animate([{ opacity: 0, translate: "0 8px" }, { opacity: 1, translate: "0" }],
-          { duration: 300, delay: i * 120, fill: "backwards" });
-      });
+      arrive(request);
+      arrive(reply, 160);
+      if (data.edit === "vertical") {
+        arrive(caption, 150);
+        arrive(ratio);
+      }
+      if (data.edit === "short") arrive(duration);
     }
     if (data.edit === "short") {
       video.defaultPlaybackRate = video.playbackRate = active ? 2 : 1;
@@ -131,44 +141,21 @@ for (const button of studio.querySelectorAll<HTMLButtonElement>("[data-edit]")) 
   });
 }
 
-// Bốn ảnh rời khỏi tin nhắn, ghép thành khung hình rồi mở ra để lộ bản dựng.
-function assemble() {
-  studio.classList.add("started");
-  const frames = studio.querySelectorAll<HTMLElement>(".assembly img");
-  const sources = Array.from(thumbs, thumb => thumb.getBoundingClientRect());
-  const targets = Array.from(frames, frame => frame.getBoundingClientRect());
-  frames.forEach((strip, i) => {
-    const from = sources[i]!;
-    const to = targets[i]!;
-    const x = from.left + from.width / 2 - to.left - to.width / 2;
-    const y = from.top + from.height / 2 - to.top - to.height / 2;
-    const side = i % 2 ? -1 : 1;
-    strip.animate([
-      { opacity: 0, transform: `translate(${x}px, ${y}px) scale(${from.width / to.width}, ${from.height / to.height})` },
-      { offset: .3, opacity: 1, transform: `translate(${x * .53}px, ${y * .55 - 22}px) scale(.56) rotate(${side * 11}deg)` },
-      { offset: .6, opacity: 1, transform: "none" },
-      { offset: .8, opacity: 1, transform: "none" },
-      { opacity: 0, transform: `translateY(${side * 34}%) rotate(${side * 6}deg)` },
-    ], { duration: 920, delay: 50 + i * 75, easing: "ease-in-out" });
-  });
-}
-
 new IntersectionObserver((entries) => {
   visible = entries.at(-1)!.intersectionRatio >= .25;
   sync();
 }, { threshold: .25 }).observe(cut);
 
 const observer = new MutationObserver(sync);
-observer.observe(panel, { attributes: true, attributeFilter: ["inert"] });
 for (const dialog of document.querySelectorAll("dialog")) {
   observer.observe(dialog, { attributes: true, attributeFilter: ["open"] });
 }
-observer.observe(document.querySelector("[data-film] .expand")!, { attributes: true, attributeFilter: ["aria-pressed"] });
 document.addEventListener("visibilitychange", sync);
 reduced.addEventListener("change", () => {
   if (reduced.matches) {
     playing = false;
-    stopEffects();
+    conversation.getAnimations({ subtree: true }).forEach(animation => animation.cancel());
+    cut.getAnimations({ subtree: true }).forEach(animation => animation.cancel());
   }
   sync();
 });

@@ -38,12 +38,14 @@ pnpm dev
 | `.env` | `DEV_PORT_OFFSET` cộng thêm vào tất cả cổng local |
 | `apps/api/.env` | `API_PORT`, `API_INSPECTOR_PORT` |
 | `apps/cms/.env` | `CMS_PORT`, `CMS_INSPECTOR_PORT` |
-| `apps/landing/.env` | `LANDING_PORT`, `LANDING_OFFLINE` |
+| `apps/landing/.env` | `LANDING_PORT`, `LANDING_OFFLINE`, `PUBLIC_DEMO_YOUTUBE_URL` |
 | `apps/api/.dev.vars` | Secret của Worker local, xem `.dev.vars.example` |
 
 Với các biến trong `.env`, giá trị trên dòng lệnh được ưu tiên, tiếp theo là `.env.local`, `.env` cùng thư mục rồi đến mặc định trong code. Khởi động lại app sau khi sửa. Chỉ commit các file mẫu `.example`.
 
 Để xem giao diện riêng, đặt `LANDING_OFFLINE=1` trong `apps/landing/.env` rồi chạy `pnpm dev:landing`. Đặt lại `0` để đọc nội dung từ API. Bản build chỉ bỏ qua API khi truyền `LANDING_OFFLINE=1` qua môi trường của tiến trình, chẳng hạn trong CI.
+
+Hai nút **Watch demo** phát tại chỗ [video giới thiệu chính thức của Emotion Studio](https://youtu.be/GQUjRoc2AUo). Để đổi video, đặt `PUBLIC_DEMO_YOUTUBE_URL` trong `apps/landing/.env` hoặc môi trường build thành link YouTube cho phép nhúng (dạng `https://youtu.be/…` hoặc `https://www.youtube.com/watch?v=…`), rồi build lại. Trang chỉ kết nối YouTube khi người xem mở video. Khi đổi vị trí phát, trình phát trước sẽ đóng. Phim mẫu trên timeline dùng tệp riêng `apps/landing/public/showreel.mp4`.
 
 ## Đổi database
 

@@ -1,7 +1,5 @@
 ---
 import Icon from "./Icon.astro";
-import PaperSheet from "./PaperSheet.astro";
-import PaperSeam from "./PaperSeam.astro";
 
 const formats = [
   { name: "Surf film", title: "RIPTIDE", image: "surf", ratio: "16:9", alt: "A surfer inside a turquoise wave" },
@@ -10,37 +8,31 @@ const formats = [
 ];
 ---
 
-<section id="showcase" class="scene" data-stop aria-labelledby="showcase-title">
-  <div class="frame">
-    <PaperSeam><PaperSheet scene="prints" /></PaperSeam>
-    <div class="container">
-      <div class="heading">
-        <h2 id="showcase-title" class="section-heading">Built for every screen<span class="dot">.</span></h2>
-        <button type="button" aria-controls="examples" hidden>
-          <span class="symbol"><Icon name="play" /><Icon name="pause" /></span>
-          <span class="label">Play</span>
-        </button>
-      </div>
-      <div id="examples">
-        {formats.map(({ name, title, image, ratio, alt }) => (
-          <figure class={image}>
-            <div class="art">
-              <img loading="lazy" src={`/showcase/${image}.webp`} alt={alt} />
-              <div class="title" aria-hidden="true">
-                {[...title].map((letter) => <span>{letter}</span>)}
-              </div>
-            </div>
-            <figcaption>{name}<span>{ratio}</span></figcaption>
-          </figure>
-        ))}
-      </div>
-    </div>
+<section id="showcase" class="container" aria-labelledby="showcase-title">
+  <div class="heading">
+    <h2 id="showcase-title" class="section-heading">Built for every screen</h2>
+    <button type="button" aria-controls="examples" hidden>
+      <span class="symbol"><Icon name="play" /><Icon name="pause" /></span>
+      <span class="label">Play</span>
+    </button>
+  </div>
+  <div id="examples">
+    {formats.map(({ name, title, image, ratio, alt }) => (
+      <figure class={image}>
+        <div class="art">
+          <img loading="lazy" src={`/showcase/${image}.webp`} alt={alt} />
+          <div class="title" aria-hidden="true">
+            {[...title].map((letter) => <span>{letter}</span>)}
+          </div>
+        </div>
+        <figcaption>{name}<span>{ratio}</span></figcaption>
+      </figure>
+    ))}
   </div>
 </section>
 
 <script>
   const examples = document.querySelector<HTMLElement>("#examples")!;
-  const panel = examples.closest<HTMLElement>(".frame")!;
   const button = document.querySelector<HTMLButtonElement>("#showcase button")!;
   const label = button.querySelector<HTMLElement>(".label")!;
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
@@ -89,10 +81,8 @@ const formats = [
     });
   }
 
-  // Khung đã ở trong màn hình khi các tấm ảnh còn đang bay vào. Chờ đến lượt cảnh
-  // này mới phát, giữ nguyên lựa chọn tạm dừng của người xem khi cuộn đi rồi quay lại.
   function sync() {
-    const run = playing && visible && !panel.inert && !document.hidden;
+    const run = playing && visible && !document.hidden;
     if (run && !animations.length) return playExamples();
     for (const animation of animations) {
       if (run && animation.playState === "paused") animation.play();
@@ -107,7 +97,6 @@ const formats = [
       visible = entries.at(-1)!.intersectionRatio >= .25;
       sync();
     }, { threshold: .25 }).observe(examples);
-    new MutationObserver(sync).observe(panel, { attributes: true, attributeFilter: ["inert"] });
     document.addEventListener("visibilitychange", sync);
     reduced.addEventListener("change", () => { if (reduced.matches) reset(); });
     button.addEventListener("click", () => {
@@ -119,23 +108,7 @@ const formats = [
 </script>
 
 <style>
-  section {
-    --accent: #1254d8;
-    --muted: #4c5d75;
-    color: #0a203d;
-    position: relative;
-    z-index: 1;
-    margin-block: calc(-1 * var(--overlap));
-  }
-  .frame {
-    position: relative;
-    padding-block: clamp(7rem, 11.5vw, 13rem) clamp(7.5rem, 13vw, 14rem);
-    overflow: clip;
-  }
-
-  .container { position: relative; }
-  .heading { translate: 0 calc(var(--arrive, 0) * 3.5rem); }
-
+  section { padding-block: var(--section); }
   .heading, button:not([hidden]), figcaption {
     display: flex;
     align-items: center;
@@ -144,11 +117,11 @@ const formats = [
   }
 
   .heading {
-    margin-bottom: clamp(2.8rem, 5vw, 5.5rem);
+    margin-bottom: clamp(1.6rem, 3.5vw, 3.5rem);
   }
 
   button {
-    font-size: clamp(.9rem, 1.45vw, 1.4rem);
+    font-size: clamp(.9rem, 1.18vw, 1.1rem);
     letter-spacing: -.025em;
   }
 
@@ -158,7 +131,7 @@ const formats = [
     display: grid;
     place-items: center;
     border-radius: 50%;
-    border: 1px solid;
+    border: 1px solid var(--line);
     transition: color .2s, background .2s;
   }
 
@@ -178,55 +151,12 @@ const formats = [
     gap: clamp(1rem, 1.9vw, 2rem);
   }
 
-  figure {
-    position: relative;
-    margin: 0;
-    min-width: 0;
-    align-self: start;
-    padding: clamp(.45rem, .82vw, .85rem);
-    background: #fffdf6;
-    box-shadow: 0 .35rem .9rem #39241126, 0 2px 3px #3f230f12;
-    rotate: -2deg;
-  }
-  .sola { rotate: 3deg; }
-  .orbit { rotate: -1deg; }
-
-  figure::after {
-    content: "";
-    position: absolute;
-    top: 0;
-    left: 50%;
-    translate: -50% -50%;
-    rotate: -5deg;
-    width: clamp(4rem, 8vw, 8rem);
-    aspect-ratio: 4.1;
-    background: #ff8042de;
-    clip-path: polygon(0 0, 100% 0, 99% 10%, 100% 22%, 98% 36%, 100% 56%, 99% 70%, 100% 100%, 1% 100%, 2% 92%, 0 80%, 1% 70%, 0 47%, 2% 32%, 1% 19%);
-  }
-  .sola::after { rotate: 4deg; background: #6eb7dce6; }
-  .orbit::after { rotate: 6deg; background: #ffc448e6; }
-
-  #examples {
-    --lift: max(var(--arrive, 0), var(--leave, 0));
-  }
-  figure {
-    --angle: -10deg;
-    --slide: -18vw;
-    --depth: 15vh;
-    transform: translate3d(calc(var(--slide) * var(--lift)), calc(var(--depth) * var(--lift)), 0)
-      rotate(calc(var(--angle) * var(--lift)));
-  }
-  .sola { --angle: 13deg; --slide: 4vw; --depth: -8vh; }
-  .orbit { --angle: 9deg; --slide: 19vw; --depth: 21vh; }
-  figure::after {
-    transform: translateY(calc(-100% * var(--lift))) rotate(calc(30deg * var(--lift)));
-    opacity: calc(1 - 1.35 * var(--lift));
-  }
-
+  figure { min-width: 0; align-self: start; margin: 0; }
   .art {
     position: relative;
     overflow: hidden;
     isolation: isolate;
+    border-radius: 1rem;
     container-type: inline-size;
     aspect-ratio: 1;
     background: var(--surface);

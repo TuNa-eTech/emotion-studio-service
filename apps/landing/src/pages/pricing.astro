@@ -67,21 +67,23 @@ const details = [
   title="Emotion Studio Pricing — Free Editing and AI Options"
   description={`Edit on a desktop timeline and export MP4 up to 4K for free. Connect your own AI account. Provider fees may apply. ${proStatus}`}
 >
-  <h1>Pricing<span class="dot">.</span></h1>
+  <h1>Pricing</h1>
   <p class="intro muted">Edit and export up to 4K for free. Pro adds image and video creation through Emotion.</p>
 
   <div class="plans">
     {plans.map(({ name, price, summary, features }) => (
       <section aria-labelledby={`plan-${name}`}>
-        <h2 id={`plan-${name}`}>{name}</h2>
-        <p class="price"><strong>{price}</strong> <span class="muted">{name === "Pro" ? "USD per month, plus tax" : "USD"}</span></p>
+        <div class="plan-header">
+          <h2 id={`plan-${name}`}>{name}</h2>
+          <p class="price"><strong>{price}</strong> <span>{name === "Pro" ? "USD per month, plus tax" : "USD"}</span></p>
+        </div>
         <p>{summary}</p>
         <ul>
           {features.map((feature) => <li><Icon name="check" />{feature}</li>)}
         </ul>
         {name === "Pro"
           ? <p class="action muted">{proStatus}</p>
-          : <a class="button action" data-download href="/download/">Download</a>}
+          : <a class="button action" data-download href="/download/"><Icon name="download" size={18} />Download</a>}
       </section>
     ))}
   </div>
@@ -104,7 +106,7 @@ const details = [
     </table>
   </section>
 
-  <section aria-labelledby="details">
+  <section class="billing" aria-labelledby="details">
     <h2 id="details">Billing questions</h2>
     <dl>
       {details.map(({ title, answer }) => (
@@ -121,44 +123,76 @@ const details = [
 <style>
   .intro {
     margin-top: 1rem;
-    font-size: 1.125rem;
+    font-size: clamp(1rem, 1.6vw, 1.18rem);
+    text-wrap: pretty;
   }
 
   .plans {
     display: grid;
-    grid-template-columns: 1fr 1fr;
-    margin-top: 3rem;
-    border: 1px solid var(--line);
-    border-radius: 1.25rem;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.5rem;
+    margin-top: clamp(2rem, 4vw, 3rem);
   }
 
   .plans section {
+    --inset: clamp(1.25rem, 3vw, 2rem);
     display: flex;
     flex-direction: column;
     align-items: flex-start;
-    padding: clamp(1.5rem, 3vw, 2.5rem);
+    padding: var(--inset);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 1.25rem;
+    overflow: clip;
   }
 
-  .plans section + section {
-    border-left: 1px solid var(--line);
+  .plan-header {
+    --still: url("/reel/drive.webp");
+    align-self: stretch;
+    margin: calc(-1 * var(--inset)) calc(-1 * var(--inset)) 1rem;
+    padding: var(--inset) var(--inset) 1rem;
+    background: linear-gradient(90deg, var(--surface), transparent 95%),
+      linear-gradient(0deg, var(--surface), transparent 90%), var(--still) right 42% / cover;
+  }
+
+  section + section .plan-header {
+    --still: url("/reel/orbit.webp");
+  }
+
+  .plan-header h2 {
+    font-size: 1.25rem;
+    letter-spacing: -.025em;
   }
 
   .price {
-    margin-block: 0.75rem 1rem;
+    margin-top: 1.25rem;
+    display: flex;
+    align-items: baseline;
+    gap: .35rem .75rem;
+    flex-wrap: wrap;
+    font-size: .9rem;
   }
 
   .price strong {
-    font-size: clamp(2.5rem, 5vw, 3.5rem);
-    font-weight: 680;
+    font-size: clamp(2.75rem, 5vw, 3.75rem);
+    font-weight: 600;
     line-height: 1.1;
     letter-spacing: -0.05em;
   }
 
+  @media (width > 48rem) {
+    .plan-header + p { min-height: 2lh; }
+  }
+
   ul {
     display: grid;
+    width: 100%;
     gap: 0.75rem;
     margin: 1.5rem 0 2rem;
-    padding: 0;
+    padding: 1.5rem 0 0;
+    border-top: 1px solid var(--line);
+    color: var(--muted);
+    font-size: .94rem;
     list-style: none;
   }
 
@@ -175,6 +209,7 @@ const details = [
 
   .action {
     margin-top: auto;
+    gap: .65rem;
   }
 
   p.action {
@@ -183,14 +218,16 @@ const details = [
     min-height: 2.75rem;
   }
 
-  .topups {
+  .topups, .billing {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr);
     gap: 2rem clamp(2rem, 6vw, 5rem);
+    margin-top: clamp(3.5rem, 7vw, 5.5rem);
   }
 
-  .plans ~ section {
-    margin-top: clamp(3.5rem, 7vw, 5.5rem);
+  .billing {
+    padding-top: clamp(2rem, 5vw, 4rem);
+    border-top: 1px solid var(--line);
   }
 
   .topups p {
@@ -219,14 +256,17 @@ const details = [
     text-align: right;
   }
 
-  dl {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 2rem clamp(2rem, 6vw, 5rem);
-    margin: 2rem 0 0;
+  dl { margin: 0; }
+
+  dl div + div {
+    border-top: 1px solid var(--line);
+    margin-top: 1.5rem;
+    padding-top: 1.5rem;
   }
 
   dt {
+    font-size: 1.1rem;
+    letter-spacing: -.025em;
     font-weight: 600;
   }
 
@@ -235,17 +275,13 @@ const details = [
   }
 
   .more {
-    margin-top: 2.5rem;
+    grid-column: -2 / -1;
+    overflow-wrap: anywhere;
   }
 
-  @media (max-width: 44rem) {
-    .plans, .topups, dl {
+  @media (max-width: 48rem) {
+    .plans, .topups, .billing {
       grid-template-columns: 100%;
-    }
-
-    .plans section + section {
-      border-top: 1px solid var(--line);
-      border-left: 0;
     }
   }
 </style>

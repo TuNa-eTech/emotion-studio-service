@@ -5,19 +5,10 @@ import Hero from "../components/Hero.astro";
 import Icon from "../components/Icon.astro";
 import Showcase from "../components/Showcase.astro";
 import Studio from "../components/Studio.astro";
-import PaperCuts from "../components/PaperCuts.astro";
-import PaperSheet from "../components/PaperSheet.astro";
-import PaperSeam from "../components/PaperSeam.astro";
-import "../styles/cinema.css";
-import PaperPassage from "../components/PaperPassage.astro";
-
-const plane = {
-  src: "/paper/plane.webp",
-  srcset: "/paper/mobile/plane.webp 288w, /paper/plane.webp 560w",
-  sizes: "(max-width: 44rem) 96px, 14vw",
-  width: 560, height: 361, alt: "",
-  fetchpriority: "low",
-} as const;
+import Showreel from "../components/Showreel.astro";
+import { demo } from "../lib/demo.ts";
+import studio from "../assets/studio.png";
+import { Image } from "astro:assets";
 
 const faq = await Promise.all(
   (await getCollection("faq"))
@@ -50,189 +41,164 @@ const commonQuestions = [
   title="Emotion Studio — AI Video Editor for Desktop"
   description="Edit video with AI in Emotion Studio. Describe your changes in chat, refine the cut on a multitrack timeline and export MP4 video up to 4K on your desktop."
 >
-  <PaperPassage />
-  <PaperCuts sheets />
-  <div class="cinema">
-    <nav class="chapters" aria-label="Jump to scene">
-      <a href="#top"><span>Introduction</span></a>
-      <a href="#prompts"><span>Set the scene</span></a>
-      <a href="#studio"><span>AI editing</span></a>
-      <a href="#showcase"><span>Showcase</span></a>
-      <a href="#faq"><span>FAQ</span></a>
-      <a href="#create"><span>Download</span></a>
-    </nav>
-    <Hero />
-    <Studio />
-    <Showcase />
-    <section id="faq" class="scene" data-stop aria-labelledby="faq-heading">
-      <div class="frame">
-        <PaperSheet scene="questions" />
-        <div class="container">
-          <h2 class="section-heading" id="faq-heading">Frequently asked questions<span class="dot">.</span></h2>
-          <div class="questions">
-            {(faq.length ? faq : commonQuestions).map((question) => (
-              <details>
-                <summary>{question.title}<Icon name="chevron" size={24} /></summary>
-                <div class="prose muted">
-                  {"Content" in question ? <question.Content /> : <p>{question.answer}</p>}
-                </div>
-              </details>
-            ))}
+  <Hero />
+  <section class="product container" id="studio" aria-labelledby="product-heading">
+    <div class="description">
+      <h2 id="product-heading" class="section-heading">Inside the studio</h2>
+      <p class="lede">Mark a frame in Preview and describe the change in chat. Review the edit on the timeline, then adjust the cut by hand.</p>
+    </div>
+    <a class="screen" href={demo.link} data-watch aria-controls="studio-player">
+      <Image src={studio} alt="Emotion Studio with chat, video preview, media library and timeline" loading="lazy" />
+      <span><Icon name="play" size={20} />Watch demo</span>
+    </a>
+    <Showreel id="studio-player" />
+  </section>
+  <Studio />
+  <Showcase />
+  <section id="faq" class="container" aria-labelledby="faq-heading">
+    <h2 class="section-heading" id="faq-heading">Frequently asked questions</h2>
+    <div class="questions">
+      {(faq.length ? faq : commonQuestions).map((question) => (
+        <details>
+          <summary>{question.title}<Icon name="plus" size={21} /></summary>
+          <div class="prose muted">
+            {"Content" in question ? <question.Content /> : <p>{question.answer}</p>}
           </div>
-        </div>
-      </div>
-    </section>
-    <section class="ending scene" id="create" data-stop aria-labelledby="ending-title">
-      <div class="frame">
-        <PaperSeam><PaperSheet scene="harbor" /></PaperSeam>
-        <div class="flight" aria-hidden="true">
-          <svg viewBox="0 0 490 155" fill="none">
-            <path d="M1 114C90 85 239 180 272 96C315-16 166 36 237 103C282 146 386 119 487 32"
-              stroke="#13438b" stroke-dasharray="10 12" stroke-width="3.5" stroke-linecap="round" />
-          </svg>
-          <img {...plane} loading="lazy" />
-        </div>
-        <div class="container">
-          <h2 class="section-heading" id="ending-title">What will you create<span>?</span></h2>
-          <a href="/download/" data-download><Icon name="download" />Download Emotion Studio</a>
-        </div>
-      </div>
-    </section>
-    <img class="glider" {...plane} aria-hidden="true" />
-  </div>
+        </details>
+      ))}
+    </div>
+  </section>
+  <section class="ending" id="create" aria-labelledby="ending-title">
+    <div class="container">
+      <h2 class="section-heading" id="ending-title">Ready for your first cut?</h2>
+      <a class="button" href="/download/" data-download><Icon name="download" />Download Emotion Studio</a>
+      <p>Free for macOS, Windows and Ubuntu</p>
+    </div>
+  </section>
 </Base>
 
-<script>
-  import "../lib/paper-scroll.ts";
-</script>
-
 <style>
-  :global(main.home) { --overlap: clamp(5rem, 8vw, 9rem); }
-  .frame { position: relative; overflow: clip; }
-  .container { position: relative; }
-  #faq .container {
+  .product, #faq { padding-block: var(--section); }
+  .description, #faq { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 8%; }
+  .description { margin-bottom: 3.25rem; align-items: center; }
+  .description p { max-width: 34em; }
+  .screen {
     display: grid;
-    grid-template-columns: 32% 1fr;
-    gap: 4%;
-    padding-block: clamp(7rem, 10vw, 11rem);
+    place-items: center;
+    border-radius: clamp(.85rem, 2vw, 2rem);
+    position: relative;
+    isolation: isolate;
+    overflow: clip;
+    padding: 5% 6% 0;
+    background: #372432 url("/reel/orbit.webp") center 82% / cover;
   }
-
-  #faq h2 {
-    translate: calc(-12% * var(--arrive, 0)) 0;
-    margin-top: 0.17em;
-    font-size: clamp(2.4rem, 4.55vw, 4.5rem);
+  .product[data-watching] .screen { display: none; }
+  .screen img {
+    display: block;
+    width: 100%;
+    border-radius: .8rem .8rem 0 0;
+    border: 1px solid #ffffff4a;
+    border-bottom: 0;
+    box-shadow: 0 0 4rem #04050a88;
   }
-
-  .questions { translate: 0 calc(4rem * (var(--arrive, 0) - var(--leave, 0))); }
-  details {
-    border-bottom: 1px solid var(--line);
+  .screen span {
+    position: absolute;
+    background: var(--text);
+    color: var(--bg);
+    display: flex;
+    align-items: center;
+    gap: .6rem;
+    padding: 1em 1.65em;
+    font-size: clamp(.85rem, 1.2vw, 1.15rem);
+    font-weight: 600;
+    letter-spacing: -.025em;
+    box-shadow: 0 0 2rem #0006;
+    border-radius: 99rem;
+    transition: transform .2s var(--ease-out);
   }
-
+  .screen:hover span { transform: scale(1.045); }
+  #faq h2 { font-size: clamp(2.3rem, 4vw, 4rem); }
+  .questions { min-width: 0; }
+  details { border-bottom: 1px solid var(--line); }
+  details:first-child { border-top: 1px solid var(--line); }
   summary {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 1rem;
-    padding: 1.25em 0;
+    padding-block: 1.3em;
     list-style: none;
-    font-size: clamp(1.05rem, 1.68vw, 1.65rem);
+    font-size: clamp(1.04rem, 1.48vw, 1.38rem);
     line-height: 1.45;
-    font-weight: 535;
-    letter-spacing: -0.035em;
+    font-weight: 520;
+    letter-spacing: -.03em;
     cursor: pointer;
-  }
-
-  summary::-webkit-details-marker {
-    display: none;
-  }
-
-  summary :global(svg) {
-    flex: none;
-    transition: transform 180ms;
-  }
-
-  summary:hover :global(svg), details[open] :global(svg) {
-    color: var(--accent);
-  }
-
-  details[open] :global(svg) {
-    transform: rotate(180deg);
-  }
-
-  .prose {
-    padding-bottom: 1.75em;
     overflow-wrap: anywhere;
-    font-size: clamp(1rem, 1.24vw, 1.2rem);
   }
-
-  @media (prefers-reduced-motion: no-preference) {
-    details[open] .prose {
-      animation: answer .35s var(--ease-out);
-    }
-  }
-
-  @keyframes answer {
-    from { opacity: .2; transform: translateY(-.45rem); }
-  }
-
+  summary::-webkit-details-marker { display: none; }
+  summary :global(svg) { flex: none; transition: transform .2s; }
+  summary:hover :global(svg), details[open] :global(svg) { color: var(--accent); }
+  details[open] :global(svg) { transform: rotate(45deg); }
+  .prose { padding-bottom: 1.75em; overflow-wrap: anywhere; }
   .ending {
-    margin-top: calc(-1 * var(--overlap));
-    --accent: #1254d8;
-    color: #081b38;
-    text-align: center;
-
+    background:
+      linear-gradient(to bottom, var(--bg), #090a0c55 40%, var(--bg)),
+      linear-gradient(90deg, #090a0ce6, transparent), url("/reel/drive.webp") center / cover;
+    padding-block: var(--section);
   }
-  .ending .frame { min-height: clamp(32rem, 53vw, 58rem); }
-  .ending .container {
-    padding-top: clamp(7rem, 12vw, 14rem);
-    translate: 0 calc(4rem * var(--arrive, 0));
-  }
-  .ending h2 span { color: var(--accent); }
-  .ending [data-download] {
-    text-decoration: none;
-    display: inline-flex;
-    gap: .65em;
-    align-items: center;
-    justify-content: center;
-    border-radius: 2em;
-    background: var(--accent);
-    color: white;
-    box-shadow: 0 3px 0 #063daa;
-    font-size: clamp(.95rem, 1.22vw, 1.3rem);
-    min-height: 3.25em;
-    padding: .75em 1.45em;
-    font-weight: 620;
-    letter-spacing: -.02em;
-    margin-top: 1.7em;
-  }
-  .ending [data-download]:hover { background: #073fb6; }
-  .flight {
-    pointer-events: none;
-    position: absolute;
-    width: 35%;
-    top: 44%;
-    left: -4%;
-    rotate: -6deg;
-    transform: translate3d(calc(-93% * var(--arrive, 0)), calc(80% * var(--arrive, 0)), 0)
-      rotate(calc(16deg * var(--arrive, 0)));
-  }
-  .flight svg { display: block; width: 78%; }
-  .flight img {
-    position: absolute;
-    width: 25%;
-    left: 79%;
-    top: -22%;
-    filter: drop-shadow(.25em .5em .3em #07193945);
-  }
-
-  @media (max-width: 52rem) {
-    .flight { top: 49%; width: 58%; }
-    .ending h2 { font-size: clamp(1.9rem, 8vw, 3.75rem); }
-    .ending [data-download] { margin-top: 1.2em; }
-    #faq .container {
-      grid-template-columns: 100%;
-      gap: 1.5rem;
-      padding-block: 6.5rem;
+  .ending h2 { max-width: 12em; }
+  .ending .button { margin-top: 2rem; padding: 1rem 1.55rem; }
+  .ending p { margin-top: 1rem; color: #d4d4d6; font-size: .91rem; }
+  @media (prefers-reduced-motion: no-preference) {
+    .screen img { transition: transform .7s var(--ease-out); transform-origin: 50% 0; }
+    .screen:is(:hover, :focus-visible) img { transform: translateY(-1.6%) scale(1.025); }
+    .screen span::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border: 1px solid white;
+      border-radius: inherit;
+      pointer-events: none;
+      opacity: 0;
     }
+    .screen:is(:hover, :focus-visible) span::before { animation: signal .78s ease-out; }
+    details[open] .prose { animation: answer .32s var(--ease-out); }
+    @keyframes signal {
+      from { opacity: .95; }
+      to { opacity: 0; transform: scale(1.2, 1.5); }
+    }
+    @keyframes answer {
+      from { opacity: .3; transform: translateY(-.6rem); }
+    }
+
+    /* Dùng tiến độ cuộn của trình duyệt, giữ bố cục tĩnh khi không hỗ trợ. */
+    @supports (animation-timeline: view()) {
+      .description, :global(#agents .intro), :global(#showcase .heading), #faq h2, .ending .container {
+        animation: rise linear both;
+        animation-timeline: view();
+        animation-range: entry 0% cover 24%;
+      }
+      .screen {
+        animation: unfold linear both;
+        animation-timeline: view();
+        animation-range: entry 0% entry 68%;
+        transform-origin: 50% 65%;
+      }
+      @keyframes rise {
+        from { opacity: .45; translate: 0 2.5rem; }
+      }
+      @keyframes unfold {
+        from { transform: perspective(1300px) rotateX(9deg) scale(.9); opacity: .7; }
+        to { transform: perspective(1300px) rotateX(0) scale(1); opacity: 1; }
+      }
+    }
+  }
+  @media (max-width: 54rem) {
+    #faq, .description { grid-template-columns: minmax(0, 1fr); gap: 1.4rem; }
+    .description { margin-bottom: 1.65rem; }
+  }
+  @media (max-width: 32rem) {
+    .screen span { padding: .75em 1em; }
+    .ending .button { font-size: .9rem; }
   }
 </style>

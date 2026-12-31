@@ -31,7 +31,7 @@ import Icon from "./Icon.astro";
       <code tabindex="0"></code>
       <p role="status" data-feedback></p>
       <input type="file" hidden />
-      <button type="button" data-verify aria-describedby="local-check">Check downloaded file</button>
+      <button type="button" class="button secondary" data-verify aria-describedby="local-check">Check downloaded file</button>
       <p class="muted" id="local-check">Your file stays on this device.</p>
       <p role="status" data-result></p>
     </div>
@@ -90,16 +90,13 @@ import Icon from "./Icon.astro";
 
 <style>
   section {
-    width: min(90%, 68rem);
+    width: min(89%, 68rem);
     margin-inline: auto;
     padding-block: clamp(1.3rem, 3vw, 3rem) clamp(3rem, 5vw, 5rem);
-    color: #fffaef;
+    border-top: 1px solid var(--line);
     text-align: start;
     line-height: 1.5;
     overflow-wrap: anywhere;
-    --accent: #ff914f;
-    --muted: #bbcae1;
-    --line: #ffffff29;
   }
 
   button, .button {
@@ -135,18 +132,12 @@ import Icon from "./Icon.astro";
     font-weight: 680;
   }
 
-  h2:focus { outline: none; }
   [data-name] { font-size: .94rem; margin-top: .65rem; }
 
-  .button {
+  [data-file] {
     flex-shrink: 0;
     padding: .8rem 1.4rem;
-    border-radius: 2rem;
-    background: #fffaef;
-    color: #081b38;
   }
-
-  .button:hover { background: var(--accent); border-color: var(--accent); }
 
   .columns {
     display: grid;
@@ -181,12 +172,11 @@ import Icon from "./Icon.astro";
     height: 2.2em;
     color: var(--accent);
     font-weight: 660;
-    border: 1px solid #ff914f80;
-    border-radius: 48% 51% 46% 53%;
-    transform: rotate(-5deg);
+    border: 1px solid var(--line);
+    border-radius: 50%;
+    background: var(--surface);
   }
 
-  li:nth-child(2)::before { transform: rotate(6deg); }
   strong { font-weight: 650; }
 
   details {
@@ -211,9 +201,9 @@ import Icon from "./Icon.astro";
 
   .checksum {
     border: 1px solid var(--line);
-    border-radius: 1.15rem;
+    border-radius: 1.25rem;
     padding: .85rem clamp(1rem, 2vw, 1.65rem) 1.4rem;
-    background: #11294a;
+    background: var(--surface);
     font-size: .9rem;
   }
 
@@ -241,8 +231,6 @@ import Icon from "./Icon.astro";
 
   [data-verify] {
     width: 100%;
-    border: 1px solid #fffaef85;
-    border-radius: 2rem;
     margin: 1rem 0 .55rem;
     padding: .55rem .8rem;
   }

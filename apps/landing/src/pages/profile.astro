@@ -6,7 +6,7 @@ import Icon from "../components/Icon.astro";
 <Base title="Your profile | Emotion Studio" description="View your Emotion Studio account, plan and available AI credits." noindex>
   <div id="profile">
     <div class="title">
-      <h1>Your profile<span class="dot">.</span></h1>
+      <h1>Your profile</h1>
       <button type="button" class="sign-out" data-sign-out hidden>
         <Icon name="logout" size={18} />Sign out
       </button>
@@ -91,50 +91,22 @@ import Icon from "../components/Icon.astro";
   import "../lib/profile.ts";
 </script>
 
-<style is:global>
-  /* Hallmark · shape: app screen · genre: modern-minimal · theme: Dusk (deal 1/3)
-   * nav: Emotion Studio · signature: khung hình trên thẻ gói · states: loading, guest, member, empty, error
-   * axes: dark/grotesk-sans/cool · posture: restrained · v2.0.0 */
-  /* Hallmark · pre-emit critique: P4 H5 E4 S4 R5 V4 · weakest: S, dùng cảnh núi trong showreel cho gói dịch vụ. */
-  :root {
-    --profile-matte: oklch(15% 0.02 255);
-    --profile-overlay: oklch(13% 0.02 255 / 0.84);
-    --profile-mid: oklch(13% 0.02 255 / 0.24);
-    --profile-light: oklch(94% 0.01 265);
-    --profile-error: oklch(82% 0.13 33);
+<style>
+  #profile {
+    --profile-overlay: color-mix(in srgb, var(--bg) 86%, transparent);
+    --profile-mid: color-mix(in srgb, var(--bg) 24%, transparent);
     --space-xs: 8px;
     --space-sm: 12px;
     --space-md: 16px;
     --space-lg: 24px;
     --space-xl: 40px;
     --space-2xl: 64px;
-  }
-
-  html, body {
-    overflow-x: clip;
-  }
-</style>
-
-<style>
-  #profile {
     overflow-wrap: anywhere;
     font-variant-numeric: tabular-nums;
   }
 
   #profile [hidden] {
     display: none;
-  }
-
-  h1, h2 {
-    min-width: 0;
-    overflow-wrap: break-word;
-    letter-spacing: -0.045em;
-    text-wrap: balance;
-  }
-
-  h1 {
-    font-size: 3rem;
-    font-weight: 680;
   }
 
   .title, .plan-header, .credits, .unavailable {
@@ -145,6 +117,7 @@ import Icon from "../components/Icon.astro";
   }
 
   .title {
+    flex-wrap: wrap;
     margin-bottom: var(--space-xl);
   }
 
@@ -162,11 +135,6 @@ import Icon from "../components/Icon.astro";
 
   @media (hover: hover) {
     .sign-out:hover, .copy:hover { color: var(--text); }
-  }
-
-  button:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 3px;
   }
 
   button:active { opacity: 0.75; }
@@ -195,8 +163,9 @@ import Icon from "../components/Icon.astro";
     width: 4.5rem;
     aspect-ratio: 1;
     border-radius: 50%;
-    background: var(--profile-light);
-    color: var(--profile-matte);
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--accent);
     font-size: 1.5rem;
     font-weight: 650;
     letter-spacing: -0.04em;
@@ -260,12 +229,13 @@ import Icon from "../components/Icon.astro";
   }
 
   .error {
-    color: var(--profile-error);
+    color: #ffa198;
     margin-bottom: var(--space-md);
   }
 
   .membership {
     border-radius: 1.25rem;
+    border: 1px solid var(--line);
     background: var(--surface);
     color: var(--text);
     overflow: clip;
@@ -279,7 +249,7 @@ import Icon from "../components/Icon.astro";
     gap: var(--space-xl);
     padding: var(--space-lg);
     background: linear-gradient(180deg, var(--profile-overlay), var(--profile-mid) 38%, var(--profile-overlay)),
-      url("/reel/peak.webp") 60% 45% / cover var(--profile-matte);
+      url("/reel/peak.webp") 60% 45% / cover var(--bg);
     color: var(--text);
   }
 
@@ -309,7 +279,7 @@ import Icon from "../components/Icon.astro";
 
   .plan p {
     margin-top: 4px;
-    color: var(--profile-light);
+    color: var(--text);
     text-wrap: balance;
   }
 
@@ -336,10 +306,12 @@ import Icon from "../components/Icon.astro";
     line-height: 1.5;
   }
 
-  #billing { padding: var(--space-md); }
+  #billing { padding: var(--space-lg); font-size: .94rem; }
   #billing:empty { display: none; }
   .personal h3, #billing :global(strong) { color: var(--text); }
   #billing :global(div) { display: grid; gap: var(--space-sm); min-width: 0; }
+  #billing :global(:is(div,p):empty) { display: none; }
+  #billing :global(dl) { margin: 0; }
   #billing :global(dl > div) { grid-template-columns: minmax(0, 1fr) auto; padding-block: 4px; }
   #billing :global(dd) { margin: 0; color: var(--text); }
   #billing :global(input) {
@@ -347,16 +319,19 @@ import Icon from "../components/Icon.astro";
     width: 100%;
     margin-top: var(--space-xs);
     border: 1px solid var(--line);
-    background: var(--profile-matte);
+    background: var(--bg);
     color: var(--text);
+    font: inherit;
+    font-size: 1rem;
     border-radius: var(--space-xs);
     min-height: 44px;
     padding-inline: var(--space-sm);
   }
-  #billing :global(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 3px; }
   #billing :global(button:disabled) { opacity: 0.6; cursor: wait; }
-  #billing :global(button) { white-space: normal; min-height: 44px; }
-  #billing :global(summary) { cursor: pointer; }
+  #billing :global(button) { white-space: normal; min-height: 44px; justify-content: center; }
+  #billing :global(summary) { cursor: pointer; color: var(--text); padding-block: .5rem; }
+  #billing :global(summary::marker) { color: var(--accent); }
+  #billing :global(ul) { padding-left: 1.25rem; }
   #billing :global(li) { margin-block: var(--space-sm); }
   .credits { flex-wrap: wrap; }
 
@@ -374,8 +349,9 @@ import Icon from "../components/Icon.astro";
 
   .message[data-view="guest"] {
     padding: var(--space-2xl) var(--space-xl);
-    background: linear-gradient(90deg, var(--profile-overlay), var(--profile-mid)),
-      url("/reel/peak.webp") 60% 50% / cover var(--profile-matte);
+    background: linear-gradient(90deg, var(--profile-overlay) 10%, var(--profile-mid)),
+      url("/reel/peak.webp") 60% 50% / cover var(--bg);
+    border: 1px solid var(--line);
     border-radius: 1.25rem;
     color: var(--text);
   }
@@ -411,18 +387,21 @@ import Icon from "../components/Icon.astro";
   }
 
   @media (max-width: 47rem) {
-    h1 { font-size: 2rem; }
+    h1 { font-size: clamp(2rem, 7vw, 2.8rem); }
     .title { margin-bottom: var(--space-lg); }
     .columns { grid-template-columns: minmax(0, 1fr); gap: var(--space-md); }
     .person { margin-bottom: var(--space-md); }
     .person h2 { font-size: 1.25rem; }
     .avatar { width: 3.5rem; font-size: 1.2rem; }
     .plan { padding: var(--space-md); min-height: 12rem; }
-    .credits, .unavailable { padding: var(--space-md); }
+    .credits, .unavailable, #billing { padding: var(--space-md); }
     .plan h2 { font-size: 2rem; }
     .plan-header img { width: 1.75rem; }
     .plan-header > span:first-child { font-size: 0.875rem; }
     .plan-header .status { padding-inline: var(--space-xs); }
-    .message[data-view="guest"] { padding: var(--space-xl) var(--space-lg); }
+    .message[data-view="guest"] {
+      padding: var(--space-xl) var(--space-lg);
+      --profile-mid: color-mix(in srgb, var(--bg) 55%, transparent);
+    }
   }
 </style>
