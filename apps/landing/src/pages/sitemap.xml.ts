@@ -6,7 +6,7 @@ export const GET: APIRoute = async ({ site }) => {
   // Chỉ liệt kê các trang công khai. Dùng cùng danh sách bài với getStaticPaths của blog.
   const entries = await getBlogEntries();
   const paths = [
-    "/", "/download/", "/pricing/", "/changelog/", "/blog/",
+    "/", "/demo/", "/download/", "/pricing/", "/changelog/", "/blog/",
     ...entries.map(({ id }) => `/blog/${encodeURIComponent(id)}/`),
     ...legalLinks.map(({ href }) => href),
   ];

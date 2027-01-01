@@ -1,0 +1,151 @@
+---
+import Base from "../layouts/Base.astro";
+import Icon from "../components/Icon.astro";
+import { en } from "../lib/live/copy.ts";
+import { duration, effects, shots } from "../lib/live/model.ts";
+import "../styles/live.css";
+
+const historyActions = ["undo", "redo", "reset"] as const;
+const icons = { short: "scissors", vertical: "phone", mono: "contrast" } as const;
+---
+<Base
+  title="Live demo — Edit a trailer in Emotion Studio"
+  description="Turn four sample shots into your own trailer. Try simulated AI edits, move titles, reframe for Shorts and save your cut in your browser."
+>
+  <header class="desk-head desk" slot="demo-header">
+    <a href="/" class="wordmark" aria-label="Emotion Studio"><img src="/logo.svg" width="42" height="42" alt="" /><span>Emotion Studio</span></a>
+    <h1>Live demo</h1>
+    <button id="language" type="button" aria-label="Tiếng Việt"><Icon name="globe" size={17} /><span>VI</span></button>
+    <a class="get" data-download href="/download/" data-label="get"><Icon name="download" size={17} /><span data-copy="get">{en.get}</span><span data-copy="getShort">{en.getShort}</span></a>
+    <button class="signal" id="export" type="button"><Icon name="export" size={17} /><span data-copy="export">{en.export}</span></button>
+  </header>
+
+  <div class="desk workbench">
+    <section class="chat-pane">
+      <div class="desk-bar">
+        <h2><Icon name="chat" size={19} /><span data-copy="chat">{en.chat}</span></h2>
+        <span class="simulation" data-copy="simulation">{en.simulation}</span>
+      </div>
+      <div class="chat-body">
+        <div class="brief">
+          <div class="sources">
+            {shots.map(({ file }) => <img src={`/reel/${file}-thumb.webp`} width="112" height="63" alt="" />)}
+          </div>
+          <p id="request">{en.request}</p>
+        </div>
+        <div class="answer">
+          <strong><img src="/logo.svg" width="30" height="30" alt="" /><span data-copy="agent">{en.agent}</span></strong>
+          <p role="status" id="reply">{en.reply}</p>
+        </div>
+        <div class="prompts">
+          <h3 data-copy="prompts">{en.prompts}</h3>
+          {effects.map(effect => (
+            <button type="button" data-effect={effect} aria-pressed="false">
+              <Icon name={icons[effect]} size={18} /><span>{en[effect]}</span><Icon name="up" size={16} />
+            </button>
+          ))}
+        </div>
+        <form id="rename">
+          <label for="title-input"><span data-copy="rename">{en.rename}</span><span class="shot-name"></span></label>
+          <div class="composer">
+            <Icon name="text" size={17} />
+            <input type="text" id="title-input" name="title" value="Beyond" maxlength="24" autocomplete="off" required />
+            <button type="submit" data-label="apply" aria-label={en.apply}><Icon name="up" size={18} /></button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <section class="viewer">
+      <div class="desk-bar">
+        <h2><Icon name="monitor" size={18} /><span data-copy="preview">{en.preview}</span></h2>
+        <div class="history">
+          {historyActions.map(key => (
+            <button type="button" id={key} data-label={key} aria-label={en[key]} disabled><Icon name={key} size={18} /></button>
+          ))}
+        </div>
+        <div class="compare">
+          <button type="button" id="before" aria-pressed="false" data-copy="original">{en.original}</button>
+          <button type="button" id="after" aria-pressed="true" data-copy="edited">{en.edited}</button>
+        </div>
+      </div>
+      <div class="stage">
+        <video src="/showreel.mp4" poster="/reel/sun.webp" preload="auto" muted playsinline hidden></video>
+        <div class="frame">
+          <img class="poster" src="/reel/sun.webp" alt="Beyond" width="1672" height="941" fetchpriority="high" />
+          <canvas width="1280" height="720" aria-label="Beyond" hidden></canvas>
+          <button type="button" class="handle" aria-label={en.move} hidden></button>
+        </div>
+        <div class="warning" role="status" hidden>
+          <span></span><button type="button" id="retry" data-copy="retry">{en.retry}</button>
+        </div>
+      </div>
+      <div class="transport">
+        <div class="time"><span id="elapsed">00:00:00</span><span id="length"> / 00:20:00</span></div>
+        <div class="playback">
+          <button type="button" id="previous" data-label="previous" aria-label={en.previous}><Icon name="previous" size={18} /></button>
+          <button type="button" id="play" aria-label={en.play}><Icon name="play" size={23} /><Icon name="pause" size={23} /></button>
+          <button type="button" id="next" data-label="next" aria-label={en.next}><Icon name="next" size={18} /></button>
+        </div>
+        <div class="view-tools">
+          <button id="ratio" type="button">16:9</button>
+          <button id="expand" type="button" aria-label={en.expand}><Icon name="expand" size={18} /><Icon name="shrink" size={18} /></button>
+        </div>
+      </div>
+    </section>
+
+    <section class="timeline-pane">
+      <div class="tracks">
+        <div class="track-labels">
+          <h2 data-copy="timeline">{en.timeline}</h2>
+          <span><Icon name="text" size={17} /><span data-copy="titles">{en.titles}</span></span>
+          <span><Icon name="film" size={17} /><span data-copy="footage">{en.footage}</span></span>
+        </div>
+        <div class="sequence">
+          <div class="ruler" aria-hidden="true">
+            {Array.from({length: 9}, (_, i) => <span>{i * 2.5}</span>)}
+          </div>
+          <div class="title-row">
+            {shots.map(shot => (
+              <button type="button"><Icon name="text" size={14} /><span>{shot.title}</span><Icon name="pencil" size={13} /></button>
+            ))}
+          </div>
+          <div class="strip" aria-hidden="true">
+            {shots.map(({ file }, i) => <div style={`--track:${100 * i / 3}%;--thumb:url(/reel/${file}-thumb.webp)`}></div>)}
+          </div>
+          <div class="playhead" aria-hidden="true"></div>
+          <input type="range" name="time" id="seek" data-label="seek" aria-label={en.seek} min="0" max={duration} step="0.01" value="0" />
+        </div>
+      </div>
+    </section>
+    <noscript><p>{en.noScript} <a href="/showreel.mp4">{en.watch}</a></p></noscript>
+  </div>
+
+  <dialog id="theater" class="desk" aria-label={en.preview} data-label="preview"></dialog>
+  <dialog id="save" class="desk" aria-labelledby="save-title">
+    <div class="desk-bar">
+      <h2 id="save-title" data-copy="exportTitle">{en.exportTitle}</h2>
+      <form method="dialog"><button type="submit" data-label="close" aria-label={en.close}><Icon name="close" /></button></form>
+    </div>
+    <div class="save-body">
+      <canvas width="1280" height="720" aria-label={en.preview} data-label="preview"></canvas>
+      <p class="details" data-copy="details">{en.details}</p>
+      <div class="render-state" role="status">
+        <p id="message"></p>
+        <progress max="1" value="0" aria-label={en.rendering} data-label="rendering" hidden></progress>
+      </div>
+      <div class="save-actions">
+        <button id="render" type="button" class="signal"></button>
+        <button id="cancel" type="button" data-copy="cancel" hidden>{en.cancel}</button>
+        <a id="result" class="signal" hidden download></a>
+        <button id="still" type="button"><Icon name="download" size={17} /><span data-copy="saveFrame">{en.saveFrame}</span></button>
+      </div>
+      <p class="pitch" data-copy="desktop">{en.desktop}</p>
+      <a class="get" href="/download/" data-download><Icon name="download" size={16} /><span data-copy="get">{en.get}</span></a>
+    </div>
+  </dialog>
+</Base>
+
+<script>
+  import "../lib/live/editor.ts";
+</script>
