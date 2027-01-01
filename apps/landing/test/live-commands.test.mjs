@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { en, vi } from "../src/lib/live/copy.ts";
+import { en } from "../src/lib/live/copy.ts";
 import { parseEdit } from "../src/lib/live/commands.ts";
 
 const short = { type: "short", enabled: true };
@@ -79,23 +79,22 @@ test("speed commands are not mistaken for trims and conflicting edits are declin
   assert.deepEqual(parseEdit("Trở lại bản hai mươi giây"), [{ type: "short", enabled: false }]);
 });
 
-test("every bilingual chat suggestion has a supported edit", () => {
-  for (const copy of [en, vi]) {
-    assert.deepEqual(parseEdit(copy.start), [first, short, vertical]);
-    assert.deepEqual(parseEdit(copy.mark), [{ type: "place" }]);
-    assert.deepEqual(parseEdit(copy.short), [short]);
-    assert.deepEqual(parseEdit(copy.fullCut), [{ type: "short", enabled: false }]);
-    assert.deepEqual(parseEdit(copy.vertical), [vertical]);
-    assert.deepEqual(parseEdit(copy.wide), [{ type: "vertical", enabled: false }]);
-    assert.deepEqual(parseEdit(copy.mono), [mono]);
-    assert.deepEqual(parseEdit(copy.color), [{ type: "mono", enabled: false }]);
-    assert.deepEqual(parseEdit(copy.hideTitles), [{ type: "hideTitles" }]);
-    assert.deepEqual(parseEdit(copy.showTitles), [{ type: "showTitles" }]);
-  }
+test("every English chat suggestion has a supported edit", () => {
+  assert.deepEqual(parseEdit(en.start), [first, short, vertical]);
+  assert.deepEqual(parseEdit(en.mark), [{ type: "place" }]);
+  assert.deepEqual(parseEdit(en.short), [short]);
+  assert.deepEqual(parseEdit(en.fullCut), [{ type: "short", enabled: false }]);
+  assert.deepEqual(parseEdit(en.vertical), [vertical]);
+  assert.deepEqual(parseEdit(en.wide), [{ type: "vertical", enabled: false }]);
+  assert.deepEqual(parseEdit(en.mono), [mono]);
+  assert.deepEqual(parseEdit(en.color), [{ type: "mono", enabled: false }]);
+  assert.deepEqual(parseEdit(en.hideTitles), [{ type: "hideTitles" }]);
+  assert.deepEqual(parseEdit(en.showTitles), [{ type: "showTitles" }]);
+  assert.deepEqual(parseEdit(en.sampleOrder), [{ type: "first", shot: 2 }]);
   assert.deepEqual(parseEdit("Đổi tiêu đề thành “Bình minh” và đưa chữ xuống dưới"), [
     { type: "title", text: "Bình minh" }, { type: "move", x: .5, y: .8 },
   ]);
-  assert.deepEqual(parseEdit("Change the title to “Dawn” and move the text to the bottom"), [
+  assert.deepEqual(parseEdit(en.sampleTitle), [
     { type: "title", text: "Dawn" }, { type: "move", x: .5, y: .8 },
   ]);
 });

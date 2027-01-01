@@ -11,6 +11,14 @@ const ready = (page, time) => page.waitForFunction(expected => {
   return v.readyState >= 2 && !v.seeking && (expected == null || Math.abs(v.currentTime - expected) < 1 / 24);
 }, time);
 
+async function assertEnglishDemo(page) {
+  assert.equal(await page.locator("html").getAttribute("lang"), "en");
+  assert.equal(await page.locator("#export").innerText(), "Export");
+  assert.equal(await page.locator("#chat-input").inputValue(), "Make a 10-second vertical trailer. Start with the astronaut.");
+  assert.equal(await page.locator("#split").getAttribute("aria-label"), "Split at playhead");
+  assert.equal(await page.locator("#filter").getAttribute("placeholder"), "Search media");
+}
+
 async function testEditor(page) {
   const byId = id => page.locator("#" + id);
   const click = id => byId(id).click();
@@ -27,6 +35,7 @@ async function testEditor(page) {
   await ready(page);
   await page.evaluate(() => document.fonts.ready);
   await handle.waitFor();
+  await assertEnglishDemo(page);
   assert.equal(await page.evaluate(() => document.body.scrollWidth <= innerWidth), true);
   await prompt("short");
   await prompt("vertical");
@@ -61,11 +70,11 @@ async function testEditor(page) {
   assert.ok((await handle.boundingBox()).y < pos.y - 28);
   await click("undo");
   assert.equal(await title.inputValue(), "Băng qua");
-  await click("language");
   await click("play");
   await page.waitForFunction(() => document.querySelector("video").currentTime > 5.3);
   await click("play");
   await click("export");
+  assert.equal(await byId("save-title").innerText(), "Save your cut");
   const output = page.locator("#save canvas");
   const frame = () => output.evaluate(c => c.toDataURL());
   const start = await frame();
@@ -111,10 +120,12 @@ async function testChat(page) {
   await page.goto(landing + "/demo/?lang=vi");
   await ready(page);
   await handle.waitFor();
+  await assertEnglishDemo(page);
   const initial = await position();
   await page.locator("#send").click();
   // Orbit nằm ở giây 15 trong video nguồn, nay phải phát từ đầu bản dựng.
   await ready(page, 15);
+  assert.match(await page.locator(".answer p").last().innerText(), /The trailer opens with Orbit\. The 9:16 cut runs for 10 seconds\./);
   assert.deepEqual(await size(), [720, 1280]);
   assert.equal(await duration(page), 10);
   assert.equal(await page.locator(".strip .active span").textContent(), "Orbit");
@@ -131,6 +142,7 @@ async function testChat(page) {
   await sketch.click({ position: { x: width * .63, y: height * .25 } });
   await page.locator("#send-mark").click();
   await page.locator("#attachment").waitFor();
+  assert.equal(await page.locator("#chat-input").inputValue(), "Move the title here");
   await page.locator("#send").click();
   const [left, top] = await position();
   assert.ok(Math.abs(left - 63) < 1 && Math.abs(top - 25) < 1, `Tiêu đề ở ${left}%, ${top}%`);
@@ -153,6 +165,11 @@ async function testTimeline(page) {
     await page.mouse.move(x + dx, y, { steps: 10 });
     await page.mouse.up();
   };
+  const filter = page.locator("#filter");
+  await filter.fill("Orbit");
+  assert.equal(await page.locator("#count").textContent(), "1 file");
+  await filter.clear();
+  assert.equal(await page.locator("#count").textContent(), "4 files");
   await strip.scrollIntoViewIfNeeded();
   const width = await strip.evaluate(el => el.clientWidth);
   await drag(clip.nth(2), -width / 2);

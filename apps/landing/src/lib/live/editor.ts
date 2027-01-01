@@ -1,4 +1,4 @@
-import { en, vi } from "./copy.ts";
+import { en as copy } from "./copy.ts";
 import { parseEdit, type Command } from "./commands.ts";
 import { openMedia } from "./import.ts";
 import {
@@ -52,14 +52,12 @@ const projects = [
 ];
 let current = projects[0]!;
 current.brief = true;
-let copy = (params.get("lang") ?? navigator.language).startsWith("vi") ? vi : en;
 let cut = current.cut;
 let raw = false;
 let shot = 0;
 let currentTitle: ReturnType<typeof renderFrame>;
 let recording: AbortController | undefined;
 let selectedTab = "project";
-let panel = "chat";
 
 const player = new CutPlayer({
   onFrame: showTime, onChange: syncPlay,
@@ -623,7 +621,7 @@ function send(text: string, commands = parseEdit(text)) {
   const visible = sequence(next);
   commit(next, startOf(next, index) + Math.min(offset, Math.max(0, visible[index]!.length - 1 / fps)));
   if (next.vertical !== cutBefore.vertical || next.short !== cutBefore.short) {
-    const seconds = duration(visible).toLocaleString(copy === vi ? "vi" : "en", { maximumFractionDigits: 2 });
+    const seconds = duration(visible).toLocaleString("en", { maximumFractionDigits: 2 });
     notes.push(copy.format.replace("{ratio}", next.vertical ? "9:16" : "16:9").replace("{seconds}", seconds));
   }
   respond(text, notes.join(" "), true);
@@ -707,7 +705,6 @@ document.addEventListener("pointerdown", event => {
 });
 
 function showPanel(name: string) {
-  panel = name;
   workbench.dataset.panel = name;
   document.querySelectorAll<HTMLElement>("button[data-panel]").forEach(tab =>
     tab.setAttribute("aria-pressed", String(tab.dataset.panel === name)));
@@ -766,7 +763,8 @@ function renderMedia() {
     tile.append(thumb, add);
     grid.append(tile);
   });
-  el("#count").textContent = grid.childElementCount ? `${grid.childElementCount} ${copy.files}` : copy.searchEmpty;
+  const count = grid.childElementCount;
+  el("#count").textContent = count ? `${count} ${count === 1 ? copy.file : copy.files}` : copy.searchEmpty;
 }
 search.oninput = renderMedia;
 
@@ -963,40 +961,13 @@ document.addEventListener("visibilitychange", () => {
   player.pause();
 });
 
-function translate() {
-  const previousPanel = panel;
-  const vietnamese = copy === vi;
-  document.documentElement.lang = vietnamese ? "vi" : "en";
-  el("footer").lang = "en";
-  button("language").ariaLabel = vietnamese ? "English" : "Tiếng Việt";
-  button("language").querySelector("span")!.textContent = vietnamese ? "EN" : "VI";
-  document.querySelectorAll<HTMLElement>("[data-copy]").forEach(node => {
-    node.textContent = copy[node.dataset.copy as keyof typeof en];
-  });
-  document.querySelectorAll<HTMLElement>("[data-label]").forEach(node => {
-    node.title = node.ariaLabel = copy[node.dataset.label as keyof typeof en];
-  });
-  button("expand").ariaLabel = copy.expand;
-  if (video.error) showWarning(copy.unavailable);
-  chat.placeholder = copy.ask;
-  search.placeholder = copy.filter;
-  if (chat.value === vi.start || chat.value === en.start) chat.value = copy.start;
-  update(current === projects[0] && !player.current ? current.time : player.time);
-  listProjects();
-  showTab(selectedTab);
-  showPanel(previousPanel);
-  renderChat();
-}
-button("language").onclick = () => {
-  copy = copy === en ? vi : en;
-  const url = new URL(location.href);
-  url.searchParams.set("lang", copy === vi ? "vi" : "en");
-  history.replaceState(null, "", url);
-  translate();
-};
 for (const image of stills) image.onload = paint;
 void document.fonts.ready.then(paint);
 sidebar(innerWidth >= 1280);
 setTool("select");
 chat.value = copy.start;
-translate();
+update(current.time);
+listProjects();
+showTab(selectedTab);
+showPanel("chat");
+renderChat();
