@@ -1,3 +1,5 @@
+import { CutPlayer, type Segment } from "./live/player.ts";
+
 function supportedType() {
   if (typeof MediaRecorder === "undefined" || !MediaRecorder.isTypeSupported ||
     typeof HTMLCanvasElement === "undefined" || !HTMLCanvasElement.prototype.captureStream) return;
@@ -10,11 +12,10 @@ export function recordingFormat(): "mp4" | "webm" | null {
   return type ? (type.startsWith("video/mp4") ? "mp4" : "webm") : null;
 }
 
-export async function recordCut({ video, canvas, rate, paint, signal, onProgress }: {
-  video: HTMLVideoElement;
+export async function recordCut({ segments, canvas, paint, signal, onProgress }: {
+  segments: Segment[];
   canvas: HTMLCanvasElement;
-  rate: number;
-  paint: () => void;
+  paint: (segment: Segment) => void;
   signal: AbortSignal;
   onProgress: (fraction: number) => void;
 }): Promise<Blob> {
@@ -22,12 +23,11 @@ export async function recordCut({ video, canvas, rate, paint, signal, onProgress
   const mimeType = supportedType();
   if (!mimeType) throw new Error("Trình duyệt không hỗ trợ ghi video");
 
-  const loop = video.loop;
   const stream = canvas.captureStream(24);
   const listeners = new AbortController();
   const options = { signal: listeners.signal };
   let recorder: MediaRecorder | undefined;
-  let frame = 0;
+  let player: CutPlayer | undefined;
   let timeout = 0;
   try {
     const writer = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 5_000_000 });
@@ -35,46 +35,48 @@ export async function recordCut({ video, canvas, rate, paint, signal, onProgress
     const chunks: Blob[] = [];
     return await new Promise<Blob>((resolve, reject) => {
       const fail = () => reject(new Error("Không thể ghi hết video mẫu"));
-      timeout = window.setTimeout(fail, 45_000);
+
       signal.addEventListener("abort", () => reject(signal.reason), options);
-      video.addEventListener("error", fail, options);
       writer.addEventListener("error", fail, options);
       writer.addEventListener("dataavailable", event => {
         if (event.data.size) chunks.push(event.data);
       }, options);
       writer.addEventListener("stop", () => {
-        if (!video.ended || !chunks.length) return fail();
+        if (player?.playing || !chunks.length) return fail();
         resolve(new Blob(chunks, { type: mimeType.split(";")[0] }));
       }, options);
 
-      function draw() {
-        try {
-          paint();
-          onProgress(video.currentTime / video.duration);
-          if (video.ended) writer.stop();
-          else frame = requestAnimationFrame(draw);
-        } catch (error) {
-          reject(error);
-        }
-      }
-
-      // Gọi play ngay trong thao tác của người dùng, chỉ ghi khi đã có hình.
-      video.pause();
-      video.loop = false;
-      video.playbackRate = rate;
-      video.currentTime = 0;
-      video.play().then(() => {
-        if (listeners.signal.aborted) return;
-        writer.start();
-        draw();
-      }).catch(reject);
+      const cut = new CutPlayer({
+        onFrame: (segment, time) => {
+          const { source } = segment;
+          if (!cut.playing) return;
+          if (source instanceof HTMLVideoElement ? source.seeking || source.readyState < 2 : !source.naturalWidth) return;
+          try {
+            if (writer.state === "inactive") writer.start();
+            paint(segment);
+            onProgress(time / cut.duration);
+          } catch (error) {
+            reject(error);
+          }
+        },
+        onChange: () => {
+          if (cut.playing || listeners.signal.aborted) return;
+          if (cut.time < cut.duration || writer.state === "inactive") return fail();
+          onProgress(1);
+          writer.stop();
+        },
+        onError: fail,
+      });
+      player = cut;
+      cut.setSegments(segments);
+      if (!cut.duration) return fail();
+      timeout = window.setTimeout(fail, cut.duration * 1000 + 25_000);
+      cut.play();
     });
   } finally {
     listeners.abort();
     clearTimeout(timeout);
-    cancelAnimationFrame(frame);
-    video.pause();
-    video.loop = loop;
+    player?.destroy();
     if (recorder && recorder.state !== "inactive") recorder.stop();
     for (const track of stream.getTracks()) track.stop();
   }
