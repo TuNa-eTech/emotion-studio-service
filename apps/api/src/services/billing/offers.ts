@@ -1,13 +1,31 @@
-import { audienceGuard } from "../studio-audience.ts";
-import type { BillingOffer, BillingOffers, CreateOffer, OfferCheck, OfferValues, PublishOffer, SetSales, UpdateOffer } from "@app-hub/contracts";
-import { PolarClientError } from "@polar-sh/sdk";
-import { and, desc, eq, exists, max, ne, or, sql } from "drizzle-orm";
+import {
+  type BillingEnvironment,
+  type BillingOffer,
+  type BillingOffers,
+  type BillingPlans,
+  type BillingProvider,
+  billingProviderNames,
+  type CreateOffer,
+  type OfferCheck,
+  type OfferValues,
+  type PublishOffer,
+  type SetActiveProvider,
+  type SetOfferLink,
+  type SetSales,
+  type UpdateOffer,
+} from "@app-hub/contracts";
+import { and, desc, eq, exists, inArray, max, ne, or, sql } from "drizzle-orm";
 import type { Db } from "../../db/client.ts";
-import { billingAudit, billingOffers, billingSettings } from "../../db/schema/index.ts";
+import { billingAudit, billingOfferProducts, billingOffers, billingOrders, billingSettings } from "../../db/schema/index.ts";
 import { AppError, isUniqueViolation, notFound } from "../../lib/errors.ts";
 import { guard, stale as staleBatch } from "../ledger.ts";
+import { audienceGuard, openToAll } from "../studio-audience.ts";
 import { ledgerReady } from "./ledger.ts";
-import { type PolarClient, type PolarConfig, polarClient, polarConfig, type Scope } from "./polar.ts";
+import { describeError } from "./providers/errors.ts";
+import { polarConfig } from "./providers/polar/config.ts";
+import { billingEnvironment, loadGateway } from "./providers/registry.ts";
+import type { Gateway, ProductIds, Scope } from "./providers/types.ts";
+import { inEnvironment } from "./scope.ts";
 
 /** Giá trị ban đầu đã chốt cho sản phẩm. Chỉ dùng để tạo bản nháp đầu tiên, không bao giờ đè lên bản đã sửa. */
 export const DEFAULT_OFFER: OfferValues = {
@@ -21,12 +39,19 @@ export const DEFAULT_OFFER: OfferValues = {
   feeEstimateBps: 650,
   feeEstimateFixedCents: 50,
 };
-/** Giá một đơn vị nạp trên Polar: đúng 1 USD. */
-export const UNIT_CENTS = 100;
+/** Phí dự kiến của từng cổng khi chưa nhập số riêng: 4% + 40 cent, cộng phụ phí thẻ quốc tế và thuê bao. */
+export const DEFAULT_FEE = { feeEstimateBps: 600, feeEstimateFixedCents: 40 };
 
 type OfferRow = typeof billingOffers.$inferSelect;
+type LinkRow = typeof billingOfferProducts.$inferSelect;
+type Environment = { environment: BillingEnvironment };
 
-export const toOffer = (row: OfferRow): BillingOffer => ({
+const linksOf = (db: Db, ids: string[]): Promise<LinkRow[]> =>
+  ids.length ? db.select().from(billingOfferProducts).where(inArray(billingOfferProducts.offerId, ids)) : Promise.resolve([]);
+
+export const withLinks = async (db: Db, row: OfferRow) => toOffer(row, await linksOf(db, [row.id]));
+
+const toOffer = (row: OfferRow, links: LinkRow[]): BillingOffer => ({
   id: row.id,
   version: row.version,
   status: row.status,
@@ -34,6 +59,16 @@ export const toOffer = (row: OfferRow): BillingOffer => ({
   environment: row.environment,
   unbound: row.organizationId === "",
   values: row.values,
+  links: links
+    .filter(({ offerId }) => offerId === row.id)
+    .map(({ provider, proProductId, topUpProductId, feeEstimateBps, feeEstimateFixedCents, checkedAt }) => ({
+      provider,
+      proProductId,
+      topUpProductId,
+      feeEstimateBps,
+      feeEstimateFixedCents,
+      checkedAt: checkedAt?.toISOString() ?? null,
+    })),
   updatedBy: row.updatedBy,
   reason: row.reason,
   publishedBy: row.publishedBy,
@@ -41,93 +76,137 @@ export const toOffer = (row: OfferRow): BillingOffer => ({
   createdAt: row.createdAt.toISOString(),
 });
 
-export function requireConfig(env: Env): PolarConfig {
-  const config = polarConfig(env);
-  if (!config) throw new AppError("service_paused", "Môi trường này chưa bật thanh toán");
-  return config;
-}
-
 export const audit = (
   db: Db,
-  { environment }: Pick<Scope, "environment">,
+  { environment }: Environment,
   entry: { appId: string | null; actor: string; action: string; targetId?: string; reason: string; detail?: Record<string, unknown> },
 ) => db.insert(billingAudit).values({ environment, ...entry });
 
-const ofApp = ({ environment }: Pick<Scope, "environment">, appId: string) =>
+const ofApp = ({ environment }: Environment, appId: string) =>
   and(eq(billingOffers.appId, appId), eq(billingOffers.environment, environment));
 
-export const publishedOffer = (db: Db, scope: Pick<Scope, "environment">, appId: string): Promise<OfferRow | undefined> =>
+export const publishedOffer = (db: Db, scope: Environment, appId: string): Promise<OfferRow | undefined> =>
   db
     .select()
     .from(billingOffers)
     .where(and(ofApp(scope, appId), eq(billingOffers.status, "published")))
     .get();
 
+const settingsOf = (db: Db, environment: BillingEnvironment, appId: string) =>
+  db
+    .select()
+    .from(billingSettings)
+    .where(and(eq(billingSettings.appId, appId), eq(billingSettings.environment, environment)))
+    .get();
+
+/** Sản phẩm của bản giá ở đúng tài khoản của cổng này, hoặc null khi bản giá chưa nối với cổng. */
+export async function productsOf(db: Db, offer: OfferRow, { provider, organizationId }: Scope): Promise<ProductIds | null> {
+  // Sản phẩm Polar nằm ngay trong bản giá từ trước khi có nhiều cổng.
+  if (provider === "polar") return offer.organizationId === organizationId ? offer.values : null;
+  const link = (await linksOf(db, [offer.id])).find((row) => row.provider === provider);
+  return link?.accountId === organizationId ? link : null;
+}
+
 /** Mọi điều kiện để bán. Thiếu một điều kiện là đóng. */
 export async function salesState(env: Env, db: Db, appId: string) {
-  const config = polarConfig(env);
-  const [offer, settings] = config
-    ? await Promise.all([
-        publishedOffer(db, config, appId),
-        db
-          .select()
-          .from(billingSettings)
-          .where(and(eq(billingSettings.appId, appId), eq(billingSettings.environment, config.environment)))
-          .get(),
-      ])
-    : [undefined, undefined];
+  const environment = billingEnvironment(env);
+  const [offer, settings] = await Promise.all([publishedOffer(db, { environment }, appId), settingsOf(db, environment, appId)]);
+  const provider = settings?.activeProvider ?? "polar";
+  const gateway = await loadGateway(env, db, provider);
+  const products = offer && gateway ? await productsOf(db, offer, gateway) : null;
   const salesEnabled = settings?.salesEnabled ?? false;
-  const selling =
-    !!config?.accessToken &&
-    !!config.webhookSecret &&
-    ledgerReady() &&
-    salesEnabled &&
-    offer?.organizationId === config.organizationId;
-  return { config, offer, salesEnabled, selling };
+  const selling = !!gateway?.canCall && gateway.canReceive && ledgerReady() && salesEnabled && products !== null;
+  return { environment, provider, gateway, offer, products, salesEnabled, selling };
 }
 
-export async function getOffers(env: Env, db: Db, appId: string, userId: string): Promise<BillingOffers> {
-  const { offer, selling } = await salesState(env, db, appId);
+function price(offer: OfferRow | undefined, provider: BillingProvider) {
   const { proPriceCents, proCredits, minTopUpUsd, maxTopUpUsd, creditsPerUsd } = offer?.values ?? DEFAULT_OFFER;
-  const enabled = selling && !!(await audienceGuard(db, appId, userId));
-  return { enabled, currency: "usd", proPriceCents, proCredits, minTopUpUsd, maxTopUpUsd, creditsPerUsd };
+  const providerName = billingProviderNames[provider];
+  return { provider, providerName, currency: "usd" as const, proPriceCents, proCredits, minTopUpUsd, maxTopUpUsd, creditsPerUsd };
 }
 
+/** `providers` là những cổng app gọi tới mở được. Bản app cũ không mở được cổng mới thì chỉ thấy giá. */
+export async function getOffers(
+  env: Env,
+  db: Db,
+  appId: string,
+  userId: string,
+  providers: BillingProvider[],
+): Promise<BillingOffers> {
+  const { offer, provider, selling } = await salesState(env, db, appId);
+  const enabled = selling && providers.includes(provider) && !!(await audienceGuard(db, appId, userId));
+  return { enabled, ...price(offer, provider) };
+}
+
+export async function getPlans(env: Env, db: Db, appId: string): Promise<BillingPlans> {
+  const { offer, provider, selling } = await salesState(env, db, appId);
+  const [open, used] = await Promise.all([
+    openToAll(db, appId),
+    db
+      .selectDistinct({ provider: billingOrders.provider })
+      .from(billingOrders)
+      .where(and(inEnvironment(env, billingOrders), eq(billingOrders.appId, appId), ne(billingOrders.provider, provider))),
+  ]);
+  return { onSale: selling && open, pastProviders: used.map((order) => order.provider), ...price(offer, provider) };
+}
+
+interface DraftScope extends Environment {
+  organizationId: string;
+}
 // Mã rỗng không thể là tổ chức của polarConfig. Không đổi chủ bản cũ khi kết nối.
-function draftScope(env: Env): Scope {
+function draftScope(env: Env): DraftScope {
+  const environment = billingEnvironment(env);
+  if (env.POLAR_ENVIRONMENT !== environment) throw new AppError("service_paused", "Sai môi trường thanh toán");
   const config = polarConfig(env);
-  const environment = env.POLAR_ENVIRONMENT;
-  if ((environment === "production") !== (env.ENVIRONMENT === "production")) {
-    throw new AppError("service_paused", "Sai môi trường thanh toán");
-  }
   return { environment, organizationId: config?.accessToken ? config.organizationId : "" };
 }
 
-function validateDraft(scope: Scope, values: OfferValues) {
+function validateDraft(scope: DraftScope, values: OfferValues) {
   if (!scope.organizationId && (values.proProductId || values.topUpProductId)) {
-    throw new AppError("invalid_state", "Cần kết nối Polar trước khi chọn sản phẩm");
+    throw new AppError("invalid_state", "Cần kết nối Polar trước khi chọn sản phẩm Polar");
   }
 }
 
-async function nextVersion(db: Db, scope: Scope, appId: string) {
+async function nextVersion(db: Db, scope: DraftScope, appId: string) {
   // Chỉ số phiên bản dùng chung cho cả ứng dụng và môi trường, kể cả khi thay tổ chức.
   const last = await db.select({ version: max(billingOffers.version) }).from(billingOffers).where(ofApp(scope, appId)).get();
   return (last?.version ?? 0) + 1;
 }
 
+/** Bản chưa gắn tổ chức Polar, bản của tổ chức đang dùng, và bản đã nối với cổng khác. */
+const visibleOffer = (db: Db, { organizationId }: DraftScope) =>
+  or(
+    inArray(billingOffers.organizationId, ["", organizationId]),
+    exists(
+      db
+        .select({ one: sql`1` })
+        .from(billingOfferProducts)
+        .where(eq(billingOfferProducts.offerId, billingOffers.id)),
+    ),
+  );
+
 export async function listOffers(env: Env, db: Db, appId: string): Promise<BillingOffer[]> {
   const scope = draftScope(env);
-  const unbound = and(eq(billingOffers.organizationId, ""), eq(billingOffers.status, "draft"));
   const rows = await db
     .select()
     .from(billingOffers)
-    .where(and(ofApp(scope, appId), scope.organizationId ? or(unbound, eq(billingOffers.organizationId, scope.organizationId)) : unbound))
+    .where(and(ofApp(scope, appId), visibleOffer(db, scope)))
     .orderBy(desc(billingOffers.version))
     .limit(100);
-  return rows.map(toOffer);
+  const links = await db
+    .select({ link: billingOfferProducts })
+    .from(billingOfferProducts)
+    .innerJoin(billingOffers, eq(billingOffers.id, billingOfferProducts.offerId))
+    .where(ofApp(scope, appId));
+  return rows.map((row) =>
+    toOffer(
+      row,
+      links.map(({ link }) => link),
+    ),
+  );
 }
 
-async function requireOffer(db: Db, scope: Scope, appId: string, id: string): Promise<OfferRow> {
+async function requireOffer(db: Db, scope: DraftScope, appId: string, id: string): Promise<OfferRow> {
   const row = await db
     .select()
     .from(billingOffers)
@@ -137,17 +216,32 @@ async function requireOffer(db: Db, scope: Scope, appId: string, id: string): Pr
   return row;
 }
 
-async function insertDraft(db: Db, scope: Scope, appId: string, version: number, input: CreateOffer, actor: string) {
+/** Sản phẩm của bản gần nhất, để bản nháp mới không phải chọn lại từ đầu. Chưa đối chiếu với giá mới. */
+async function latestLinks(db: Db, scope: DraftScope, appId: string, offerId: string): Promise<LinkRow[]> {
+  const latest = await db
+    .select({ id: billingOffers.id })
+    .from(billingOffers)
+    .innerJoin(billingOfferProducts, eq(billingOfferProducts.offerId, billingOffers.id))
+    .where(ofApp(scope, appId))
+    .orderBy(desc(billingOffers.version))
+    .limit(1)
+    .get();
+  return (latest ? await linksOf(db, [latest.id]) : []).map((link) => ({ ...link, offerId, checkedAt: null }));
+}
+
+async function insertDraft(db: Db, scope: DraftScope, appId: string, version: number, input: CreateOffer, actor: string) {
   validateDraft(scope, input.values);
   const row = { id: crypto.randomUUID(), appId, ...scope, version, values: input.values, updatedBy: actor, reason: input.reason };
+  const links = await latestLinks(db, scope, appId, row.id);
   await db.batch([
     db.insert(billingOffers).values({ ...row, environment: scope.environment, organizationId: scope.organizationId }),
+    ...links.map((link) => db.insert(billingOfferProducts).values(link)),
     audit(db, scope, {
       appId, actor, action: "offer.create", targetId: row.id, reason: input.reason,
       detail: { ...input.values, organizationId: scope.organizationId || null, revision: 1 },
     }),
   ]);
-  return toOffer(await requireOffer(db, scope, appId, row.id));
+  return withLinks(db, await requireOffer(db, scope, appId, row.id));
 }
 
 export async function createOffer(env: Env, db: Db, appId: string, input: CreateOffer, actor: string): Promise<BillingOffer> {
@@ -197,106 +291,81 @@ export async function updateOffer(env: Env, db: Db, appId: string, id: string, i
     const [changed] = await db.batch([
       update,
       guard(db, sql`changes() = 1`),
+      // Giá vừa đổi thì lần đối chiếu trước không còn đúng.
+      db.update(billingOfferProducts).set({ checkedAt: null }).where(eq(billingOfferProducts.offerId, id)),
       audit(db, scope, {
         appId, actor, action: "offer.update", targetId: id, reason: input.reason,
         detail: { ...input.values, organizationId: scope.organizationId || null, revision },
       }),
     ]);
     if (!changed[0]) throw stale();
-    return toOffer(changed[0]);
+    return withLinks(db, changed[0]);
   } catch (error) {
     if (staleBatch(error)) throw stale();
     throw error;
   }
 }
 
-type Problem = OfferCheck["problems"][number];
-type Product = Awaited<ReturnType<PolarClient["products"]["get"]>>;
+/** Cổng có khóa dùng được, hoặc lỗi nói rõ phải làm gì. */
+export async function requireGateway(env: Env, db: Db, provider: BillingProvider): Promise<Gateway> {
+  const gateway = await loadGateway(env, db, provider);
+  if (!gateway) throw new AppError("service_paused", `Môi trường này chưa bật thanh toán qua ${billingProviderNames[provider]}`);
+  if (!gateway.canCall) throw new AppError("service_paused", `Chưa có khóa để hỏi ${gateway.name}`);
+  return gateway;
+}
 
-async function loadProduct(client: PolarClient, id: string | null, field: string, problems: Problem[]): Promise<Product | null> {
-  if (!id) {
-    problems.push({ field, message: "Chưa chọn sản phẩm Polar" });
-    return null;
-  }
+/** Gọi cổng thay cho nhân sự. Lỗi của cổng thành câu đọc được, không lộ nội dung phản hồi. */
+export async function ask<T>(gateway: { provider: BillingProvider; name: string }, run: () => Promise<T>): Promise<T> {
   try {
-    return await client.products.get(id);
+    return await run();
   } catch (error) {
-    // Không tìm thấy là lỗi cấu hình; lỗi mạng hay token thì phải ném ra, không được báo nhầm là sai sản phẩm.
-    if (!(error instanceof PolarClientError) || ![404, 422].includes(error.statusCode)) throw error;
-    problems.push({ field, message: "Polar không có sản phẩm này trong tổ chức đang dùng" });
-    return null;
+    if (error instanceof AppError) throw error;
+    console.error({ message: "billing provider failed", provider: gateway.provider, error: describeError(error) });
+    throw new AppError("service_paused", `Chưa hỏi được ${gateway.name}. Hãy thử lại.`);
   }
 }
 
-function checkProduct(product: Product, organizationId: string, add: (message: string) => void) {
-  if (product.organization_id !== organizationId) add("Sản phẩm thuộc tổ chức khác");
-  if (product.is_archived) add("Sản phẩm đã lưu trữ");
-  if (product.trial_interval) add("Sản phẩm có thời gian dùng thử của Polar");
-  const prices = product.prices.filter((price) => !price.is_archived);
-  if (prices.length !== 1) add(`Cần đúng một giá đang bán, hiện có ${prices.length}`);
-  const price = prices[0];
-  if (price && "price_currency" in price && price.price_currency !== "usd") add("Giá phải tính bằng USD");
-  // Giá đã gồm thuế thì tiền thực thu thấp hơn giá niêm yết và đơn sẽ không khớp.
-  if (price && "tax_behavior" in price && price.tax_behavior !== "exclusive") add("Thuế phải tính riêng ngoài giá (tax exclusive)");
-  return price;
-}
+const activeProvider = async (env: Env, db: Db, appId: string): Promise<BillingProvider> =>
+  (await settingsOf(db, billingEnvironment(env), appId))?.activeProvider ?? "polar";
 
-/** Đối chiếu một bản giá với Polar. Không sửa gì ở cả hai bên. */
-export async function verifyValues(client: PolarClient, organizationId: string, values: OfferValues): Promise<Problem[]> {
-  const problems: Problem[] = [];
-  const at = (field: string) => (message: string) => void problems.push({ field, message });
-
-  const pro = await loadProduct(client, values.proProductId, "proProductId", problems);
-  if (pro) {
-    const add = at("proProductId");
-    if (pro.recurring_interval !== "month" || pro.recurring_interval_count !== 1) add("Pro phải là thuê bao mỗi tháng một lần");
-    const price = checkProduct(pro, organizationId, add);
-    if (price && price.amount_type !== "fixed") add("Pro phải có giá cố định");
-    if (price?.amount_type === "fixed" && price.price_amount !== values.proPriceCents) {
-      at("proPriceCents")(`Polar đang bán ${price.price_amount} cent, cấu hình là ${values.proPriceCents} cent`);
-    }
-  }
-
-  const topUp = await loadProduct(client, values.topUpProductId, "topUpProductId", problems);
-  if (topUp) {
-    const add = at("topUpProductId");
-    if (topUp.recurring_interval) add("Nạp thêm phải là sản phẩm mua một lần");
-    const price = checkProduct(topUp, organizationId, add);
-    if (price && price.amount_type !== "unit_based") add("Nạp thêm phải tính giá theo số lượng");
-    if (price?.amount_type === "unit_based") {
-      const { tiers } = price.tiers;
-      if (tiers.some((tier) => Number(tier.unit_amount) !== UNIT_CENTS)) add("Mỗi đơn vị phải có giá đúng 1 USD ở mọi mức");
-      const bound = tiers.at(-1)?.bound ?? null;
-      if (bound !== null && bound < values.maxTopUpUsd) at("maxTopUpUsd")(`Polar chỉ cho mua tối đa ${bound} đơn vị`);
-      if ((price.minimum_units ?? 1) > values.minTopUpUsd) at("minTopUpUsd")(`Polar yêu cầu tối thiểu ${price.minimum_units} đơn vị`);
-    }
-  }
-  return problems;
-}
-
-export async function checkOffer(env: Env, db: Db, appId: string, id: string): Promise<OfferCheck> {
-  const config = requireConfig(env);
-  const client = polarClient(config);
-  const row = await requireOffer(db, config, appId, id);
-  if (!client) throw new AppError("service_paused", "Chưa có token để đối chiếu với Polar");
-  if (!row.organizationId) throw new AppError("invalid_state", "Hãy sao chép bản nháp và chọn sản phẩm Polar");
-  if (row.organizationId !== config.organizationId) throw notFound("bảng giá");
-  const problems = await verifyValues(client, config.organizationId, row.values);
-  return { ok: problems.length === 0, checkedAt: new Date().toISOString(), problems };
-}
-
-/** Công bố một bản nháp, hoặc quay về một bản đã ngừng. Đối chiếu lại với Polar ngay trước khi đổi. */
-export async function publishOffer(env: Env, db: Db, appId: string, id: string, input: PublishOffer, actor: string): Promise<BillingOffer> {
-  const scope = requireConfig(env);
+/** Đối chiếu một bản giá với sản phẩm ở cổng đang bán, hoặc ở cổng được chọn. */
+export async function checkOffer(env: Env, db: Db, appId: string, id: string, chosen?: BillingProvider): Promise<OfferCheck> {
+  const scope = draftScope(env);
+  const provider = chosen ?? (await activeProvider(env, db, appId));
+  const gateway = await requireGateway(env, db, provider);
   const row = await requireOffer(db, scope, appId, id);
-  if (!row.organizationId) throw new AppError("invalid_state", "Hãy sao chép bản nháp và chọn sản phẩm Polar");
-  if (row.organizationId !== scope.organizationId) throw notFound("bảng giá");
-  if (row.revision !== input.revision) throw stale();
-  if (row.status === "published") return toOffer(row);
-  const check = await checkOffer(env, db, appId, id);
-  if (!check.ok) {
-    throw new AppError("invalid_state", `Chưa khớp với Polar: ${check.problems.map(({ message }) => message).join("; ")}`);
+  const ids = await productsOf(db, row, gateway);
+  if (!ids) {
+    if (row.organizationId && provider === "polar") throw notFound("bảng giá");
+    throw new AppError(
+      "invalid_state",
+      provider === "polar" ? "Hãy sao chép bản nháp và chọn sản phẩm Polar" : `Chưa chọn sản phẩm ${gateway.name} cho bản giá này`,
+    );
   }
+  const problems = await ask(gateway, () => gateway.checkProducts(ids, row.values));
+  const checkedAt = new Date();
+  await db
+    .update(billingOfferProducts)
+    .set({ checkedAt: problems.length ? null : checkedAt })
+    .where(and(eq(billingOfferProducts.offerId, id), eq(billingOfferProducts.provider, provider)));
+  return { provider, ok: problems.length === 0, checkedAt: checkedAt.toISOString(), problems };
+}
+
+async function requireMatch(env: Env, db: Db, appId: string, id: string, provider: BillingProvider) {
+  const { ok, problems } = await checkOffer(env, db, appId, id, provider);
+  if (ok) return;
+  const list = problems.map(({ message }) => message).join("; ");
+  throw new AppError("invalid_state", `Chưa khớp với ${billingProviderNames[provider]}: ${list}`);
+}
+
+/** Công bố một bản nháp, hoặc quay về một bản đã ngừng. Đối chiếu lại với cổng đang bán ngay trước khi đổi. */
+export async function publishOffer(env: Env, db: Db, appId: string, id: string, input: PublishOffer, actor: string): Promise<BillingOffer> {
+  const scope = draftScope(env);
+  const row = await requireOffer(db, scope, appId, id);
+  if (row.revision !== input.revision) throw stale();
+  if (row.status === "published") return withLinks(db, row);
+  const provider = await activeProvider(env, db, appId);
+  await requireMatch(env, db, appId, id, provider);
   const ready = and(eq(billingOffers.id, id), eq(billingOffers.revision, input.revision), eq(billingOffers.status, row.status));
   const now = new Date();
   await db.batch([
@@ -324,25 +393,123 @@ export async function publishOffer(env: Env, db: Db, appId: string, id: string, 
   ]);
   const published = await requireOffer(db, scope, appId, id);
   if (published.status !== "published" || published.publishedBy !== actor) throw stale();
-  await audit(db, scope, { appId, actor, action: "offer.publish", targetId: id, reason: input.reason, detail: { version: row.version } });
-  return toOffer(published);
+  await audit(db, scope, { appId, actor, action: "offer.publish", targetId: id, reason: input.reason, detail: { version: row.version, provider } });
+  return withLinks(db, published);
 }
+
+/** Ghi sản phẩm của một cổng vào bản giá. Bản đang bán thì sản phẩm mới phải khớp giá mới được lưu. */
+export async function setOfferLink(
+  env: Env,
+  db: Db,
+  appId: string,
+  id: string,
+  provider: BillingProvider,
+  input: SetOfferLink,
+  actor: string,
+): Promise<BillingOffer> {
+  if (provider === "polar") throw new AppError("invalid_state", "Sản phẩm Polar được chọn ngay trong bản giá");
+  const scope = draftScope(env);
+  const gateway = await requireGateway(env, db, provider);
+  const row = await requireOffer(db, scope, appId, id);
+  if (row.status === "published") {
+    const problems = await ask(gateway, () => gateway.checkProducts(input, row.values));
+    if (problems.length)
+      throw new AppError("invalid_state", `Chưa khớp với ${gateway.name}: ${problems.map(({ message }) => message).join("; ")}`);
+  }
+  const { reason, ...products } = input;
+  const now = new Date();
+  const values = {
+    offerId: id,
+    provider,
+    accountId: gateway.organizationId,
+    ...products,
+    checkedAt: row.status === "published" ? now : null,
+    changedBy: actor,
+    updatedAt: now,
+  };
+  await db.batch([
+    db
+      .insert(billingOfferProducts)
+      .values(values)
+      .onConflictDoUpdate({ target: [billingOfferProducts.offerId, billingOfferProducts.provider], set: values }),
+    audit(db, scope, { appId, actor, action: "offer.link", targetId: id, reason, detail: { provider, ...products } }),
+  ]);
+  return withLinks(db, row);
+}
+
+/** Tạo hai sản phẩm ở cổng theo đúng bản giá rồi nối vào bản giá đó. */
+export async function createOfferProducts(
+  env: Env,
+  db: Db,
+  app: { id: string; name: string },
+  id: string,
+  provider: BillingProvider,
+  reason: string,
+  actor: string,
+): Promise<BillingOffer> {
+  const gateway = await requireGateway(env, db, provider);
+  const { createProducts } = gateway;
+  if (!createProducts) throw new AppError("invalid_state", `Hãy tạo sản phẩm trên trang của ${gateway.name}`);
+  const row = await requireOffer(db, draftScope(env), app.id, id);
+  const current = (await linksOf(db, [id])).find((link) => link.provider === provider);
+  const { feeEstimateBps, feeEstimateFixedCents } = current ?? DEFAULT_FEE;
+  const ids = await ask(gateway, () => createProducts(row.values, app.name));
+  return setOfferLink(env, db, app.id, id, provider, { ...ids, feeEstimateBps, feeEstimateFixedCents, reason }, actor);
+}
+
+const needsKeys = (name: string) => new AppError("invalid_state", `Chưa đặt khóa API hoặc khóa webhook của ${name}`);
 
 /** Công tắc mở bán. Tắt chỉ chặn phiên mua mới: đơn đã thu, webhook và đối soát vẫn chạy. */
 export async function setSales(env: Env, db: Db, appId: string, input: SetSales, actor: string): Promise<void> {
-  const config = requireConfig(env);
+  const { environment, provider, gateway, products } = await salesState(env, db, appId);
   if (input.enabled) {
-    if (!config.accessToken || !config.webhookSecret) throw new AppError("invalid_state", "Chưa đặt token hoặc khóa webhook của Polar");
+    if (!gateway) throw new AppError("service_paused", `Môi trường này chưa bật thanh toán qua ${billingProviderNames[provider]}`);
+    if (!gateway.canCall || !gateway.canReceive) throw needsKeys(gateway.name);
     if (!ledgerReady()) throw new AppError("invalid_state", "Chưa nối ví credit với thanh toán");
-    if ((await publishedOffer(db, config, appId))?.organizationId !== config.organizationId) throw new AppError("invalid_state", "Chưa công bố bảng giá");
+    if (!products) throw new AppError("invalid_state", `Chưa công bố bảng giá có sản phẩm ${gateway.name}`);
   }
-  const { environment } = config;
   const values = { appId, environment, salesEnabled: input.enabled, updatedBy: actor, updatedAt: new Date() };
   await db.batch([
     db
       .insert(billingSettings)
       .values(values)
       .onConflictDoUpdate({ target: [billingSettings.appId, billingSettings.environment], set: values }),
-    audit(db, config, { appId, actor, action: input.enabled ? "sales.open" : "sales.close", reason: input.reason }),
+    audit(db, { environment }, {
+      appId,
+      actor,
+      action: input.enabled ? "sales.open" : "sales.close",
+      reason: input.reason,
+      detail: { provider },
+    }),
+  ]);
+}
+
+/**
+ * Chọn cổng cho các lần mua mới. Khách cũ ở cổng trước không bị ảnh hưởng: gia hạn, hoàn tiền và trang quản lý
+ * vẫn đi qua cổng đã thu tiền. Đang mở bán thì sản phẩm ở cổng mới phải khớp giá trước khi chuyển.
+ */
+export async function setActiveProvider(env: Env, db: Db, appId: string, input: SetActiveProvider, actor: string): Promise<void> {
+  const { environment, provider: before, offer, salesEnabled } = await salesState(env, db, appId);
+  if (input.provider === before) return;
+  const gateway = await requireGateway(env, db, input.provider);
+  if (!gateway.canReceive) throw needsKeys(gateway.name);
+  if (salesEnabled) {
+    if (!offer) throw new AppError("invalid_state", "Chưa công bố bảng giá");
+    await requireMatch(env, db, appId, offer.id, input.provider);
+  }
+  const values = { appId, environment, activeProvider: input.provider, updatedBy: actor, updatedAt: new Date() };
+  await db.batch([
+    db
+      .insert(billingSettings)
+      .values(values)
+      .onConflictDoUpdate({ target: [billingSettings.appId, billingSettings.environment], set: values }),
+    audit(db, { environment }, {
+      appId,
+      actor,
+      action: "provider.switch",
+      targetId: input.provider,
+      reason: input.reason,
+      detail: { before, after: input.provider, salesEnabled },
+    }),
   ]);
 }

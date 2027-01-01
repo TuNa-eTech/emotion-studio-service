@@ -90,6 +90,9 @@ try {
       assert.match(page(""), /<template[^>]*>\s*<iframe[^>]*src="https:\/\/www\.youtube-nocookie\.com\/embed\/[\w-]{11}\?/);
       assert.match(downloads, /src="\/reel\/peak\.webp"/);
       assert.doesNotMatch(page(""), /href="\/(pricing|blog|changelog|terms|privacy|refunds)"/);
+      // Giá và trạng thái bán đến từ API, không chép tay trong landing.
+      assert.match(page("pricing"), /data-live="pro-price"[^>]*>\$9\.99</);
+      assert.match(page("pricing"), /data-on-sale hidden/);
       for (const path of ["terms", "privacy", "refunds"]) {
         const html = page(path);
         assert.match(html, /href="mailto:contact@emotionstudio\.dev"/);

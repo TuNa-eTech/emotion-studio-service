@@ -42,7 +42,7 @@ export function KpiPanel({ data: k }: { data: Kpis }) {
       <section className="space-y-3">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="text-lg font-semibold">Hành trình Pro</h2>
-          <span>{sandbox ? "Polar sandbox, dữ liệu thử" : "Polar production"} / USD</span>
+          <span>{sandbox ? "Môi trường thử, dữ liệu thử" : "Môi trường thật"} / USD</span>
         </div>
         <p>Quan sát đến {through} UTC. Mỗi tỷ lệ ghi số đạt trên số đủ điều kiện.</p>
         <dl className="divide-y border-y">

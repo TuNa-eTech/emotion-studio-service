@@ -293,7 +293,7 @@ export function InsightReports({ app, tab, filter, month, review, detailPage }: 
                   : "Tổng quan kinh doanh"}
           </h2>
           {overview.data?.environment === "sandbox" && (
-            <p className="text-muted-foreground">Polar sandbox · Dữ liệu thử</p>
+            <p className="text-muted-foreground">Môi trường thử · Dữ liệu thử</p>
           )}
         </div>
         <div className="flex flex-wrap items-center gap-2">

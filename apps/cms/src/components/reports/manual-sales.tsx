@@ -123,7 +123,7 @@ export function ManualSales({ app, review }: { app: string; review: boolean }) {
   }
   return (
     <section className="space-y-4 border-t pt-5">
-      <h2 className="text-lg font-semibold">Đối soát đơn ngoài Polar</h2>
+      <h2 className="text-lg font-semibold">Đối soát đơn ngoài hệ thống</h2>
       <p>
         Tất cả các kỳ, gồm cả đơn chờ nhận. Số liệu mới áp dụng về ngày ghi đơn. Biên nhận gốc và ví của khách giữ
         nguyên.

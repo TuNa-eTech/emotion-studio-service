@@ -46,7 +46,7 @@ export function Recipient({ target, reset }: { target: GrantTarget; reset: () =>
           {entitlement.active &&
             entitlement.plan === "pro" &&
             (state !== "active" || license?.plan !== "pro" || entitlement.expiresAt !== license.expiresAt) && (
-              <p>Gói Pro còn hiệu lực từ nguồn khác. Thao tác này không đổi thuê bao Polar.</p>
+              <p>Gói Pro còn hiệu lực từ nguồn khác. Thao tác này không đổi thuê bao đã mua.</p>
             )}
         </>
       ) : (

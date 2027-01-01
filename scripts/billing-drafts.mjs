@@ -23,7 +23,7 @@ try {
       const url = new URL(route.request().url());
       if (
         url.origin !== cms ||
-        /\/billing\/(?:polar-products|sales|reconcile|.*\/(check|publish))$/.test(url.pathname)
+        /\/billing\/(?:providers\/.*|sales|reconcile|.*\/(check|publish))$/.test(url.pathname)
       ) {
         blocked.push(url.pathname);
         return route.abort();
@@ -36,7 +36,7 @@ try {
       await button("Bật bán trong ứng dụng").waitFor();
       assert(await button("Bật bán trong ứng dụng").isDisabled());
       await button("Bảng giá").click();
-      await page.getByText("Polar chưa kết nối.", { exact: false }).waitFor();
+      await page.getByText("Chưa kết nối cổng thanh toán nào.", { exact: false }).waitFor();
     };
     await open();
     await button("Tạo bản nháp mặc định").click();

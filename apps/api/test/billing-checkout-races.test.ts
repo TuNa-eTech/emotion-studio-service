@@ -103,7 +103,7 @@ async function stopAt(shop: Shop, input: CreateCheckout, match: Match) {
       );
     },
   } as unknown as D1Database);
-  const result = createCheckout(env, on, { id: shop.appId, slug: shop.slug }, shop.user, input).catch((error: unknown) => {
+  const result = createCheckout(env, on, { id: shop.appId, slug: shop.slug }, shop.user, input, ["polar"]).catch((error: unknown) => {
     if (error instanceof AppError) return { code: error.code };
     throw error;
   });
@@ -217,7 +217,7 @@ describe("checkout admission at the D1 write", () => {
     expect((await checkout({ ...shop, ...buyer }, input)).url).not.toBe(first.url);
     expect((await checkout({ ...other, user: shop.user, token: shop.token }, input)).url).not.toBe(first.url);
     const changed = { ...env, POLAR_ORGANIZATION_ID: crypto.randomUUID() } as Env;
-    await expect(createCheckout(changed, db, { id: shop.appId, slug: shop.slug }, shop.user, input)).rejects.toMatchObject({
+    await expect(createCheckout(changed, db, { id: shop.appId, slug: shop.slug }, shop.user, input, ["polar"])).rejects.toMatchObject({
       code: "service_paused",
     });
     expect(polar.calls).toHaveLength(3);

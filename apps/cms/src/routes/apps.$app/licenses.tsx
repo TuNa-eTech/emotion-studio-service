@@ -35,7 +35,7 @@ function LicensesPage() {
     <div className="space-y-6">
       <PageHeader
         title="License và credit"
-        description="Cấp theo email, gia hạn gói hoặc ghi nhận đơn đã thanh toán ngoài Polar."
+        description="Cấp theo email, gia hạn gói hoặc ghi nhận đơn đã thanh toán ngoài hệ thống."
         actions={
           <>
             <GrantDialog app={app} />

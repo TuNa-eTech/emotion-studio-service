@@ -1,4 +1,4 @@
-import type { BillingEnvironment, CheckoutKind, FulfillmentStatus, OfferStatus, OfferValues } from "@app-hub/contracts";
+import type { BillingEnvironment, BillingProvider, CheckoutKind, FulfillmentStatus, OfferStatus, OfferValues } from "@app-hub/contracts";
 import { sql } from "drizzle-orm";
 import { check, index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 import { user } from "./auth.ts";
@@ -6,15 +6,17 @@ import { createdAt, id, timestamp, updatedAt } from "./columns.ts";
 import { apps } from "./hub.ts";
 
 /*
- * Mọi bảng giữ mã của Polar đều có `environment`, và mã của Polar chỉ duy nhất trong một môi trường.
- * `polarModifiedAt` là chuỗi ISO tới micro giây do Polar gửi, so sánh được theo thứ tự chữ. Sự kiện
- * mang mốc cũ hơn không được ghi đè. Không cascade ở bảng tiền: xóa người dùng không được làm mất đơn.
+ * Các cột tên `polar…` giữ mã và mốc của cổng thanh toán nào cũng được; tên cũ giữ nguyên vì bản API cũ vẫn
+ * chạy trong lúc migrate. Cột `provider` cho biết đó là cổng nào. Mã của các cổng có tiền tố khác nhau nên
+ * không trùng, và mỗi mã chỉ duy nhất trong một môi trường. `polarModifiedAt` là chuỗi ISO tới micro giây,
+ * so sánh được theo thứ tự chữ. Sự kiện mang mốc cũ hơn không được ghi đè. Không cascade ở bảng tiền: xóa người dùng không được làm mất đơn.
  */
 const appId = () =>
   text()
     .notNull()
     .references(() => apps.id);
 const environment = () => text().$type<BillingEnvironment>().notNull();
+const provider = () => text().$type<BillingProvider>().notNull().default("polar");
 
 /** Công tắc mở bán của từng app. Không có dòng nghĩa là đang tắt. */
 export const billingSettings = sqliteTable(
@@ -23,6 +25,8 @@ export const billingSettings = sqliteTable(
     appId: appId(),
     environment: environment(),
     salesEnabled: integer({ mode: "boolean" }).notNull().default(false),
+    /** Cổng dùng cho phiên mua mới. Đổi cổng không đụng tới đơn và thuê bao cũ. */
+    activeProvider: provider(),
     updatedBy: text().notNull(),
     updatedAt: updatedAt(),
   },
@@ -55,6 +59,51 @@ export const billingOffers = sqliteTable(
   ],
 );
 
+/** Khóa đã mã hóa bằng AI_MASTER_KEY. Bản mã gắn với đúng cổng, tài khoản và loại khóa, không chép sang chỗ khác được. */
+export interface SealedSecret {
+  id: string;
+  iv: string;
+  ciphertext: string;
+}
+
+/** Kết nối tới cổng nhập khóa trong CMS. Dùng chung cho mọi app của môi trường, giống tài khoản bán hàng. */
+export const billingConnections = sqliteTable(
+  "billing_connections",
+  {
+    environment: environment(),
+    provider: text().$type<BillingProvider>().notNull(),
+    accountId: text().notNull(),
+    apiKey: text({ mode: "json" }).$type<SealedSecret>().notNull(),
+    fingerprint: text().notNull(),
+    webhookId: text(),
+    webhookSecret: text({ mode: "json" }).$type<SealedSecret>(),
+    revision: integer().notNull().default(1),
+    changedBy: text().notNull(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [primaryKey({ columns: [table.environment, table.provider] })],
+);
+
+/** Sản phẩm của một bản giá ở cổng ngoài Polar. Sửa được sau khi công bố vì không đổi giá hay credit. */
+export const billingOfferProducts = sqliteTable(
+  "billing_offer_products",
+  {
+    offerId: text()
+      .notNull()
+      .references(() => billingOffers.id),
+    provider: text().$type<BillingProvider>().notNull(),
+    accountId: text().notNull(),
+    proProductId: text().notNull(),
+    topUpProductId: text().notNull(),
+    feeEstimateBps: integer().notNull(),
+    feeEstimateFixedCents: integer().notNull(),
+    checkedAt: timestamp(),
+    changedBy: text().notNull(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [primaryKey({ columns: [table.offerId, table.provider] })],
+);
+
 /** Phiên mua. Giá và tỷ lệ được chép vào đây lúc tạo, nên đổi giá sau đó không ảnh hưởng phiên này. */
 export const billingCheckouts = sqliteTable(
   "billing_checkouts",
@@ -62,6 +111,7 @@ export const billingCheckouts = sqliteTable(
     id: id(),
     appId: appId(),
     environment: environment(),
+    provider: provider(),
     organizationId: text().notNull(),
     userId: text()
       .notNull()
@@ -72,7 +122,7 @@ export const billingCheckouts = sqliteTable(
       .notNull()
       .references(() => billingOffers.id),
     productId: text().notNull(),
-    /** Số USD khách yêu cầu; null với Pro hoặc khi để khách chọn trên Polar. */
+    /** Số USD khách yêu cầu; null với Pro hoặc khi để khách chọn trên trang thanh toán. */
     units: integer(),
     minUnits: integer(),
     maxUnits: integer(),
@@ -102,16 +152,17 @@ export const billingCheckouts = sqliteTable(
   ],
 );
 
-/** Hộp thư. `body` là nguyên văn nội dung đã ký, lưu trước khi trả lời Polar rồi mới xử lý. */
+/** Hộp thư. `body` là nguyên văn nội dung đã ký, lưu trước khi trả lời cổng rồi mới xử lý. */
 export const billingEvents = sqliteTable(
   "billing_events",
   {
     id: id(),
     environment: environment(),
+    provider: provider(),
     organizationId: text().notNull(),
     /** Chỉ gán khi đối chiếu được với phiên mua hoặc đơn của chính ứng dụng. */
     appId: text().references(() => apps.id),
-    /** `webhook-id` của Polar, hoặc mã tự tính khi đối soát. Gửi lại thì trùng mã này. */
+    /** `webhook-id` của cổng, hoặc mã tự tính khi đối soát. Gửi lại thì trùng mã này. */
     key: text().notNull(),
     source: text().$type<"webhook" | "reconcile">().notNull(),
     type: text().notNull(),
@@ -135,12 +186,13 @@ export const billingEvents = sqliteTable(
   ],
 );
 
-/** Bản chép của đơn bên Polar cùng trạng thái cấp quyền của mình. Tiền là cent. */
+/** Bản chép của đơn bên cổng thanh toán cùng trạng thái cấp quyền của mình. Tiền là cent. */
 export const billingOrders = sqliteTable(
   "billing_orders",
   {
     id: id(),
     environment: environment(),
+    provider: provider(),
     organizationId: text().notNull(),
     polarOrderId: text().notNull(),
     polarModifiedAt: text().notNull(),
@@ -165,7 +217,7 @@ export const billingOrders = sqliteTable(
     totalCents: integer().notNull(),
     refundedCents: integer().notNull(),
     refundedTaxCents: integer().notNull(),
-    /** null khi Polar chưa báo phí. Phí thường về vài giây sau `order.paid`, có khi muộn hơn. */
+    /** null khi cổng chưa báo phí. Phí thường về vài giây sau khi thu tiền, có khi muộn hơn. */
     feeCents: integer(),
     fulfillment: text().$type<FulfillmentStatus>().notNull().default("waiting"),
     credits: integer().notNull().default(0),
@@ -196,6 +248,7 @@ export const billingSubscriptions = sqliteTable(
   {
     id: id(),
     environment: environment(),
+    provider: provider(),
     organizationId: text().notNull(),
     polarSubscriptionId: text().notNull(),
     polarModifiedAt: text().notNull(),
@@ -246,7 +299,7 @@ export const billingPeriods = sqliteTable(
   (table) => [uniqueIndex("billing_periods_start_idx").on(table.environment, table.polarSubscriptionId, table.startsAt)],
 );
 
-/** Hoàn tiền và tranh chấp, theo mã của Polar. Độc lập với việc hoàn credit của job AI. */
+/** Hoàn tiền và tranh chấp, theo mã của cổng. Độc lập với việc hoàn credit của job AI. */
 export const billingAdjustments = sqliteTable(
   "billing_adjustments",
   {
@@ -274,7 +327,7 @@ export const billingAdjustments = sqliteTable(
   ],
 );
 
-/** Mỗi lần Polar đổi số phí của một đơn. Số mới nhất nằm ở `billing_orders.fee_cents`. */
+/** Mỗi lần cổng đổi số phí của một đơn. Số mới nhất nằm ở `billing_orders.fee_cents`. */
 export const billingFeeRevisions = sqliteTable(
   "billing_fee_revisions",
   {
@@ -318,7 +371,7 @@ export const billingSync = sqliteTable(
   "billing_sync",
   {
     environment: environment(),
-    /** Cron đọc toàn tổ chức. Đối soát thủ công có mốc riêng của từng ứng dụng. */
+    /** Cron đọc toàn tài khoản. Đối soát thủ công có mốc riêng của từng ứng dụng. Cổng ngoài Polar có tên cổng ở đầu. */
     scope: text().notNull().default(""),
     resource: text().$type<"orders" | "subscriptions" | "refunds" | "disputes">().notNull(),
     /** Mọi mục tạo trước mốc này đã được đọc. */

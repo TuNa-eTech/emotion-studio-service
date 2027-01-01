@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { environmentFor } from "../../config/environments.ts";
 import { App } from "../../packages/contracts/src/apps.ts";
-import { BillingOffer, BillingOverview, OfferCheck, PolarProduct } from "../../packages/contracts/src/billing.ts";
+import { BillingOffer, BillingOverview, BillingProduct, OfferCheck } from "../../packages/contracts/src/billing.ts";
 import { APP } from "./hub.ts";
 
 const billing = `/apps/${APP}/billing`;
@@ -76,7 +76,7 @@ async function prepareDraft(cms: ReturnType<typeof client>) {
   if (!draft || rows.length !== 1) throw new Error("Cần đúng một bản nháp mặc định. Kiểm tra Thanh toán trong CMS local.");
   validate(draft, "draft");
 
-  const products = await cms(PolarProduct.array(), `${billing}/polar-products`);
+  const products = await cms(BillingProduct.array(), `${billing}/providers/polar/products`);
   // API chỉ trả trang đầu, nên không suy đoán tính duy nhất khi đủ 100 dòng.
   if (products.length >= 100) throw new Error("Danh sách Polar có thể chưa đầy đủ. Hãy chọn sản phẩm và công bố trong CMS local.");
   function match(interval: string | null, cents: number, label: string) {

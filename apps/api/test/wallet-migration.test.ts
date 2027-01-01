@@ -129,14 +129,19 @@ it("kiểm kê chỉ đọc, liên kết theo trang, chạy lại sau gián đo�
   expect(await inspectWallets(db, appId, {})).toEqual(totals);
   expect(await db.select().from(creditLots)).toEqual(lots);
   expect(await db.select().from(billingOrders)).toHaveLength(0);
-  expect(await db.select().from(billingSettings)).toHaveLength(0);
+  expect((await LEGACY_DB.prepare("SELECT * FROM billing_settings").all()).results).toHaveLength(0);
   // Kiểm tra nâng tiếp 0004 trên bản đã có cấu hình Polar và quét lại không đổi dữ liệu.
-  await db.insert(billingSettings).values({ appId, environment: "sandbox", updatedBy: actor, salesEnabled: false });
-  const settings = await db.select().from(billingSettings);
+  // Ghi bằng SQL như bản API cũ, vì lúc này chưa có các cột thêm về sau.
+  await LEGACY_DB.prepare("INSERT INTO billing_settings (appId, environment, salesEnabled, updatedBy, updatedAt) VALUES (?, 'sandbox', 1, ?, 0)")
+    .bind(appId, actor)
+    .run();
   await applyD1Migrations(LEGACY_DB, TEST_MIGRATIONS);
   await applyD1Migrations(LEGACY_DB, TEST_MIGRATIONS);
   db = createDb(LEGACY_DB);
-  expect(await db.select().from(billingSettings)).toEqual(settings);
+  // App đã bán từ trước khi có nhiều cổng thì vẫn bán bằng Polar.
+  expect(await db.select().from(billingSettings)).toEqual([
+    { appId, environment: "sandbox", salesEnabled: true, activeProvider: "polar", updatedBy: actor, updatedAt: new Date(0) },
+  ]);
   expect(await db.select().from(providerCalls)).toHaveLength(0);
   expect(await db.select().from(mediaSafety)).toHaveLength(0);
   expect(await inspectWallets(db, appId, {})).toEqual(totals);

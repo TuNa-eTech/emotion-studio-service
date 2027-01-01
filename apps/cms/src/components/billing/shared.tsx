@@ -5,7 +5,7 @@ import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { request, ApiRequestError } from "@/lib/api";
 
-export const Context = createContext({ app: "", edit: false, publish: false, review: false });
+export const Context = createContext({ app: "", edit: false, secrets: false, publish: false, review: false });
 export const money = (n: number | null, currency = "USD") =>
   n === null ? "Chưa có" : (n / 100).toFixed(2) + " " + currency.toUpperCase();
 export const date = (s: string | null) => (s ? new Date(s).toLocaleString("vi-VN") : "—");
@@ -75,6 +75,8 @@ export function Action<T extends z.ZodType>({
     },
     retry: false,
     networkMode: "always",
+    // Biểu mẫu có thể chứa khóa API, nên không giữ lại sau khi rời màn hình.
+    gcTime: 0,
     onSuccess: async () => {
       if (!path.endsWith("/check")) await client.invalidateQueries({ queryKey: ["studio", app, "billing"] });
     },

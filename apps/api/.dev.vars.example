@@ -1,5 +1,7 @@
 # Sao chép thành .dev.vars. Giá trị này chỉ dùng trên máy local.
 BETTER_AUTH_SECRET=local-development-only-not-a-real-secret
+# Mã hóa các khóa nhập trong CMS, gồm khóa Dodo Payments. `pnpm bootstrap` tự sinh một giá trị riêng cho máy này.
+# AI_MASTER_KEY=
 # Thanh toán, chỉ dùng Polar Sandbox. Bỏ trống thì mua Pro và nạp credit bị tắt trên máy local.
 # Tạo token ở https://sandbox.polar.sh/dashboard/emotion-studio/settings (Access Tokens) với các quyền:
 # checkouts:read, checkouts:write, customer_sessions:write, products:read, orders:read,

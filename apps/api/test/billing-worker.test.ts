@@ -9,7 +9,8 @@ import { createCheckout } from "../src/services/billing/checkouts.ts";
 import { getOffers } from "../src/services/billing/offers.ts";
 import { requireApp } from "../src/services/apps.ts";
 import { billingEvents, billingIssues, billingOrders, creditEntries, creditLots } from "../src/db/schema/index.ts";
-import { assertPolarUrl, describePolarError, polarConfig } from "../src/services/billing/polar.ts";
+import { describeError } from "../src/services/billing/providers/errors.ts";
+import { assertPolarUrl, polarConfig } from "../src/services/billing/providers/polar/config.ts";
 import { readWallet } from "../src/services/studio-access.ts";
 import {
   api,
@@ -330,13 +331,13 @@ it("Access vẫn quản lý được license cũ, quyền ví, AI và thanh toá
   expect((await request(path + "/check", "POST")).status).toBe(503);
   expect((await request(path + "/publish", "POST", { revision: 2, reason })).status).toBe(503);
   expect((await request("billing/sales", "PUT", { enabled: true, reason })).status).toBe(503);
-  expect(await getOffers(bindings, db, app.id, user.id)).toMatchObject({
+  expect(await getOffers(bindings, db, app.id, user.id, ["polar"])).toMatchObject({
     enabled: false,
     proPriceCents: 999,
     minTopUpUsd: 5,
   });
   await expect(
-    createCheckout(bindings, db, app, user, { kind: "pro", requestKey: crypto.randomUUID() }),
+    createCheckout(bindings, db, app, user, { kind: "pro", requestKey: crypto.randomUUID() }, ["polar"]),
   ).rejects.toMatchObject({ code: "service_paused" });
   const filter = { from: "2026-12-01", to: "2026-12-31" };
   expect((await request("reports/query", "POST", filter)).status).toBe(200);
@@ -408,7 +409,7 @@ it("kiểm tra chữ ký trên nguyên văn UTF-8, không lộ dữ liệu và k
   expect(() => assertPolarUrl("https://example.org/x", "production")).toThrow();
   expect(() => assertPolarUrl("https://user@polar.sh/x", "production")).toThrow();
   const marker = "billing-private-fixture";
-  expect(describePolarError(new Error(marker, { cause: new Error(marker) }))).not.toContain(marker);
+  expect(describeError(new Error(marker, { cause: new Error(marker) }))).not.toContain(marker);
   await deliver(step);
   const events = await admin<BillingEvent[]>("GET", "/apps/" + shop.slug + "/billing/events");
   expect(events).toHaveLength(1);

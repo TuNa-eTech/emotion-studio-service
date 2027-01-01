@@ -29,7 +29,7 @@ export const manualSalesRoutes = createRouter()
       method: "post",
       path: `${root}/list`,
       request: { params, body: jsonBody(ManualSalesQuery) },
-      responses: { 200: jsonResponse(ManualSalesList, "Phí và tỷ giá từng đơn ngoài Polar"), ...errorResponses },
+      responses: { 200: jsonResponse(ManualSalesList, "Phí và tỷ giá từng đơn ngoài hệ thống thanh toán"), ...errorResponses },
     }),
     async (c) => {
       const app = await authorize(c, c.req.valid("param").app, false);
@@ -41,7 +41,7 @@ export const manualSalesRoutes = createRouter()
       method: "post",
       path: `${root}/preview`,
       request: { params, body: jsonBody(ManualSalesImport) },
-      responses: { 200: jsonResponse(ManualSalesPreview, "Xem trước đối soát đơn ngoài Polar"), ...errorResponses },
+      responses: { 200: jsonResponse(ManualSalesPreview, "Xem trước đối soát đơn ngoài hệ thống thanh toán"), ...errorResponses },
     }),
     async (c) => {
       const app = await authorize(c, c.req.valid("param").app, true);
@@ -53,7 +53,7 @@ export const manualSalesRoutes = createRouter()
       method: "post",
       path: `${root}/apply`,
       request: { params, body: jsonBody(ManualSalesApply) },
-      responses: { 200: jsonResponse(ReportResult, "Ghi nhận đối soát đơn ngoài Polar"), ...errorResponses },
+      responses: { 200: jsonResponse(ReportResult, "Ghi nhận đối soát đơn ngoài hệ thống thanh toán"), ...errorResponses },
     }),
     async (c) => {
       const app = await authorize(c, c.req.valid("param").app, true);

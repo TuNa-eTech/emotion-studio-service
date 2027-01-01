@@ -155,7 +155,7 @@ async function delivery(db: Db, row: Row, userId: string) {
         key: "manual:" + requestKey,
         amount: credits,
         actor,
-        note: payment ? "Mua ngoài Polar" : "Cấp credit",
+        note: payment ? "Mua ngoài hệ thống" : "Cấp credit",
       }),
     );
   }

@@ -1,6 +1,11 @@
 ---
 import Legal from "../layouts/Legal.astro";
+import { buildPlans } from "../lib/build-plans.ts";
 import { legal } from "../lib/legal.ts";
+import { sellersOf } from "../lib/sellers.ts";
+
+const sellers = sellersOf(await buildPlans());
+const seller = sellers[0]!;
 ---
 
 <Legal title="Privacy Policy" description="What stays on your computer, what Emotion Studio sends for AI tasks, how long we keep files and how to request access or deletion.">
@@ -59,7 +64,7 @@ import { legal } from "../lib/legal.ts";
   </p>
   <h3>Orders and support</h3>
   <p>
-    We send your account ID and email to Polar to start checkout. Polar collects your payment details.
+    We send your account ID and email to {seller.name} to start checkout. {seller.name} collects your payment details.
     We receive order, subscription, refund and dispute records that may include your name, email and billing address.
     We use them to activate plans, issue credits, resolve billing issues and keep financial records.
     We do not receive your full card number.
@@ -80,7 +85,12 @@ import { legal } from "../lib/legal.ts";
   <ul>
     <li><a href="https://www.cloudflare.com/privacypolicy/">Cloudflare</a> hosts and protects our website, API, databases and files, and delivers sign-in emails.</li>
     <li><a href="https://firebase.google.com/support/privacy">Google Firebase</a> handles Google and email/password authentication.</li>
-    <li><a href="https://polar.sh/legal/privacy-policy">Polar</a> handles checkout, subscriptions, payments, taxes, receipts, refunds and disputes as merchant of record.</li>
+    {sellers.map(({ name, privacy }, index) => (
+      <li>
+        <a href={privacy}>{name}</a> handles {index === 0 ? "checkout, " : ""}subscriptions, payments, taxes, receipts, refunds and
+        disputes as merchant of record{index === 0 ? "" : " for purchases whose receipt names it"}.
+      </li>
+    ))}
     <li>
       The AI provider for the selected model receives the content needed for your media task or message to Emotion.
       The provider’s own rules govern how long it keeps that content.

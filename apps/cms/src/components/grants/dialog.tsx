@@ -24,7 +24,7 @@ import { GrantSummary, Recipient } from "./summary";
 import { RevokeLicense } from "./revoke";
 import { base, day, extendDay, paymentAmount } from "./values";
 
-const titles = { license: "Cấp license", credit: "Cấp credit", sale: "Ghi đơn ngoài Polar" };
+const titles = { license: "Cấp license", credit: "Cấp credit", sale: "Ghi đơn ngoài hệ thống" };
 type Mode = keyof typeof titles;
 interface Props {
   app: string;
@@ -134,7 +134,7 @@ function Lookup({ initial, ...props }: Flow & { initial?: string }) {
   if (!result.data || permissions.isPending) return <p role="status">Đang tra cứu tài khoản…</p>;
   const review = !!permissions.data?.includes("review");
   if (mode === "sale" && !permissions.data?.includes("view"))
-    return <p role="alert">Bạn cần quyền xem và đối soát để ghi đơn ngoài Polar.</p>;
+    return <p role="alert">Bạn cần quyền xem và đối soát để ghi đơn ngoài hệ thống.</p>;
   if (mode !== "license" && !review) return <p role="alert">Bạn cần quyền đối soát để cấp credit hoặc ghi đơn.</p>;
   return (
     <Editor
@@ -446,7 +446,7 @@ function Editor({
               : draft.license && current
                 ? "License này sẽ thay thế license cấp tay hiện tại và có hiệu lực ngay."
                 : "Quyền lợi có hiệu lực ngay trên tài khoản này."}
-            {sale && " Chỉ ghi nhận tiền đã thu, không thu thêm qua Polar."}
+            {sale && " Chỉ ghi nhận tiền đã thu, không thu thêm qua cổng thanh toán."}
             {draft.license?.plan === "pro" && !draft.credits && " Đơn này không cộng thêm credit."}
           </p>
           {error && (

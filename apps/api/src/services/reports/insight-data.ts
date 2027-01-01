@@ -1,6 +1,6 @@
 import { TEST_MS } from "../agent/daily.ts";
-import type { InsightDetail, InsightFilter } from "@app-hub/contracts";
-import { polarOrders } from "./orders.ts";
+import { billingProviderNames, type InsightDetail, type InsightFilter } from "@app-hub/contracts";
+import { paidOrders } from "./orders.ts";
 
 export type Actor = { userId: string; email: string; balance: number | null };
 export type Job = Actor &
@@ -85,19 +85,23 @@ const allocations = `with ${selected}, ranked as (
  join ai_jobs j on j.id=x.jobId and j.accountId=l.accountId
  where l.id in(select lotId from job_allocations join selected using(jobId)))
  select r.* from ranked r join selected using(jobId) order by r.jobId,r.ordinal`;
+const names = Object.entries(billingProviderNames);
+const providerLabel = `case p.provider ${names.map(([id, name]) => `when '${id}' then '${name}'`).join(" ")} end`;
+// Kênh nhập tay trùng tên kênh tự động thì ghi rõ, để hai nguồn không gộp vào nhau.
+const ownChannel = `(${names.map(([, name]) => `g.payment->>'$.channel' like '${name} · %'`).join(" or ")})`;
 // Đơn cũ có thể cấp lô được tiêu hôm nay. Không gán tiền đang tranh chấp danh tính cho người mua.
-const sales = `with ${selected},${polarOrders(true)},
+const sales = `with ${selected},${paidOrders(true)},
  used as (select distinct l.sourceKey from selected j join job_allocations x using(jobId) join credit_lots l on l.id=x.lotId and j.accountId=l.accountId),
  invoices as (
  select p.sourceKey,p.polarOrderId orderId,case when p.attributed then p.userId end userId,p.kind,
- case when p.kind='topup' then 'Polar · Nạp thêm' when p.billingReason='subscription_cycle' then 'Polar · Gia hạn' else 'Polar · Pro' end channel,
+ ${providerLabel} || case when p.kind='topup' then ' · Nạp thêm' when p.billingReason='subscription_cycle' then ' · Gia hạn' else ' · Pro' end channel,
  p.paidAt at,'USD' currency,p.netCents amountMinor,p.refunded refundMinor,p.fee feeMinor,p.feeCents is null estimated,null vndPerUsd,p.credits
  from priced p where ((p.paidAt>=?3 and p.paidAt<?4) or p.sourceKey in used) and (?2 is null or p.attributed)
  union all
  select 'manual:'||g.requestKey,coalesce(json_extract(g.payment,'$.reference'),g.requestKey),
  case when g.receivedAt is not null then g.recipientId end,
  case when g.payment is null then 'gift' when g.credits=0 then 'license' else 'manual' end,
- case when g.payment->>'$.channel' like 'Polar · %' then 'Ngoài Polar · '|| (g.payment->>'$.channel') else coalesce(g.payment->>'$.channel','Quà tặng') end,g.createdAt,
+ case when ${ownChannel} then 'Ngoài hệ thống · '|| (g.payment->>'$.channel') else coalesce(g.payment->>'$.channel','Quà tặng') end,g.createdAt,
  coalesce(json_extract(g.payment,'$.currency'),'USD'),coalesce(json_extract(g.payment,'$.amountMinor'),0),0,
  case when g.payment is null then 0 else f.feeMinor end,0,f.vndPerUsd,g.credits
  from manual_grants g left join manual_sale_finance f on f.requestKey=g.requestKey and f.appId=g.appId

@@ -1,4 +1,5 @@
 import {
+  billingProviderNames,
   BillingOrderPage,
   BillingOrderDetail,
   BillingIssue,
@@ -47,7 +48,7 @@ function Detail({ id }: { id: string }) {
           Thuế: o.taxCents,
           Tổng: o.totalCents,
           "Hoàn tiền": o.refundedCents,
-          "Phí Polar": o.feeCents,
+          ["Phí " + billingProviderNames[o.provider]]: o.feeCents,
           "Phí dự kiến": o.estimatedFeeCents,
         }).map(([k, v]) => (
           <div key={k}>
@@ -151,6 +152,13 @@ export function Orders() {
           <input name="userId" maxLength={100} className={field} />
         </label>
         <label>
+          Cổng
+          <select name="provider" className={field}>
+            <option value="">Tất cả</option>
+            {options(billingProviderNames)}
+          </select>
+        </label>
+        <label>
           Nguồn
           <select name="kind" className={field}>
             <option value="">Tất cả</option>
@@ -189,7 +197,7 @@ export function Orders() {
                 <span>
                   <strong>{o.user?.email ?? "Chưa khớp tài khoản"}</strong>
                   <br />
-                  {o.polarOrderId}
+                  {billingProviderNames[o.provider]} / {o.polarOrderId}
                 </span>
                 <span>
                   {o.kind ? kinds[o.kind] : "Chưa rõ"} / {o.status}
@@ -219,25 +227,42 @@ export function Orders() {
     </div>
   );
 }
+function ProviderFilter({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  return (
+    <label>
+      Cổng
+      <select className={field} value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="">Tất cả</option>
+        {options(billingProviderNames)}
+      </select>
+    </label>
+  );
+}
 export function Subscriptions() {
   const q = useBilling(BillingSubscription.array(), "subscriptions");
+  const [provider, setProvider] = useState("");
   if (!q.data || q.isError) return <Loading query={q} />;
-  return q.data.length
-    ? q.data.map((s) => (
+  const items = q.data.filter((s) => !provider || s.provider === provider);
+  return (
+    <div className="space-y-4">
+      <ProviderFilter value={provider} onChange={setProvider} />
+      {!items.length && empty}
+      {items.map((s) => (
         <div className={block} key={s.id}>
           <strong>
             {s.user?.email ?? "Chưa khớp tài khoản"} / {s.status}
           </strong>
           <p>
-            {s.polarSubscriptionId} / Bảng giá {s.offerVersion ?? "Chưa rõ"}
+            {billingProviderNames[s.provider]} / {s.polarSubscriptionId} / Bảng giá {s.offerVersion ?? "Chưa rõ"}
           </p>
           <p>
             {date(s.periodStart)} đến {date(s.periodEnd)}{" "}
             {s.endedAt ? " / Đã dừng " + date(s.endedAt) : s.cancelAtPeriodEnd ? " / Hủy cuối kỳ" : ""}
           </p>
         </div>
-      ))
-    : empty;
+      ))}
+    </div>
+  );
 }
 export function Issues() {
   const { review } = useContext(Context);
@@ -306,7 +331,7 @@ export function Events({connected}: {connected: boolean}) {
   const names = { pending: "Đang chờ", processed: "Đã xử lý", ignored: "Bỏ qua", failed: "Lỗi" };
   return (
     <div className="space-y-5">
-      <h2 className="text-lg font-semibold">Đối soát Polar theo môi trường</h2>
+      <h2 className="text-lg font-semibold">Đối soát các cổng đã kết nối</h2>
       <Action
         disabled={!connected}
         schema={ReconcileResult}
@@ -341,7 +366,7 @@ export function Events({connected}: {connected: boolean}) {
               {e.type} / {names[e.status]}
             </strong>
             <p>
-              {e.source} / {e.polarId ?? e.id}
+              {billingProviderNames[e.provider]} / {e.source} / {e.polarId ?? e.id}
               <br />
               Nhận {date(e.receivedAt)}, xử lý {date(e.processedAt)} / {e.attempts} lần
             </p>

@@ -35,7 +35,7 @@ export function RevokeLicense({ app, license, onRevoked }: Props) {
   return (
     <ConfirmAction
       title="Thu hồi license?"
-      description={`Chỉ thu hồi license cấp tay của ${license.user.email}. Kỳ Pro qua Polar và credit cấp tay vẫn được giữ.`}
+      description={`Chỉ thu hồi license cấp tay của ${license.user.email}. Kỳ Pro đã mua và credit cấp tay vẫn được giữ.`}
       label="Thu hồi"
       disabled={revoke.isPending}
       onConfirm={() => revoke.mutate()}

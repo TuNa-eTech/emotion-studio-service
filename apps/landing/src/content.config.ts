@@ -1,4 +1,4 @@
-import { Post, Release } from "@app-hub/contracts";
+import { BillingPlans, Post, Release } from "@app-hub/contracts";
 import { defineCollection } from "astro:content";
 import type { Loader } from "astro/loaders";
 import { z } from "zod";
@@ -54,11 +54,29 @@ function hubLoader<T extends { id: string }>(
   };
 }
 
+/** Bản giá đang bán. Trang giá tự làm mới khi mở, còn trang pháp lý giữ bản lúc build. */
+const plansLoader: Loader = {
+  name: "app-hub-plans",
+  async load({ store, logger, parseData }) {
+    store.clear();
+    if (offline) {
+      logger.warn("LANDING_OFFLINE=1: dùng giá mặc định");
+      return;
+    }
+    const url = `${apiOrigin}/v1/apps/${APP_SLUG}/billing/plans`;
+    const response = await fetchFromApi(url);
+    if (!response.ok) throw new Error(`${url} trả về ${response.status}: ${await response.text()}`);
+    const data = BillingPlans.parse(await response.json());
+    store.set({ id: "current", data: await parseData({ id: "current", data }) });
+  },
+};
+
 /** API trả mới nhất trước; giữ lại thứ tự đó vì kho nội dung của Astro không có thứ tự. */
 const order = z.number();
 const post = (item: Post) => ({ id: item.slug, markdown: item.body });
 
 export const collections = {
+  plans: defineCollection({ loader: plansLoader, schema: BillingPlans }),
   releases: defineCollection({
     // Ghi chú có thể đến từ GitHub. Không chèn thẻ HTML trong ghi chú vào trang tĩnh.
     loader: hubLoader("/releases", Release, (item) => ({ id: item.version, markdown: item.changelog.replaceAll("<", "&lt;") })),

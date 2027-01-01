@@ -15,8 +15,8 @@ import {
 } from "../src/db/schema/index.ts";
 import { applyDispute, applyOrder, applyRefund, applySubscription, syncReversal } from "../src/services/billing/apply.ts";
 import { processDue, processEvent, receiveWebhook } from "../src/services/billing/inbox.ts";
-import { PolarDispute, PolarOrder, PolarRefund, PolarSubscription } from "../src/services/billing/payloads.ts";
-import { orderKey } from "../src/services/billing/polar.ts";
+import { PolarDispute, PolarOrder, PolarRefund, PolarSubscription } from "../src/services/billing/providers/polar/payloads.ts";
+import { orderKey } from "../src/services/billing/providers/keys.ts";
 import { sweepBilling } from "../src/services/billing/reconcile.ts";
 import { adjustJob, settle } from "../src/services/settlement.ts";
 import { readWallet, reserve } from "../src/services/studio-access.ts";
@@ -39,7 +39,7 @@ import { admin } from "./helpers.ts";
  * Các tình huống từ lần duyệt trước khi phát hành. Mọi test ở đây dùng ví thật của Worker trên D1,
  * dừng đúng câu lệnh bằng chốt chặn thay vì chờ thời gian, và chỉ giả lập HTTP tới Polar.
  */
-const scope = { environment: "sandbox" as const, organizationId: ORGANIZATION };
+const scope = { provider: "polar" as const, environment: "sandbox" as const, organizationId: ORGANIZATION };
 const reason = "Kiểm tra phục hồi";
 let shared: Shop;
 beforeAll(async () => {
@@ -1115,7 +1115,7 @@ describe("staff alert for refunded credits still owed", () => {
 /** Ký và lưu như route thật rồi dừng: Worker đã trả lời Polar nhưng chưa áp sự kiện. */
 async function receiveOnly(event: Recorded, messageId?: string): Promise<string> {
   const body = envelope(event);
-  const id = await receiveWebhook(env, db, new Headers(await sign(body, { id: messageId })), body);
+  const id = await receiveWebhook(env, db, "polar", new Headers(await sign(body, { id: messageId })), body);
   if (!id) throw new Error("event not stored");
   return id;
 }
@@ -1367,7 +1367,7 @@ describe("verified event stored but not applied yet", () => {
     }
     const body = envelope(event(topUpOrder[4], refunded));
     const forged = await sign(body, { secret: "whsec_someone_else" });
-    await expect(receiveWebhook(env, db, new Headers(forged), body)).rejects.toMatchObject({ code: "forbidden" });
+    await expect(receiveWebhook(env, db, "polar", new Headers(forged), body)).rejects.toMatchObject({ code: "forbidden" });
     expect(await lotOf(paid)).toMatchObject({ frozen: false });
     await admitsOnly(shop, OTHER * 2);
     await admitsOnly(made.shop, PRO);
