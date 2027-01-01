@@ -1,5 +1,4 @@
 import type { BillingEnvironment } from "@app-hub/contracts";
-import { PolarClientError, PolarError } from "@polar-sh/sdk";
 import { createPolar } from "@polar-sh/sdk/2026-10";
 
 /*
@@ -10,19 +9,15 @@ import { createPolar } from "@polar-sh/sdk/2026-10";
 type PolarEnv = Env & { POLAR_ACCESS_TOKEN?: string; POLAR_WEBHOOK_SECRET?: string };
 
 export interface PolarConfig {
+  provider: "polar";
   environment: BillingEnvironment;
   organizationId: string;
   accessToken: string | null;
   webhookSecret: string | null;
 }
 
-export interface Scope {
-  environment: BillingEnvironment;
-  organizationId: string;
-}
-
 /**
- * Cấu hình Polar, hoặc null khi môi trường này không bật thanh toán.
+ * Cấu hình Polar, hoặc null khi môi trường này không bật Polar.
  * Đơn thử không bao giờ được cấp quyền trên production, và máy local không bao giờ được chạm tới tiền thật.
  */
 export function polarConfig(env: Env): PolarConfig | null {
@@ -33,6 +28,7 @@ export function polarConfig(env: Env): PolarConfig | null {
   }
   const { POLAR_ACCESS_TOKEN, POLAR_WEBHOOK_SECRET } = env as PolarEnv;
   return {
+    provider: "polar",
     environment,
     organizationId,
     accessToken: POLAR_ACCESS_TOKEN || null,
@@ -47,14 +43,6 @@ export function polarClient(config: PolarConfig | null): PolarClient | null {
   return createPolar({ accessToken: config.accessToken, environment: config.environment, timeout: 8 });
 }
 
-/** SDK chép nguyên phản hồi của Polar vào thông báo lỗi, có thể kèm email của khách. Chỉ ghi loại lỗi và mã HTTP. */
-export function describePolarError(error: unknown): string {
-  if (error instanceof PolarClientError) return `Polar HTTP ${error.statusCode}`;
-  if (error instanceof PolarError) return "Lỗi kết nối Polar";
-  // Cả lỗi mạng, tham số của Drizzle và lỗi gốc đều có thể chứa dữ liệu riêng.
-  return "Không thể xử lý giao dịch";
-}
-
 /** Địa chỉ trả cho khách phải thuộc đúng hệ thống Polar đang dùng. */
 export function assertPolarUrl(url: string, environment: BillingEnvironment): string {
   const { protocol, hostname, username, password, port } = new URL(url);
@@ -65,22 +53,3 @@ export function assertPolarUrl(url: string, environment: BillingEnvironment): st
   }
   return url;
 }
-
-/** Đưa mốc thời gian của Polar về đủ 6 chữ số lẻ, để so sánh bằng thứ tự chữ mà không mất micro giây. */
-export function stamp(value: { created_at: string; modified_at: string | null }): string {
-  const raw = value.modified_at ?? value.created_at;
-  const match = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d+))?(?:Z|\+00:00)$/.exec(raw);
-  if (!match) return `${new Date(raw).toISOString().slice(0, -1)}000Z`;
-  return `${match[1]}.${(match[2] ?? "").padEnd(6, "0").slice(0, 6)}Z`;
-}
-
-export const orderKey = ({ environment, organizationId }: Scope, polarOrderId: string) =>
-  `polar:${environment}:${organizationId}:order:${polarOrderId}`;
-/** Ngược lại với `orderKey`. Trả về null khi lô không đến từ một đơn Polar. */
-export function parseOrderKey(key: string): (Scope & { polarOrderId: string }) | null {
-  const [, environment, organizationId, polarOrderId] = /^polar:(sandbox|production):([^:]+):order:([^:]+)$/.exec(key) ?? [];
-  if (!environment || !organizationId || !polarOrderId) return null;
-  return { environment: environment as Scope["environment"], organizationId, polarOrderId };
-}
-export const subscriptionKey = ({ environment, organizationId }: Scope, polarSubscriptionId: string) =>
-  `polar:${environment}:${organizationId}:sub:${polarSubscriptionId}`;

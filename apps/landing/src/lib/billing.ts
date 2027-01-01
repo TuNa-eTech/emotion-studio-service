@@ -10,11 +10,12 @@ import {
 import { z } from "zod";
 import { apiOrigin, APP_SLUG } from "./hub.ts";
 import { profileAccess, trialRows } from "./trial.ts";
-import { polarDestination } from "./payment.ts";
+import { paymentDestination, supportedProviders } from "./payment.ts";
 
 const entries = CreditEntry.array();
 const pending = z.object({ body: CreateCheckout, id: Id.optional() });
 const base = apiOrigin + "/v1/me/apps/" + APP_SLUG;
+const providers = "?providers=" + supportedProviders;
 const fmt = (n: number) => n.toLocaleString("en-US");
 const when = (s: string) => new Date(s).toLocaleString("en-US");
 let returned = Id.safeParse(history.state?.checkout).data;
@@ -100,7 +101,7 @@ export async function loadBilling(root: HTMLElement, user: string, signal: Abort
   if (signal.aborted) return;
   const result = await Promise.allSettled([
     api(profileAccess, "/ai/access", signal),
-    api(BillingOffers, "/billing/offers", signal),
+    api(BillingOffers, "/billing/offers" + providers, signal),
   ]);
   if (signal.aborted) return;
   if (
@@ -227,22 +228,24 @@ export async function loadBilling(root: HTMLElement, user: string, signal: Abort
   }
   root.append(offers, notice);
   let busy = false;
+  // Khách cũ quản lý thuê bao ở cổng đã mua, có thể khác cổng đang bán, nên chỉ nêu tên khi mua mới.
   async function navigate(body?: CreateCheckout) {
+    const seller = (body && p?.providerName) || "the billing page";
     if (busy || signal.aborted) return;
     busy = true;
     const controls = root.querySelectorAll("button,input");
     controls.forEach((c) => c.setAttribute("disabled", ""));
-    notice.textContent = "Opening Polar…";
+    notice.textContent = "Opening " + seller + "…";
     try {
-      let url: string;
+      let target: PortalSession;
       if (body) {
         sessionStorage.setItem(key, JSON.stringify({ body, id: saved?.id }));
-        const session = await api(CheckoutSession, "/billing/checkouts", signal, body);
+        const session = await api(CheckoutSession, "/billing/checkouts" + providers, signal, body);
         if (signal.aborted) return;
         sessionStorage.setItem(key, JSON.stringify({ body, id: session.id }));
-        url = session.url;
-      } else url = (await api(PortalSession, "/billing/portal", signal, {})).url;
-      if (!signal.aborted) location.assign(polarDestination(url));
+        target = session;
+      } else target = await api(PortalSession, "/billing/portal" + providers, signal, {});
+      if (!signal.aborted) location.assign(paymentDestination(target.url, target.provider));
     } catch (error) {
       if (signal.aborted) return;
       const rejected = error instanceof HttpError && [400, 403, 404, 409, 422, 503].includes(error.status);
@@ -257,8 +260,8 @@ export async function loadBilling(root: HTMLElement, user: string, signal: Abort
         !body && error instanceof HttpError && error.status === 404
           ? "No billing account found."
           : rejected
-            ? "Polar is unavailable for this account or plan. Refresh before trying again."
-            : "Couldn’t open Polar. Check your connection and browser storage.";
+            ? "Billing is unavailable for this account or plan. Refresh before trying again."
+            : "Couldn’t open " + seller + ". Check your connection and browser storage.";
       if (body) offers.replaceChildren(button("Check checkout", reload));
       controls.forEach((c) => c.removeAttribute("disabled"));
       busy = false;
@@ -305,7 +308,7 @@ export async function loadBilling(root: HTMLElement, user: string, signal: Abort
           output,
           node("p", fmt(p.creditsPerUsd) + " credits per USD. Unused top-ups carry over and require active Pro."),
           button(
-            "Continue to Polar",
+            "Continue to " + p.providerName,
             () => {
               if (input.reportValidity())
                 void navigate({ kind: "topup", units: input.valueAsNumber, requestKey: crypto.randomUUID() });

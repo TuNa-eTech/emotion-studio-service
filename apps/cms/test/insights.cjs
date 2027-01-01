@@ -111,12 +111,12 @@ async function run() {
     await p.setViewportSize({ width: 375, height: 760 });
     await shot("chat-mobile");
     await link("Nguồn thu và chi phí").click();
-    await see("Đối soát đơn ngoài Polar");
+    await see("Đối soát đơn ngoài hệ thống");
     await see("250.000");
     await p.getByRole("combobox", { name: "Nhóm chi phí theo" }).selectOption("funding");
     await see("Giá vốn chia theo tỷ trọng");
     await shot("sources-mobile");
-    await link("Mua ngoài Polar").click();
+    await link("Mua ngoài hệ thống").click();
     await see("1 người dùng trong kỳ");
     await see("0,120 USD");
     await shot("people-mobile");
@@ -147,7 +147,7 @@ async function run() {
     await see("Trang 2 / 10");
     await p.setViewportSize({ width: 1024, height: 768 });
     await p.goto(url("sources"));
-    await see("Đối soát đơn ngoài Polar");
+    await see("Đối soát đơn ngoài hệ thống");
     await p.getByRole("combobox", { name: "Nhóm chi phí theo" }).selectOption("accounts");
     await shot("sources-tablet");
     await link("images").click();

@@ -20,7 +20,7 @@ type Sealed = Pick<Account, "provider" | "environment" | "appId" | "id" | "baseU
 const encoder = new TextEncoder();
 export const local = (env: Env) => env.ENVIRONMENT === "development" || env.ENVIRONMENT === "test";
 
-async function masterKey(env: Env) {
+export async function masterKey(env: Env) {
   try {
     const bytes = Uint8Array.fromBase64(env.AI_MASTER_KEY ?? "");
     if (bytes.byteLength !== 32) throw paused();

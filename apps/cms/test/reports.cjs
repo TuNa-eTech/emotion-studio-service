@@ -106,7 +106,7 @@ async function run() {
     await tab("Nhu cầu Pro");
     await see("Mua Pro lần đầu");
     await see("Hành trình Pro");
-    await see("Polar sandbox");
+    await see("Môi trường thử");
     await see("Hiệu quả tạo nội dung");
     await see("Mô phỏng");
     await p.locator('[name="observeThrough"]').fill("2026-03-01");

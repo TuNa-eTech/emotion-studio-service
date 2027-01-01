@@ -21,6 +21,15 @@ export async function audienceGuard(db: Db, appId: string, userId: string) {
   return currentVersion(appId, "catalog", version?.id ?? null);
 }
 
+/** Mọi tài khoản đều mua được, không riêng nhóm thử. */
+export async function openToAll(db: Db, appId: string) {
+  const version = await published(db, appId, "catalog");
+  if (!version) return true;
+  if (version.settings.scope !== "catalog") return false;
+  const { audience } = version.settings.value;
+  return audience === undefined || StudioAudience.safeParse(audience).data?.mode === "all";
+}
+
 export async function requireAudience(db: Db, appId: string, userId: string) {
   const check = await audienceGuard(db, appId, userId);
   if (!check) throw new AppError("service_paused", "Dịch vụ AI đang tạm dừng");

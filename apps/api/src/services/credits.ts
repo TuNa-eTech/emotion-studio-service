@@ -130,7 +130,7 @@ async function readEntries(
   }));
 }
 
-/** Dùng chung lô và bút toán cho lần cấp riêng lẻ và đơn ngoài Polar. */
+/** Dùng chung lô và bút toán cho lần cấp riêng lẻ và đơn ngoài hệ thống thanh toán. */
 export function manualCreditStatements(
   db: Db,
   input: { accountId: string; amount: number; key: string; note: string; actor: string },

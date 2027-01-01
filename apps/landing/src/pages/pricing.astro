@@ -1,37 +1,38 @@
 ---
 import Base from "../layouts/Base.astro";
 import Icon from "../components/Icon.astro";
-import { formatNumber, legal, pricing } from "../lib/legal.ts";
+import { buildPlans } from "../lib/build-plans.ts";
+import { legal } from "../lib/legal.ts";
+import { planTexts, topUpRows } from "../lib/plans.ts";
 
-const { proUsd, proCredits, creditsPerUsd, minTopUpUsd, maxTopUpUsd } = pricing;
-const proStatus = "Pro isn’t on sale yet.";
-const usd = (value: number) => `$${formatNumber(value)}`;
-const examples = [minTopUpUsd, 20, 100, maxTopUpUsd];
+// Giá lúc build. Khi mở trang, đoạn script cuối trang thay bằng giá mới nhất từ API.
+const current = await buildPlans();
+const texts = planTexts(current);
 
-const plans = [
+const plans: { name: string; price: string; summary: string; features: { text: string; live?: string }[] }[] = [
   {
     name: "Free",
     price: "$0",
     summary: "Edit on your computer and use your own AI accounts.",
     features: [
-      "Timeline editing and MP4 export up to 4K",
-      "Projects and source files stay on your computer",
-      "Connect your own AI accounts. Their providers may charge you directly",
+      { text: "Timeline editing and MP4 export up to 4K" },
+      { text: "Projects and source files stay on your computer" },
+      { text: "Connect your own AI accounts. Their providers may charge you directly" },
     ],
   },
   {
     name: "Pro",
-    price: `$${proUsd}`,
+    price: texts["pro-price"],
     summary: "Create images and video through Emotion, without your own API keys.",
     features: [
-      "Everything in Free",
-      `${formatNumber(proCredits)} Emotion credits each month`,
-      "Option to buy more credits when you need them",
+      { text: "Everything in Free" },
+      { text: texts["pro-credits"], live: "pro-credits" },
+      { text: "Option to buy more credits when you need them" },
     ],
   },
 ];
 
-const details = [
+const details: { title: string; answer: string; live?: string }[] = [
   {
     title: "How are credits used?",
     answer: "Each image or video has a price in credits, based on the model and settings you choose. The app shows the price. Credits are held when a task is accepted and charged when the result is ready.",
@@ -46,7 +47,7 @@ const details = [
   },
   {
     title: "Can I cancel anytime?",
-    answer: "Yes. Open Manage billing from your account page. Pro stays active until the end of the period you’ve paid for, and you won’t be charged again.",
+    answer: "Yes. Open Manage billing from your account page and cancel at the next billing date. Pro stays active until the end of the period you’ve paid for, and you won’t be charged again.",
   },
   {
     title: "Can I request a refund?",
@@ -58,14 +59,15 @@ const details = [
   },
   {
     title: "Who handles payment?",
-    answer: "Polar is the merchant of record. It takes the payment, handles tax and sends your invoice.",
+    answer: texts.seller,
+    live: "seller",
   },
 ];
 ---
 
 <Base
   title="Emotion Studio Pricing — Free Editing and AI Options"
-  description={`Edit on a desktop timeline and export MP4 up to 4K for free. Connect your own AI account. Provider fees may apply. ${proStatus}`}
+  description={`Edit on a desktop timeline and export MP4 up to 4K for free. Connect your own AI account. Provider fees may apply. Pro is ${texts["pro-price"]} USD per month.`}
 >
   <h1>Pricing</h1>
   <p class="intro muted">Edit and export up to 4K for free. Pro adds image and video creation through Emotion.</p>
@@ -75,14 +77,19 @@ const details = [
       <section aria-labelledby={`plan-${name}`}>
         <div class="plan-header">
           <h2 id={`plan-${name}`}>{name}</h2>
-          <p class="price"><strong>{price}</strong> <span>{name === "Pro" ? "USD per month, plus tax" : "USD"}</span></p>
+          <p class="price"><strong data-live={name === "Pro" ? "pro-price" : undefined}>{price}</strong> <span>{name === "Pro" ? "USD per month, plus tax" : "USD"}</span></p>
         </div>
         <p>{summary}</p>
         <ul>
-          {features.map((feature) => <li><Icon name="check" />{feature}</li>)}
+          {features.map(({ text, live }) => <li><Icon name="check" /><span data-live={live}>{text}</span></li>)}
         </ul>
         {name === "Pro"
-          ? <p class="action muted">{proStatus}</p>
+          ? (
+            <div class="action">
+              <a class="button" href="/profile/" data-on-sale hidden={!current.onSale}>Get Pro</a>
+              <p class="muted" data-off-sale hidden={current.onSale}>Pro isn’t available to buy right now.</p>
+            </div>
+          )
           : <a class="button action" data-download href="/download/"><Icon name="download" size={18} />Download</a>}
       </section>
     ))}
@@ -91,16 +98,13 @@ const details = [
   <section class="topups" aria-labelledby="topups">
     <div>
       <h2 id="topups">Credit top-ups</h2>
-      <p class="muted">
-        With an active Pro plan, you can add {usd(minTopUpUsd)} to {usd(maxTopUpUsd)} at a time, in whole dollars.
-        Each dollar buys {formatNumber(creditsPerUsd)} credits. Tax is extra.
-      </p>
+      <p class="muted" data-live="top-up">{texts["top-up"]}</p>
     </div>
     <table>
       <thead><tr><th scope="col">Top-up</th><th scope="col">Credits</th></tr></thead>
-      <tbody>
-        {examples.map((amount) => (
-          <tr><td>{usd(amount)}</td><td>{formatNumber(amount * creditsPerUsd)}</td></tr>
+      <tbody data-top-ups>
+        {topUpRows(current).map((cells) => (
+          <tr>{cells.map((cell) => <td>{cell}</td>)}</tr>
         ))}
       </tbody>
     </table>
@@ -109,8 +113,8 @@ const details = [
   <section class="billing" aria-labelledby="details">
     <h2 id="details">Billing questions</h2>
     <dl>
-      {details.map(({ title, answer }) => (
-        <div><dt>{title}</dt><dd class="muted">{answer}</dd></div>
+      {details.map(({ title, answer, live }) => (
+        <div><dt>{title}</dt><dd class="muted" data-live={live}>{answer}</dd></div>
       ))}
     </dl>
     <p class="more muted">
@@ -119,6 +123,27 @@ const details = [
     </p>
   </section>
 </Base>
+
+<script>
+  import { livePlans, planTexts, topUpRows } from "../lib/plans.ts";
+
+  const all = (selector: string) => document.querySelectorAll<HTMLElement>(selector);
+  async function refresh() {
+    const plans = await livePlans();
+    for (const [key, text] of Object.entries(planTexts(plans)))
+      all(`[data-live="${key}"]`).forEach((element) => (element.textContent = text));
+    all("[data-on-sale]").forEach((element) => (element.hidden = !plans.onSale));
+    all("[data-off-sale]").forEach((element) => (element.hidden = plans.onSale));
+    const rows = topUpRows(plans).map((cells) => {
+      const row = document.createElement("tr");
+      for (const cell of cells) row.insertCell().textContent = cell;
+      return row;
+    });
+    all("[data-top-ups]").forEach((body) => body.replaceChildren(...rows));
+  }
+  // Không tải được thì giữ giá lúc build. Trang thanh toán vẫn luôn hiện giá thật trước khi trả tiền.
+  void refresh().catch(() => undefined);
+</script>
 
 <style>
   .intro {
@@ -212,11 +237,13 @@ const details = [
     gap: .65rem;
   }
 
-  p.action {
+  div.action {
     display: flex;
     align-items: center;
     min-height: 2.75rem;
   }
+
+  .action [hidden] { display: none; }
 
   .topups, .billing {
     display: grid;
@@ -240,7 +267,7 @@ const details = [
     font-variant-numeric: tabular-nums;
   }
 
-  th, td {
+  th, table :global(td) {
     padding: 0.75rem 0;
     border-bottom: 1px solid var(--line);
     text-align: left;
@@ -252,7 +279,7 @@ const details = [
     font-weight: 500;
   }
 
-  :is(th, td):last-child {
+  th:last-child, table :global(td:last-child) {
     text-align: right;
   }
 

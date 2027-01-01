@@ -14,6 +14,7 @@ const draft = {
   status: "draft",
   environment: "sandbox",
   unbound: false,
+  links: [],
   createdAt: now,
   updatedBy: "local",
   reason: "Mặc định",
@@ -35,6 +36,8 @@ const mapped = { ...draft, revision: 2, values: { ...draft.values, proProductId:
 const published = { ...mapped, status: "published", publishedAt: now, publishedBy: "local" };
 const overview = {
   environment: "sandbox",
+  provider: "polar",
+  providerName: "Polar",
   organizationId: environmentFor("development").polar.organizationId,
   selling: false,
   salesEnabled: false,
@@ -48,7 +51,7 @@ const overview = {
   published: null,
 };
 const ready = { ...overview, published, salesEnabled: true, selling: true };
-const check = { ok: true, checkedAt: now, problems: [] };
+const check = { provider: "polar", ok: true, checkedAt: now, problems: [] };
 const base = "/apps/emotion-studio/billing";
 const path = `${base}/offers/${draft.id}`;
 
@@ -89,7 +92,7 @@ test("tạo ứng dụng, gắn sản phẩm, đối chiếu, công bố đúng 
     "POST /apps",
     `GET ${base}/overview`,
     `POST ${base}/offers/init`,
-    `GET ${base}/polar-products`,
+    `GET ${base}/providers/polar/products`,
     `PATCH ${path}`,
     `POST ${path}/check`,
     `POST ${path}/publish`,

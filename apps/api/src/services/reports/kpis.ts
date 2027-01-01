@@ -35,7 +35,7 @@ const base = `paid as (
 
 export const cohortSql = `${base}, starts as (
  select userId,min(createdAt) at from billing_checkouts where appId=?1 and (?2 is null or userId=?2)
- and environment=?6 and organizationId=?7 and kind='pro' and polarCheckoutId is not null and createdAt<?8 group by userId
+ and environment=?6 and (provider<>'polar' or organizationId=?7) and kind='pro' and polarCheckoutId is not null and createdAt<?8 group by userId
 ), firsts as (
  select *,row_number() over(partition by userId order by paidAt,polarCreatedAt,id) seq from paid where kind='pro'
 ), checkoutGroup as (
@@ -59,7 +59,7 @@ export const cohortSql = `${base}, starts as (
  else 'pending' end outcome
  from periods p left join periods next on next.userId=p.userId and next.polarSubscriptionId=p.polarSubscriptionId
  and next.startsAt=p.endsAt and next.billingReason='subscription_cycle'
- left join billing_subscriptions s on s.appId=?1 and s.environment=?6 and s.organizationId=?7
+ left join billing_subscriptions s on s.appId=?1 and s.environment=?6 and (s.provider<>'polar' or s.organizationId=?7)
  and s.userId=p.userId and s.polarSubscriptionId=p.polarSubscriptionId
  and s.updatedAt<?8 and s.updatedAt>=p.endsAt
  where p.endsAt>=?3 and p.endsAt<?4 and p.endsAt<?8

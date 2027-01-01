@@ -49,7 +49,7 @@ async function run() {
       });
     }
     await p.goto(origin + app + "/licenses");
-    await button("Ghi đơn ngoài Polar").click();
+    await button("Ghi đơn ngoài hệ thống").click();
     await p.getByLabel("Email người nhận").fill("new@example.test");
     await button("Tra cứu tài khoản").click();
     const dialog = p.getByRole("dialog");
@@ -69,7 +69,7 @@ async function run() {
     await p.goto(origin + app + "/reports?tab=sources");
     const form = p
       .locator("section")
-      .filter({ has: p.getByRole("heading", { name: "Đối soát đơn ngoài Polar" }) })
+      .filter({ has: p.getByRole("heading", { name: "Đối soát đơn ngoài hệ thống" }) })
       .last();
     await form.getByLabel("Tỷ giá chung (VND/USD)").fill("25500");
     await button("Điền tỷ giá còn trống trên trang").click();

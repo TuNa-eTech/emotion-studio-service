@@ -28,7 +28,7 @@ export type EmbeddedSubscription = z.infer<typeof EmbeddedSubscription>;
 export const PolarSubscription = z.object({ ...subscriptionFields, customer: Customer });
 export type PolarSubscription = z.infer<typeof PolarSubscription>;
 
-export const PolarOrder = z.object({
+const OrderBody = z.object({
   ...base,
   status: z.string(),
   paid: z.boolean(),
@@ -55,6 +55,11 @@ export const PolarOrder = z.object({
     z.object({ amount: z.int(), proration: z.boolean(), start_timestamp: Time.nullish(), end_timestamp: Time.nullish() }),
   ),
 });
+/** Phí chưa về thì Polar gửi 0. Chỉ coi 0 là số thật khi khách không phải trả đồng nào. */
+export const PolarOrder = OrderBody.transform((order) => ({
+  ...order,
+  platform_fee_amount: order.platform_fee_amount > 0 || order.total_amount === 0 ? order.platform_fee_amount : null,
+}));
 export type PolarOrder = z.infer<typeof PolarOrder>;
 
 export const PolarRefund = z.object({

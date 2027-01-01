@@ -105,7 +105,7 @@ const environments: Record<EnvironmentName, Environment> = {
     firebase,
     // Cấp quyền quản trị và mã hóa kết nối. Từng model vẫn cần được duyệt trong CMS trước khi chạy.
     studioSecretsEnabled: true,
-    // Deploy cần đủ POLAR_ACCESS_TOKEN và POLAR_WEBHOOK_SECRET. Chỉ mở bán trong CMS sau khi Polar duyệt tài khoản.
+    // Deploy cần đủ POLAR_ACCESS_TOKEN và POLAR_WEBHOOK_SECRET. Khóa Dodo nhập trong CMS, không nằm ở đây.
     polar: { environment: "production", organizationId: "9e2340ca-e04c-4d24-a643-b56d70d8e0e7", enabled: true },
   },
 };

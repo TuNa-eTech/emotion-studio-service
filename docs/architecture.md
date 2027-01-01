@@ -122,11 +122,20 @@ Bảng giá `PRICES` và `registry.ts` dành cho audio giả lập. Nhà cung c�
 
 ## Thanh toán
 
-[Bán ngoài Polar và cấp credit](manual-sales.md) dùng biên nhận riêng trong `manual_grants`. API nhận đơn chờ khi tài khoản đã xác minh truy cập ứng dụng tương ứng. Trạng thái đã nhận, license, lô credit và sổ ví cùng được ghi trong một giao dịch D1.
+[Bán ngoài hệ thống và cấp credit](manual-sales.md) dùng biên nhận riêng trong `manual_grants`. API nhận đơn chờ khi tài khoản đã xác minh truy cập ứng dụng tương ứng. Trạng thái đã nhận, license, lô credit và sổ ví cùng được ghi trong một giao dịch D1.
 
-### Đơn qua Polar
+### Đơn qua cổng thanh toán
 
-Polar thu tiền, tính thuế và quản lý thuê bao. API của mình quyết định giá, quyền Pro và credit. Mã nằm trong `apps/api/src/services/billing`.
+Cổng thanh toán là bên bán ghi trên biên nhận: thu tiền, tính thuế và quản lý thuê bao. Hiện có hai cổng, Polar và Dodo Payments. Mỗi cổng là một module trong `providers/`, chỉ gọi API của cổng và đổi dữ liệu về dạng chung; phần cấp quyền, thu hồi và sổ ví chỉ có một bản.
+
+- **Cổng đang chọn chỉ quyết định lần mua mới.** Nó nằm ở `billing_settings.activeProvider`, đổi trong CMS > Thanh toán > Cổng thanh toán. Webhook, cron, hoàn tiền và trang quản lý thuê bao luôn theo cột `provider` trên đơn hoặc thuê bao, kể cả khi cổng đó đã thôi bán.
+- **Một người chỉ có một gói Pro còn hiệu lực, tính trên mọi cổng.** Phiên Pro còn mở ở cổng cũ được hỏi lại đúng cổng cũ.
+- **Khóa Polar nằm ở Worker secret, khóa Dodo nhập trong CMS** và mã hóa bằng `AI_MASTER_KEY` trong `billing_connections`, gắn với đúng môi trường, cổng và tài khoản. API không bao giờ trả khóa ra. Đổi `AI_MASTER_KEY` thì phải nhập lại khóa Dodo.
+- **Các cột `polar*` giữ mã của mọi cổng.** Tên cũ được giữ để bản API cũ vẫn chạy trong lúc migrate. `organizationId` của đơn Dodo là `business_id`.
+- **App gửi `?providers=polar,dodo`.** App không gửi (desktop tới 0.1.9) thì chỉ mở được Polar, nên khi bán bằng cổng khác máy chủ báo không bán thay vì tạo một phiên app không mở được.
+- **Thêm cổng mới:** thêm mã vào `BillingProvider` trong contracts, viết module theo `providers/types.ts`, khai báo ở `modules.ts` và `registry.ts`, thêm điều khoản ở `apps/landing/src/lib/sellers.ts` và tên miền ở `payment.ts`, `wallet.rs`.
+
+Các bước dưới đây dùng Polar làm ví dụ; Dodo đi cùng đường, webhook ở `/v1/webhooks/dodo`. API của mình quyết định giá, quyền Pro và credit. Mã nằm trong `apps/api/src/services/billing`.
 
 1. App gọi `POST /v1/me/apps/{app}/billing/checkouts`. API chép giá và tỷ lệ credit đang công bố vào `billing_checkouts`, rồi xin Polar một địa chỉ thanh toán.
 2. Khách trả tiền trên trang của Polar. Trình duyệt quay về chưa chứng minh điều gì; app hỏi `GET .../checkouts/{id}` cho tới khi `paid`.
@@ -144,6 +153,17 @@ Những điều Polar sandbox trả về khác với suy đoán ban đầu:
 - **Tranh chấp thua không đổi đơn.** Đơn vẫn `paid`, hoàn 0 đồng. Số phải thu hồi tính từ chính tranh chấp.
 - **SDK 1.0.2 không biết `dispute.*`** dù Polar có gửi. Chữ ký đã được kiểm tra trước, nên sự kiện vẫn được nhận.
 
+Những điểm riêng của Dodo:
+
+- **Thuê bao, hoàn tiền và tranh chấp không có ngày sửa.** Webhook chỉ báo có thay đổi; API luôn đọc lại tài nguyên rồi mới áp dụng.
+- **Credit cấp theo khoản thu thành công và `service_periods` của nó**, không theo `subscription.renewed`.
+- **Phí chỉ được ghi khi quyết toán bằng USD.** Chưa có thì lưu `null`, cron đọc lại sau.
+- **Trang của Dodo không cho khách đổi số lượng**, nên lần nạp không kèm số tiền sẽ dùng mức tối thiểu.
+- **Trang thử nằm ở `test.checkout.dodopayments.com` và `test.customer.dodopayments.com`**, đã đối chiếu với tài khoản thật ngày 01/01/2027. Lượt nạp 1.000 USD tạo phiên được ở chế độ test.
+- **Đã mua thử thật ở chế độ test ngày 01/01/2027**, nhận đơn bằng đối soát: mua Pro, nạp 5 USD, gia hạn, hoàn một phần, hoàn toàn bộ, hủy ngay. Lần gia hạn giữ nguyên `metadata` của phiên đầu. Phí Pro là 1,00 USD, đúng mức ước tính 6% + 0,40 USD. Mỗi lần hoàn Dodo thu thêm 1 USD.
+- **Kỳ của thuê bao sang trước, khoản thu gia hạn về sau ít phút.** Chưa có khoản thu thì chưa cấp credit.
+- **Chưa nhận webhook có chữ ký thật của Dodo.** Chữ ký mới qua test bằng SDK. Nếu webhook hỏng, cron vẫn lấy đơn về trong 10 phút.
+
 Những điều phải giữ khi sửa phần này:
 
 - **Mỗi đơn cấp một lần, mỗi kỳ cấp một lần.** Khóa duy nhất trong D1 giữ điều này, không phải việc kiểm tra trước khi ghi.
@@ -157,7 +177,7 @@ Những điều phải giữ khi sửa phần này:
 - **Mỗi đơn có nhiều nhất một lời nhắc `credits_unrecovered` đang mở.** Chỉ `owedNotice` ghi lời nhắc này, trong batch đổi số đã thu hồi, đã dùng hoặc đang giữ, nên con số luôn khớp với lô. Lời nhắc nhân sự đã bỏ qua chỉ được báo lại khi số tiền hoàn đổi.
 - **Đơn đổi khách hàng, thuê bao, sản phẩm hoặc phiên mua thì bị khóa.** Việc `identity_conflict` còn mở thì đơn không được cấp và không mở được trang quản lý thuê bao.
 - **Không cấp Pro khi chưa biết trạng thái thuê bao.** Đơn chờ, API hỏi Polar đúng thuê bao đó. Thuê bao đã ngừng thì lô bị cắt ngay trong giao dịch cấp.
-- **Chỉ Polar mới mở khóa được phiên mua Pro.** Phiên đang xác nhận hoặc có vẻ quá hạn được hỏi lại Polar trước khi tạo phiên mới; không hỏi được thì vẫn khóa, để không ai trả tiền hai lần.
+- **Chỉ cổng đã mở phiên mới mở khóa được phiên mua Pro.** Phiên đang xác nhận hoặc có vẻ quá hạn được hỏi lại đúng cổng đó trước khi tạo phiên mới; không hỏi được thì vẫn khóa, để không ai trả tiền hai lần.
 - **Bản giá đã công bố không sửa được.** Thuê bao cũ gia hạn theo bản lúc đăng ký.
 - **Không ghi địa chỉ thanh toán, nội dung sự kiện hay lỗi thô của SDK ra log.** Các chỗ đó có email và mã phiên của khách.
 - `services/billing/ledger.ts` là chỗ nối với ví. Chưa gọi `bindLedger` thì không bán được, và đơn đã thu nằm chờ chứ không mất.
@@ -193,13 +213,35 @@ POLAR_ENVIRONMENT=sandbox polar webhook listen 9087/v1/webhooks/polar --org emot
 
 `@polar-sh/sdk` ghim ở 1.0.2 vì các bản sau cần Node 24. Webhook endpoint phải chọn phiên bản API `2026-10`.
 
+### Kiểm thử với Dodo ở chế độ test
+
+Chạy trên máy local. Staging chưa được tạo trên Cloudflare. Không mở cổng local ra mạng, vì mã đăng nhập cố định là `000000`.
+
+1. `pnpm bootstrap` tự sinh `AI_MASTER_KEY` trong `apps/api/.dev.vars`. Chạy `pnpm dev`.
+2. Đăng nhập Dodo CLI ở Test Mode bằng `npx dodopayments-cli@latest login`, rồi chạy `npx dodopayments-cli@latest wh listen http://localhost:8787/v1/webhooks/dodo` (cộng thêm `DEV_PORT_OFFSET` vào cổng). Lần đầu CLI tạo một webhook chuyển tiếp trong Dodo > Developer > Webhooks.
+3. Trong CMS > Thanh toán > Cổng thanh toán, dán khóa `dodo_test_…` và khóa `whsec_…` của webhook đó. Chọn hai sản phẩm có sẵn ở tài khoản test: Pro `pdt_0NvLDNCOjLpCjcYI1MWAX` và nạp thêm `pdt_0NvLDNEMMfJAtzH8WHsll`. Kiểm tra kết nối rồi chọn Dodo để bán.
+4. Mua Pro và nạp thêm bằng thẻ thử trong tài liệu của Dodo. Đối chiếu đơn, kỳ, lô credit và phí. Hoàn một phần, hủy thuê bao, tắt webhook rồi chạy **Đối soát**; chạy hai lần không được ghi thêm.
+
 ### Trước khi mở bán
 
-- Polar duyệt tài khoản thật. Sản phẩm tạo nội dung bằng AI có thể bị xét kỹ hơn; kết quả hiện chưa rõ.
+Bán bằng Dodo:
+
+- Dodo duyệt tài khoản thật. Website lúc xét duyệt phải có giá, điều khoản, chính sách riêng tư, hoàn tiền và liên hệ.
+- Migration 0013, API, CMS và landing đã lên production ngày 01/01/2027, từ nhánh `feature/payment-providers`. Worker production đã có `AI_MASTER_KEY` và `AI_ADMIN_GRANTS`; kiểm tra người nhập khóa có quyền `secrets` và `publish`.
+- Trong CMS: dán khóa `dodo_live_…`, tạo webhook, tạo sản phẩm, kiểm tra kết nối, chọn Dodo để bán rồi mới bật bán. Trong trang quản trị Dodo: tắt Adaptive Currency, xem giới hạn mỗi lượt ở Pricing (bảng giá cho nạp tới 1.000 USD) và chọn có cho khách hủy ngay hay không.
+- Mua thật một đơn nhỏ rồi hoàn lại. Đơn, credit, phí và tiền hoàn phải khớp trang quản trị Dodo.
+- Phát hành bản desktop mở được Dodo trước khi chuyển cổng, vì bản cũ sẽ báo tạm ngừng bán.
+- Build lại landing sau khi chuyển cổng. Trang giá tự đổi, nhưng điều khoản, riêng tư và hoàn tiền giữ tên cổng lúc build.
+
+Bán bằng Polar:
+
+- Polar duyệt tài khoản thật.
 - Đã có hai sản phẩm ở tổ chức thật, tính thuế ngoài giá: Pro 9,99 USD mỗi tháng (`bb5775c7-f6bd-4204-b86f-c901f6bc6de2`) và nạp thêm 1 USD một đơn vị (`dd918b96-4b6f-4547-9ff7-12b81856b73a`).
 - Đã tạo webhook endpoint tới `/v1/webhooks/polar` và bật production trong `config/environments.ts`. Trước khi deploy phải đặt `POLAR_ACCESS_TOKEN`, `POLAR_WEBHOOK_SECRET` và `AI_ADMIN_GRANTS` trên Worker.
-- Đối chiếu `pricing` trong `apps/landing/src/lib/legal.ts` với bản giá trong CMS. Ba trang chính sách dùng chung tên, email, ngày hiệu lực, tuổi mua hàng và thời hạn yêu cầu xét hoàn tiền ở `legal`. Khi thay đổi chính sách, cập nhật ngày hiệu lực, kiểm tra nội dung với bên vận hành rồi build lại landing. Thời hạn xét đơn chưa sử dụng không áp dụng cho lỗi thanh toán, thiếu quyền lợi hoặc quyền theo luật.
-- Khi mở bán, thay dòng "Pro isn’t on sale yet" ở `apps/landing/src/pages/pricing.astro` rồi deploy lại landing.
+
+Cho mọi cổng:
+
+- Giá trên landing lấy từ `GET /v1/apps/{app}/billing/plans`, không còn chép tay. Ba trang chính sách dùng chung tên, email, ngày hiệu lực, tuổi mua hàng và thời hạn yêu cầu xét hoàn tiền ở `legal`. Khi thay đổi chính sách, cập nhật ngày hiệu lực, kiểm tra nội dung với bên vận hành rồi build lại landing. Thời hạn xét đơn chưa sử dụng không áp dụng cho lỗi thanh toán, thiếu quyền lợi hoặc quyền theo luật.
 - Trong CMS: soạn bản giá, đối chiếu, công bố, rồi mới bật công tắc bán. Tắt công tắc chỉ chặn phiên mới; đơn đã thu vẫn được xử lý.
 
 ## Tải file lên
@@ -215,7 +257,7 @@ CMS chia file thành các phần 16 MB và gửi qua Worker vào R2 multipart, v
 ## Chưa làm
 
 - Tự build lại landing khi công bố nội dung trong CMS.
-- Mở bán thật. Phần thanh toán đã viết và thử trên Polar sandbox, đang tắt ở staging và chưa mở bán ở production; xem "Trước khi mở bán".
+- Mở bán thật. Phần thanh toán đã thử trên Polar sandbox và Dodo test mode; webhook có chữ ký thật của Dodo thì chưa. Ở production đang đóng bán cho tới khi một cổng duyệt tài khoản. Staging chưa được tạo; xem "Trước khi mở bán".
 - Nhà cung cấp AI thật. Bảng giá trong `src/ai/pricing.ts` là giá tạm.
 - Trần chi tiêu AI mỗi ngày và nút tắt AI khẩn cấp. Cần có trước khi dùng key thật.
 - Tự xóa kết quả AI cũ trong R2 (tiền tố `ai-results/`).

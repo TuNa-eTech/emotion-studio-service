@@ -1,6 +1,14 @@
 ---
 import Legal from "../layouts/Legal.astro";
-import { formatNumber, legal, pricing } from "../lib/legal.ts";
+import { buildPlans } from "../lib/build-plans.ts";
+import { legal } from "../lib/legal.ts";
+import { formatNumber, price, usd } from "../lib/plans.ts";
+import { sellersOf } from "../lib/sellers.ts";
+
+const plans = await buildPlans();
+const all = sellersOf(plans);
+const seller = all[0]!;
+const past = all.slice(1);
 ---
 
 <Legal title="Terms of Service" description="Your rights and responsibilities when using Emotion Studio, including AI editing, subscriptions, credit balances and cancellations.">
@@ -53,20 +61,26 @@ import { formatNumber, legal, pricing } from "../lib/legal.ts";
   <p>Our <a href="/pricing/">pricing page</a> shows plan availability. These billing terms apply when you make a purchase.</p>
   <ul>
     <li><strong>Free</strong> includes local editing and export. If you connect your own AI account or agent, that provider’s terms and charges apply.</li>
-    <li><strong>Pro</strong> costs ${pricing.proUsd} USD per month and includes {formatNumber(pricing.proCredits)} credits for each paid monthly period.</li>
+    <li><strong>Pro</strong> costs {price(plans.proPriceCents)} USD per month and includes {formatNumber(plans.proCredits)} credits for each paid monthly period.</li>
     <li>
-      <strong>Top-ups</strong> are one-time purchases for active Pro accounts. You can add ${pricing.minTopUpUsd}{" "}
-      to ${formatNumber(pricing.maxTopUpUsd)} USD in whole dollars at {formatNumber(pricing.creditsPerUsd)} credits per dollar.
+      <strong>Top-ups</strong> are one-time purchases for active Pro accounts. You can add {usd(plans.minTopUpUsd)}{" "}
+      to {usd(plans.maxTopUpUsd)} USD in whole dollars at {formatNumber(plans.creditsPerUsd)} credits per dollar.
     </li>
   </ul>
   <p>
-    Polar is the merchant of record. It processes payments, handles tax and issues receipts.
-    Prices above exclude tax. Review the total, payment frequency and <a href={legal.buyerTerms}>Polar Buyer Terms</a>{" "}
+    {seller.name} is the merchant of record. It processes payments, handles tax and issues receipts.
+    Prices above exclude tax. Review the total, payment frequency and <a href={seller.buyerTerms}>{seller.name} Buyer Terms</a>{" "}
     at checkout before you pay.
   </p>
+  {past.map(({ name, buyerTerms }) => (
+    <p>
+      If your receipt names {name}, it remains the merchant of record for that purchase and its renewals,
+      and the <a href={buyerTerms}>{name} Buyer Terms</a> apply.
+    </p>
+  ))}
   <p>
     <strong>Pro renews monthly until you cancel.</strong> Before your next renewal, open{" "}
-    <a href="/profile/">your account</a>, choose <strong>Manage billing</strong> and confirm cancellation in Polar.
+    <a href="/profile/">your account</a>, choose <strong>Manage billing</strong> and schedule the cancellation.
     You keep Pro through the paid period. See the <a href="/refunds/">Refund Policy</a> for refund requests and billing errors.
   </p>
 
@@ -103,8 +117,14 @@ import { formatNumber, legal, pricing } from "../lib/legal.ts";
   <p>You may not use Emotion Studio to do any of the following.</p>
   <ul>
     <li>Break the law, infringe intellectual property or violate someone’s privacy.</li>
-    <li>Create sexual content involving minors or intimate images of a person without their consent.</li>
-    <li>Impersonate someone, commit fraud or use deceptive media to cause harm.</li>
+    <li>Create pornographic or sexually explicit content, including AI-generated content, or any sexual content involving minors.</li>
+    <li>
+      Make deepfakes, swap faces, clone a voice or otherwise imitate a real person’s likeness or voice
+      without their permission.
+    </li>
+    <li>Impersonate a person or organization, commit fraud or use deceptive media to mislead people.</li>
+    <li>Create content that promotes violence, hatred or harassment.</li>
+    <li>Scrape data, send spam or create fake reviews or engagement.</li>
     <li>Bypass payment, credit limits or security controls, access someone else’s account or disrupt the service.</li>
   </ul>
   <p>

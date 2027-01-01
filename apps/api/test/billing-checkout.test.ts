@@ -2,7 +2,7 @@ import type { CheckoutSession, PortalSession } from "@app-hub/contracts";
 import { env } from "cloudflare:workers";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { bindLedger } from "../src/services/billing/ledger.ts";
-import { polarConfig } from "../src/services/billing/polar.ts";
+import { polarConfig } from "../src/services/billing/providers/polar/config.ts";
 import { api, buy, checkoutOf, deliver, givePro, mockPolar, newBuyer, newCheckout, offersOf, openShop, publish, replay, type Shop, connectTestLedger } from "./billing-helpers.ts";
 import { PRO_PRODUCT, proOrder, TOPUP_PRODUCT, topUpOrder } from "./fixtures/polar-events.ts";
 import { admin } from "./helpers.ts";
@@ -151,7 +151,7 @@ describe("portal", () => {
     const event = replay(buyer, await buy(buyer, "pro"))(proOrder[1]);
     await deliver(event);
     const polar = mockPolar({ "POST /v1/customer-sessions": () => ({ customer_portal_url: "https://sandbox.polar.sh/portal/x" }) });
-    expect(await api<PortalSession>(buyer, "POST", "/portal")).toEqual({ url: "https://sandbox.polar.sh/portal/x" });
+    expect(await api<PortalSession>(buyer, "POST", "/portal")).toEqual({ provider: "polar", url: "https://sandbox.polar.sh/portal/x" });
     expect(polar.calls[0]?.body).toMatchObject({ customer_id: event.data["customer_id"] });
     await checkout(buyer, { requestKey: newKey(), kind: "pro" }, 409);
   });

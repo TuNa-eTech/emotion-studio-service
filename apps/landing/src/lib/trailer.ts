@@ -17,7 +17,7 @@ const thumbs = studio.querySelectorAll<HTMLImageElement>(".attachments img");
 const videoFrames = typeof video.requestVideoFrameCallback === "function";
 const shots = [
   { focus: "79%", kicker: "A short film", title: "Beyond" },
-  { focus: "51%", kicker: "01", title: "The crossing" },
+  { focus: "51%", kicker: "01", title: "Crossing" },
   { focus: "78%", kicker: "02", title: "Escape" },
   { focus: "78%", kicker: "In orbit", title: "Beyond" },
 ];
@@ -118,6 +118,11 @@ for (const button of studio.querySelectorAll<HTMLButtonElement>("[data-edit]")) 
   button.addEventListener("click", () => {
     const data = button.dataset;
     const active = cut.classList.toggle(data.edit!);
+    const link = studio.querySelector<HTMLAnchorElement>("[data-continue]")!;
+    const next = new URL(link.href);
+    if (active) next.searchParams.set(data.edit!, "1");
+    else next.searchParams.delete(data.edit!);
+    link.href = next.href;
     button.querySelector("span")!.textContent = (active ? data.undo : data.original)!;
     button.setAttribute("aria-pressed", String(active));
     request.textContent = (active ? data.request : data.restore)!;

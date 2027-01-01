@@ -1,7 +1,8 @@
 import { type ChildProcess, execFile, spawn } from "node:child_process";
-import { constants, copyFileSync, existsSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { appendFileSync, constants, copyFileSync, existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
+import { parseEnv, promisify } from "node:util";
 
 export const root = fileURLToPath(new URL("../..", import.meta.url));
 
@@ -32,7 +33,14 @@ export function ensureLocalEnv(): void {
 
 /** Smoke test chỉ cần secret của API local. */
 export function ensureDevVars(): void {
-  copyExample("apps/api/.dev.vars");
+  const path = "apps/api/.dev.vars";
+  copyExample(path);
+  // Mỗi máy một khóa. Thiếu nó thì CMS local không lưu được khóa của cổng thanh toán và dịch vụ AI.
+  const file = `${root}/${path}`;
+  const text = readFileSync(file, "utf8");
+  if (!parseEnv(text)["AI_MASTER_KEY"]) {
+    appendFileSync(file, `${text.endsWith("\n") ? "" : "\n"}AI_MASTER_KEY=${randomBytes(32).toString("base64")}\n`);
+  }
 }
 
 export async function isUp(url: string): Promise<boolean> {

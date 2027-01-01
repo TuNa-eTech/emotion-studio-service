@@ -1,89 +1,90 @@
 import type { ReconcileResult } from "@app-hub/contracts";
 import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, notInArray, or, sql } from "drizzle-orm";
+import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import type { Db } from "../../db/client.ts";
 import { billingAdjustments, billingCheckouts, billingOrders, billingSubscriptions, billingSync } from "../../db/schema/index.ts";
-import { PolarSubscription } from "./payloads.ts";
 import { findCheckout, syncReversal } from "./apply.ts";
 import { refreshCheckout } from "./checkouts.ts";
 import { eventOwner, processDue, processEvent, storeEvent } from "./inbox.ts";
 import { ledgerReady } from "./ledger.ts";
-import { describePolarError, polarClient, type PolarClient, polarConfig, type PolarConfig, stamp } from "./polar.ts";
+import { describeError } from "./providers/errors.ts";
+import { stamp } from "./providers/keys.ts";
+import { loadGateway, loadGateways } from "./providers/registry.ts";
+import type { Gateway, Item, LocalState, Resource, Scope } from "./providers/types.ts";
 
 /*
- * Đối soát: đọc lại từ Polar những gì webhook có thể đã bỏ lỡ. Mỗi thay đổi tìm thấy được đưa vào
+ * Đối soát: đọc lại từ các cổng những gì webhook có thể đã bỏ lỡ. Mỗi thay đổi tìm thấy được đưa vào
  * cùng hộp thư với webhook, nên không có đường cấp quyền thứ hai.
  */
-type Resource = (typeof billingSync.$inferSelect)["resource"];
-interface Item {
-  id: string;
-  created_at: string;
-  modified_at: string | null;
-}
-
 const RESOURCES: Resource[] = ["orders", "subscriptions", "refunds", "disputes"];
-const TYPE: Record<Resource, string> = {
-  orders: "order.updated",
-  subscriptions: "subscription.updated",
-  refunds: "refund.updated",
-  disputes: "dispute.updated",
-};
-const PAGE_SIZE = 100;
 const PAGES_PER_RUN = 3;
 const LEASE_MS = 5 * 60_000;
 const DAY_MS = 86_400_000;
-/** Đọc lùi thêm vài ngày so với lần trước, phòng khi Polar tạo mục muộn hoặc phân trang bị xê dịch. */
+/** Đọc lùi thêm vài ngày so với lần trước, phòng khi cổng tạo mục muộn hoặc phân trang bị xê dịch. */
 const OVERLAP_MS = 3 * DAY_MS;
+/** Dòng của đúng cổng và tài khoản này. */
+const ofScope = (
+  { provider, environment, organizationId }: Scope,
+  table: { provider: SQLiteColumn; environment: SQLiteColumn; organizationId: SQLiteColumn },
+) => and(eq(table.provider, provider), eq(table.environment, environment), eq(table.organizationId, organizationId));
 const FEE_WATCH_MS = 60 * DAY_MS;
 /** Chờ webhook một lúc rồi mới hỏi lại phiên mua. */
 const CHECKOUT_WAIT_MS = 10 * 60_000;
 
-async function fetchPage(client: PolarClient, resource: Resource, organizationId: string, page: number) {
-  const query = { organization_id: organizationId, page, limit: PAGE_SIZE };
-  // Riêng thuê bao, Polar không cho sắp theo ngày tạo.
-  const result =
-    resource === "subscriptions"
-      ? await client.subscriptions.list({ ...query, sorting: ["-started_at"] })
-      : await client[resource].list({ ...query, sorting: ["-created_at"] });
-  return { items: result.items as Item[], last: page >= result.pagination.max_page };
-}
+/** Cổng ngoài Polar có mốc đọc riêng, vì mỗi cổng có danh sách riêng. */
+export const syncScope = (provider: Scope["provider"], appId = "") => (provider === "polar" ? appId : `${provider}:${appId}`);
 
-/** Mốc sửa của bản đang giữ, theo mã Polar. */
-async function localStamps(db: Db, { environment }: PolarConfig, resource: Resource, ids: string[]): Promise<Map<string, string>> {
-  const found = new Map<string, string>();
+/** Trạng thái của bản đang giữ, theo mã của cổng. */
+async function localStates(db: Db, { environment }: Scope, resource: Resource, ids: string[]): Promise<Map<string, LocalState>> {
+  const found = new Map<string, LocalState>();
+  const [o, s, a] = [billingOrders, billingSubscriptions, billingAdjustments];
   // D1 cho tối đa 100 tham số mỗi câu lệnh.
   for (let start = 0; start < ids.length; start += 50) {
     const part = ids.slice(start, start + 50);
     const rows =
       resource === "orders"
         ? await db
-            .select({ id: billingOrders.polarOrderId, at: billingOrders.polarModifiedAt })
-            .from(billingOrders)
-            .where(and(eq(billingOrders.environment, environment), inArray(billingOrders.polarOrderId, part)))
+            .select({
+              id: o.polarOrderId,
+              at: o.polarModifiedAt,
+              status: o.status,
+              feeCents: o.feeCents,
+              netCents: o.netCents,
+              refundedCents: o.refundedCents,
+            })
+            .from(o)
+            .where(and(eq(o.environment, environment), inArray(o.polarOrderId, part)))
         : resource === "subscriptions"
           ? await db
-              .select({ id: billingSubscriptions.polarSubscriptionId, at: billingSubscriptions.polarModifiedAt })
-              .from(billingSubscriptions)
-              .where(and(eq(billingSubscriptions.environment, environment), inArray(billingSubscriptions.polarSubscriptionId, part)))
+              .select({
+                id: s.polarSubscriptionId,
+                at: s.polarModifiedAt,
+                status: s.status,
+                periodEnd: s.periodEnd,
+                cancelAtPeriodEnd: s.cancelAtPeriodEnd,
+              })
+              .from(s)
+              .where(and(eq(s.environment, environment), inArray(s.polarSubscriptionId, part)))
           : await db
-              .select({ id: billingAdjustments.polarId, at: billingAdjustments.polarModifiedAt })
-              .from(billingAdjustments)
+              .select({ id: a.polarId, at: a.polarModifiedAt, status: a.status })
+              .from(a)
               .where(
                 and(
-                  eq(billingAdjustments.environment, environment),
-                  eq(billingAdjustments.kind, resource === "refunds" ? "refund" : "dispute"),
-                  inArray(billingAdjustments.polarId, part),
+                  eq(a.environment, environment),
+                  eq(a.kind, resource === "refunds" ? "refund" : "dispute"),
+                  inArray(a.polarId, part),
                 ),
               );
-    for (const { id, at } of rows) found.set(id, at);
+    for (const { id, ...state } of rows) found.set(id, state);
   }
   return found;
 }
 
-/** Đưa vào hộp thư những mục mới hơn bản đang giữ. Cùng một phiên bản của một mục chỉ vào một lần. */
-async function ingest(env: Env, db: Db, config: PolarConfig, resource: Resource, items: Item[], force = false) {
-  const local = await localStamps(
+/** Đưa vào hộp thư những mục khác bản đang giữ. Cùng một phiên bản của một mục chỉ vào một lần. */
+async function ingest(env: Env, db: Db, gateway: Gateway, resource: Resource, items: Item[], force = false) {
+  const local = await localStates(
     db,
-    config,
+    gateway,
     resource,
     items.map(({ id }) => id),
   );
@@ -91,36 +92,36 @@ async function ingest(env: Env, db: Db, config: PolarConfig, resource: Resource,
   let processed = 0;
   // Cũ trước, để đơn đầu tiên của thuê bao được cấp trước đơn gia hạn.
   for (const item of items.toReversed()) {
-    const at = stamp(item);
-    const known = local.get(item.id);
-    if (!force && known !== undefined && known >= at) continue;
+    const state = local.get(item.id);
+    if (!force && state && item.known(state)) continue;
     changed += 1;
-    const type = TYPE[resource];
-    const id = await storeEvent(db, config, {
-      key: `reconcile:${resource}:${item.id}:${at}${force ? `:${crypto.randomUUID()}` : ""}`,
+    const id = await storeEvent(db, gateway, {
+      key: `reconcile:${resource}:${item.id}:${item.version}${force ? `:${crypto.randomUUID()}` : ""}`,
       source: "reconcile",
-      type,
-      data: item,
-      body: JSON.stringify({ type, timestamp: new Date().toISOString(), data: item }),
+      data: item.data,
+      ...gateway.wrap(resource, item),
     });
     if (await processEvent(env, db, id)) processed += 1;
   }
   return { scanned: items.length, changed, processed };
 }
 
+const ownerOf = (db: Db, gateway: Gateway, resource: Resource, item: Item) =>
+  eventOwner(db, gateway, gateway.wrap(resource, item).type, item.data);
+
 async function scan(
   env: Env,
   db: Db,
-  client: PolarClient,
-  config: PolarConfig,
+  gateway: Gateway,
   resource: Resource,
   appId?: string,
 ): Promise<ReconcileResult> {
   const total = { scanned: 0, changed: 0, processed: 0, done: false };
   const now = new Date();
-  const scope = appId ?? "";
-  const key = and(eq(billingSync.environment, config.environment), eq(billingSync.scope, scope), eq(billingSync.resource, resource));
-  await db.insert(billingSync).values({ environment: config.environment, scope, resource }).onConflictDoNothing();
+  const { environment } = gateway;
+  const scope = syncScope(gateway.provider, appId);
+  const key = and(eq(billingSync.environment, environment), eq(billingSync.scope, scope), eq(billingSync.resource, resource));
+  await db.insert(billingSync).values({ environment, scope, resource }).onConflictDoNothing();
   const state = await db
     .update(billingSync)
     .set({ lockedUntil: new Date(now.getTime() + LEASE_MS) })
@@ -134,18 +135,18 @@ async function scan(
   let page = state.startedAt ? state.page : 1;
   try {
     for (let read = 0; read < PAGES_PER_RUN && !total.done; read += 1) {
-      const { items, last } = await fetchPage(client, resource, config.organizationId, page);
-      // Đối soát thủ công không xử lý và không đếm mục của app khác. Cron đọc toàn tổ chức bằng mốc riêng.
-      const mine = [];
+      const { items, last } = await gateway.list(resource, page);
+      // Đối soát thủ công không xử lý và không đếm mục của app khác. Cron đọc toàn tài khoản bằng mốc riêng.
+      const mine: Item[] = [];
       for (const item of items) {
-        if (!appId || (await eventOwner(db, config, TYPE[resource], item)) === appId) mine.push(item);
+        if (!appId || (await ownerOf(db, gateway, resource, item)) === appId) mine.push(item);
       }
-      const result = await ingest(env, db, config, resource, mine);
+      const result = await ingest(env, db, gateway, resource, mine);
       total.scanned += result.scanned;
       total.changed += result.changed;
       total.processed += result.processed;
       const oldest = items.at(-1);
-      total.done = last || !oldest || new Date(oldest.created_at).getTime() < until;
+      total.done = last || (oldest !== undefined && new Date(oldest.createdAt).getTime() < until);
       page += 1;
     }
     await db
@@ -165,17 +166,17 @@ async function scan(
 }
 
 /** Những mục cũ có thể đổi mà danh sách theo ngày tạo không thấy: phí về muộn, thuê bao sang kỳ, hoàn tiền và tranh chấp chưa xong, phiên mua mất sự kiện cuối. */
-async function recheck(env: Env, db: Db, client: PolarClient, config: PolarConfig, appId?: string): Promise<void> {
+async function recheck(env: Env, db: Db, gateway: Gateway, appId?: string): Promise<void> {
   const now = Date.now();
   const stale = new Date(now - DAY_MS);
   // Một mục hỏng không được chặn các mục sau nó.
-  const one = async (resource: Resource, load: () => Promise<Item>) => {
+  const one = async (resource: Resource, load: () => Promise<Item[]>) => {
     try {
-      const item = await load();
-      if (appId && (await eventOwner(db, config, TYPE[resource], item)) !== appId) return;
-      await ingest(env, db, config, resource, [item]);
+      for (const item of await load()) {
+        if (!appId || (await ownerOf(db, gateway, resource, item)) === appId) await ingest(env, db, gateway, resource, [item]);
+      }
     } catch (error) {
-      console.error({ message: "billing recheck failed", resource, error: describePolarError(error) });
+      console.error({ message: "billing recheck failed", provider: gateway.provider, resource, error: describeError(error) });
     }
   };
   const orders = await db
@@ -183,8 +184,7 @@ async function recheck(env: Env, db: Db, client: PolarClient, config: PolarConfi
     .from(billingOrders)
     .where(
       and(
-        eq(billingOrders.environment, config.environment),
-        eq(billingOrders.organizationId, config.organizationId),
+        ofScope(gateway, billingOrders),
         appId ? eq(billingOrders.appId, appId) : undefined,
         or(isNull(billingOrders.feeCents), eq(billingOrders.fulfillment, "waiting")),
         gt(billingOrders.polarCreatedAt, new Date(now - FEE_WATCH_MS)),
@@ -194,7 +194,7 @@ async function recheck(env: Env, db: Db, client: PolarClient, config: PolarConfi
     .orderBy(asc(billingOrders.checkedAt))
     .limit(10);
   for (const { id, polarId } of orders) {
-    await one("orders", () => client.orders.get(polarId));
+    await one("orders", () => gateway.find("orders", [polarId]));
     await db.update(billingOrders).set({ checkedAt: new Date() }).where(eq(billingOrders.id, id));
   }
 
@@ -203,8 +203,7 @@ async function recheck(env: Env, db: Db, client: PolarClient, config: PolarConfi
     .from(billingSubscriptions)
     .where(
       and(
-        eq(billingSubscriptions.environment, config.environment),
-        eq(billingSubscriptions.organizationId, config.organizationId),
+        ofScope(gateway, billingSubscriptions),
         appId ? eq(billingSubscriptions.appId, appId) : undefined,
         isNull(billingSubscriptions.endedAt),
         or(
@@ -231,21 +230,20 @@ async function recheck(env: Env, db: Db, client: PolarClient, config: PolarConfi
   }
   for (const row of subscriptions) {
     try {
-      const item = await client.subscriptions.get(row.polarSubscriptionId);
-      const sub = PolarSubscription.parse(item);
+      const { item, value: sub } = await gateway.findSubscription(row.polarSubscriptionId);
       if (sub.id !== row.polarSubscriptionId || stamp(sub) < row.polarModifiedAt) continue;
-      const checkout = await findCheckout(db, config, [sub.checkout_id], [sub.metadata["checkout_ref"]]);
+      const checkout = await findCheckout(db, gateway, [sub.checkout_id], [sub.metadata["checkout_ref"]]);
       if (!checkout || checkout.id !== row.checkoutId || checkout.appId !== row.appId || checkout.userId !== row.userId) continue;
-      if (stamp(sub) > row.polarModifiedAt) {
+      if (!item.known({ ...row, at: row.polarModifiedAt })) {
         // Bản mới chỉ được ghi nhận qua đường xử lý sự kiện, kể cả khi cần cách ly vì sai chủ.
-        await ingest(env, db, config, "subscriptions", [item]);
+        await ingest(env, db, gateway, "subscriptions", [item]);
         continue;
       }
-      // Hộp thư bỏ qua bản cùng mốc sửa. Chỉ xác nhận nếu đúng toàn bộ ảnh đang giữ.
+      // Hộp thư bỏ qua bản không có gì mới. Chỉ xác nhận nếu đúng toàn bộ ảnh đang giữ.
       if (
         sub.customer_id !== row.polarCustomerId ||
         sub.customer.external_id !== row.userId ||
-        sub.customer.organization_id !== config.organizationId ||
+        sub.customer.organization_id !== gateway.organizationId ||
         checkout.kind !== "pro" ||
         sub.product_id !== checkout.productId ||
         sub.ended_at !== null
@@ -271,7 +269,7 @@ async function recheck(env: Env, db: Db, client: PolarClient, config: PolarConfi
           ),
         );
     } catch (error) {
-      console.error({ message: "billing recheck failed", resource: "subscriptions", error: describePolarError(error) });
+      console.error({ message: "billing recheck failed", resource: "subscriptions", error: describeError(error) });
     }
   }
 
@@ -283,8 +281,8 @@ async function recheck(env: Env, db: Db, client: PolarClient, config: PolarConfi
       .innerJoin(billingOrders, eq(billingOrders.id, billingAdjustments.orderId))
       .where(
         and(
-          eq(billingAdjustments.environment, config.environment),
-          eq(billingOrders.organizationId, config.organizationId),
+          eq(billingAdjustments.environment, gateway.environment),
+          ofScope(gateway, billingOrders),
           appId ? eq(billingOrders.appId, appId) : undefined,
           eq(billingAdjustments.kind, kind),
           notInArray(billingAdjustments.status, final),
@@ -298,17 +296,16 @@ async function recheck(env: Env, db: Db, client: PolarClient, config: PolarConfi
   const refunds = await unfinished("refund", ["succeeded", "failed", "canceled"], 50);
   if (refunds.length) {
     await asked(refunds.map(({ id }) => id));
-    const wanted = refunds.map(({ polarId }) => polarId);
-    try {
-      const { items } = await client.refunds.list({ id: wanted, organization_id: config.organizationId, limit: PAGE_SIZE });
-      for (const item of items) if (wanted.includes(item.id)) await one("refunds", async () => item);
-    } catch (error) {
-      console.error({ message: "billing recheck failed", resource: "refunds", error: describePolarError(error) });
-    }
+    await one("refunds", () =>
+      gateway.find(
+        "refunds",
+        refunds.map(({ polarId }) => polarId),
+      ),
+    );
   }
   for (const { id, polarId } of await unfinished("dispute", ["won", "lost", "prevented"], 20)) {
     await asked([id]);
-    await one("disputes", () => client.disputes.get(polarId));
+    await one("disputes", () => gateway.find("disputes", [polarId]));
   }
 
   const checkouts = await db
@@ -316,8 +313,7 @@ async function recheck(env: Env, db: Db, client: PolarClient, config: PolarConfi
     .from(billingCheckouts)
     .where(
       and(
-        eq(billingCheckouts.environment, config.environment),
-        eq(billingCheckouts.organizationId, config.organizationId),
+        ofScope(gateway, billingCheckouts),
         appId ? eq(billingCheckouts.appId, appId) : undefined,
         isNotNull(billingCheckouts.polarCheckoutId),
         lt(billingCheckouts.updatedAt, new Date(now - CHECKOUT_WAIT_MS)),
@@ -333,9 +329,9 @@ async function recheck(env: Env, db: Db, client: PolarClient, config: PolarConfi
     if (!polarId) continue;
     try {
       await db.update(billingCheckouts).set({ updatedAt: new Date() }).where(eq(billingCheckouts.id, id));
-      await refreshCheckout(db, client, config, polarId);
+      await refreshCheckout(db, gateway, polarId);
     } catch (error) {
-      console.error({ message: "billing recheck failed", resource: "checkouts", error: describePolarError(error) });
+      console.error({ message: "billing recheck failed", resource: "checkouts", error: describeError(error) });
     }
   }
 }
@@ -344,15 +340,14 @@ async function recheck(env: Env, db: Db, client: PolarClient, config: PolarConfi
  * Lưới đỡ cho phần credit chưa thu hồi được. Job trả credit thì đã tự trả nợ trong giao dịch của nó.
  * Đọc từ đơn chứ không từ việc cần xem: nhân sự bỏ qua lời nhắc không có nghĩa là bỏ khoản phải thu.
  */
-async function retryReversals(db: Db, config: PolarConfig): Promise<void> {
+async function retryReversals(db: Db, scope: Scope): Promise<void> {
   if (!ledgerReady()) return;
   const rows = await db
     .select({ id: billingOrders.id })
     .from(billingOrders)
     .where(
       and(
-        eq(billingOrders.environment, config.environment),
-        eq(billingOrders.organizationId, config.organizationId),
+        ofScope(scope, billingOrders),
         eq(billingOrders.fulfillment, "granted"),
         // Lô đang khóa cũng được tính lại, để khóa tạm của sự kiện đã bỏ qua không ở lại mãi.
         or(gt(billingOrders.reversalTarget, billingOrders.reversedCredits), eq(billingOrders.lotFrozen, true)),
@@ -364,50 +359,67 @@ async function retryReversals(db: Db, config: PolarConfig): Promise<void> {
     try {
       // Đẩy xuống cuối hàng trước khi làm, để đơn hỏng hoặc đã tiêu hết không chặn các đơn sau.
       await db.update(billingOrders).set({ updatedAt: new Date() }).where(eq(billingOrders.id, id));
-      await syncReversal(db, config, id);
+      await syncReversal(db, scope, id);
     } catch (error) {
-      console.error({ message: "billing reversal failed", orderId: id, error: describePolarError(error) });
+      console.error({ message: "billing reversal failed", orderId: id, error: describeError(error) });
     }
   }
 }
 
 export async function reconcile(env: Env, db: Db, appId?: string): Promise<ReconcileResult> {
-  const config = polarConfig(env);
-  const client = polarClient(config);
   const total: ReconcileResult = { scanned: 0, changed: 0, processed: 0, done: true };
-  if (!config || !client) return { ...total, done: false };
-  for (const resource of RESOURCES) {
-    const result = await scan(env, db, client, config, resource, appId);
-    total.scanned += result.scanned;
-    total.changed += result.changed;
-    total.processed += result.processed;
-    total.done &&= result.done;
+  const gateways = (await loadGateways(env, db)).filter(({ canCall }) => canCall);
+  if (!gateways.length) return { ...total, done: false };
+  const failures: unknown[] = [];
+  for (const gateway of gateways) {
+    // Một cổng hỏng không được chặn việc đối soát cổng còn lại.
+    try {
+      for (const resource of RESOURCES) {
+        const result = await scan(env, db, gateway, resource, appId);
+        total.scanned += result.scanned;
+        total.changed += result.changed;
+        total.processed += result.processed;
+        total.done &&= result.done;
+      }
+      await recheck(env, db, gateway, appId);
+    } catch (error) {
+      console.error({ message: "billing reconcile failed", provider: gateway.provider, error: describeError(error) });
+      failures.push(error);
+    }
   }
-  await recheck(env, db, client, config, appId);
+  if (failures.length) throw failures[0];
   return total;
 }
 
-/** Hỏi lại đúng một đơn và xử lý lại từ đầu, kể cả khi Polar không đổi gì. Dùng khi nhân sự bấm đồng bộ. */
-export async function resyncOrder(env: Env, db: Db, appId: string, polarOrderId: string): Promise<boolean> {
-  const config = polarConfig(env);
-  const client = polarClient(config);
-  if (!config || !client) return false;
-  const order = await client.orders.get(polarOrderId);
-  if (order.id !== polarOrderId || (await eventOwner(db, config, TYPE.orders, order)) !== appId) return false;
-  await ingest(env, db, config, "orders", [order], true);
+/** Hỏi lại đúng một đơn và xử lý lại từ đầu, kể cả khi cổng không đổi gì. Dùng khi nhân sự bấm đồng bộ. */
+export async function resyncOrder(
+  env: Env,
+  db: Db,
+  appId: string,
+  { provider, polarOrderId }: { provider: Scope["provider"]; polarOrderId: string },
+): Promise<boolean> {
+  const gateway = await loadGateway(env, db, provider);
+  if (!gateway?.canCall) return false;
+  const [item] = await gateway.find("orders", [polarOrderId]);
+  if (item?.id !== polarOrderId || (await ownerOf(db, gateway, "orders", item)) !== appId) return false;
+  await ingest(env, db, gateway, "orders", [item], true);
   return true;
 }
 
-/** Chạy theo cron. Từng bước độc lập: Polar hỏng không được chặn việc xử lý sự kiện đã nhận. */
+/** Chạy theo cron. Từng bước độc lập: một cổng hỏng không được chặn việc xử lý sự kiện đã nhận. */
 export async function sweepBilling(env: Env, db: Db): Promise<void> {
-  const config = polarConfig(env);
-  if (!config) return;
-  const steps = { events: () => processDue(env, db), reversals: () => retryReversals(db, config), reconcile: () => reconcile(env, db) };
+  const steps = {
+    events: () => processDue(env, db),
+    reversals: async () => {
+      for (const gateway of await loadGateways(env, db)) await retryReversals(db, gateway);
+    },
+    reconcile: () => reconcile(env, db),
+  };
   for (const [step, run] of Object.entries(steps)) {
     try {
       await run();
     } catch (error) {
-      console.error({ message: "billing sweep failed", step, error: describePolarError(error) });
+      console.error({ message: "billing sweep failed", step, error: describeError(error) });
     }
   }
 }

@@ -12,20 +12,32 @@ import {
 import { isUniqueViolation } from "../../lib/errors.ts";
 import { guard, writeConsistently } from "../ledger.ts";
 import { requireLedger, runBatch, type Statement } from "./ledger.ts";
-import type { EmbeddedSubscription, PolarCheckout, PolarDispute, PolarOrder, PolarRefund, PolarSubscription } from "./payloads.ts";
 import { owedNotice } from "./owed.ts";
-import { DISPUTE_LOST, DISPUTE_OPEN, waitingHolds } from "./pending.ts";
-import { orderKey, type Scope, stamp, subscriptionKey } from "./polar.ts";
+import { waitingHolds } from "./pending.ts";
+import { orderKey, stamp, subscriptionKey } from "./providers/keys.ts";
+import { providerName } from "./providers/modules.ts";
+import {
+  type Change,
+  DISPUTE_LOST,
+  DISPUTE_OPEN,
+  type EmbeddedSubscription,
+  type ProviderCheckout,
+  type ProviderDispute,
+  type ProviderOrder,
+  type ProviderRefund,
+  type ProviderSubscription,
+  type Scope,
+} from "./providers/types.ts";
 
 /*
- * Áp trạng thái từ Polar vào sổ. Webhook và đối soát dùng chung các hàm này, nên một đơn cho cùng kết quả
+ * Áp trạng thái từ cổng thanh toán vào sổ. Webhook và đối soát dùng chung các hàm này, nên một đơn cho cùng kết quả
  * dù đến bằng đường nào, đến mấy lần hay theo thứ tự nào. Mọi hàm ở đây chạy lại đều an toàn.
  */
 
 type Order = typeof billingOrders.$inferSelect;
 type Checkout = typeof billingCheckouts.$inferSelect;
 
-/** Chưa đủ dữ liệu để áp (ví dụ hoàn tiền đến trước đơn). `needs` là mục phải hỏi Polar trước khi thử lại. */
+/** Chưa đủ dữ liệu để áp (ví dụ hoàn tiền đến trước đơn). `needs` là mục phải hỏi cổng trước khi thử lại. */
 export class NotReady extends Error {
   constructor(
     message: string,
@@ -78,6 +90,7 @@ export async function findCheckout(
     .from(billingCheckouts)
     .where(
       and(
+        eq(billingCheckouts.provider, scope.provider),
         eq(billingCheckouts.environment, scope.environment),
         eq(billingCheckouts.organizationId, scope.organizationId),
         or(
@@ -99,9 +112,9 @@ const FIRST_ORDER = ne(billingOrders.billingReason, "subscription_cycle");
 
 /**
  * Chỉ cập nhật trạng thái phiên. Phiên thành công chưa phải bằng chứng đã thu tiền.
- * `askedAt` có khi vừa hỏi thẳng Polar: chỉ lúc đó mới tin một phiên "open" đã quá hạn là không trả tiền được nữa.
+ * `askedAt` có khi vừa hỏi thẳng cổng: chỉ lúc đó mới tin một phiên "open" đã quá hạn là không trả tiền được nữa.
  */
-export async function applyCheckout(db: Db, scope: Scope, checkout: PolarCheckout, askedAt?: Date): Promise<void> {
+export async function applyCheckout(db: Db, scope: Scope, checkout: ProviderCheckout, askedAt?: Date): Promise<void> {
   if (checkout.organization_id !== scope.organizationId) return;
   const known = CHECKOUT_STATUS[checkout.status as keyof typeof CHECKOUT_STATUS];
   if (!known) return;
@@ -140,7 +153,7 @@ export async function applyCheckout(db: Db, scope: Scope, checkout: PolarCheckou
 export async function applySubscription(
   db: Db,
   scope: Scope,
-  subscription: PolarSubscription | EmbeddedSubscription,
+  subscription: ProviderSubscription | EmbeddedSubscription,
   owner?: Checkout,
 ): Promise<boolean> {
   const checkout = owner ?? (await findCheckout(db, scope, [subscription.checkout_id], [subscription.metadata["checkout_ref"]]));
@@ -178,7 +191,7 @@ export async function applySubscription(
       await openIssue(db, scope, {
         key: `subscription:${subscription.id}:identity:${modified}`,
         kind: "subscription_mismatch",
-        message: "Polar gửi thuê bao này với khách hàng hoặc phiên mua khác bản đã lưu. Bản mới không được áp dụng.",
+        message: `${providerName(scope.provider)} gửi thuê bao này với khách hàng hoặc phiên mua khác bản đã lưu. Bản mới không được áp dụng.`,
         appId: current.appId,
         polarId: subscription.id,
       });
@@ -199,6 +212,7 @@ export async function applySubscription(
       db
         .insert(billingSubscriptions)
         .values({
+          provider: scope.provider,
           environment: scope.environment,
           organizationId: scope.organizationId,
           polarSubscriptionId: subscription.id,
@@ -233,7 +247,7 @@ const findSubscription = (db: Db, scope: Scope, polarSubscriptionId: string) =>
     .get();
 
 /**
- * Thuê bao đã ngừng trước khi hết kỳ thì quyền Pro của kỳ đó dừng đúng lúc Polar ghi nhận; kỳ chưa bắt đầu thì
+ * Thuê bao đã ngừng trước khi hết kỳ thì quyền Pro của kỳ đó dừng đúng lúc cổng ghi nhận; kỳ chưa bắt đầu thì
  * không bao giờ mở. Ghép cùng batch với trạng thái thuê bao, nên không có lúc nào đã biết là ngừng mà lô còn dùng được.
  */
 async function planEnd(
@@ -320,12 +334,8 @@ async function planEnd(
 
 // ─── Đơn ─────────────────────────────────────────────────────────────────────
 
-/** Phí chưa về thì Polar gửi 0. Chỉ coi 0 là số thật khi khách không phải trả đồng nào. */
-const knownFee = (order: PolarOrder): number | null =>
-  order.platform_fee_amount > 0 || order.total_amount === 0 ? order.platform_fee_amount : null;
-
 /** Kỳ được thanh toán nằm ở dòng của đơn. Kỳ hiện tại của thuê bao có thể đã sang tháng khác khi đơn đến muộn. */
-function paidPeriod(order: PolarOrder): { startsAt: Date; endsAt: Date } | null {
+function paidPeriod(order: ProviderOrder): { startsAt: Date; endsAt: Date } | null {
   const items = order.items.filter((item) => !item.proration && item.start_timestamp && item.end_timestamp);
   const [item] = items;
   if (items.length !== 1 || !item?.start_timestamp || !item.end_timestamp) return null;
@@ -333,11 +343,11 @@ function paidPeriod(order: PolarOrder): { startsAt: Date; endsAt: Date } | null 
   return period.startsAt < period.endsAt ? period : null;
 }
 
-const ownSubscription = ({ subscription, subscription_id, customer_id }: PolarOrder) =>
+const ownSubscription = ({ subscription, subscription_id, customer_id }: ProviderOrder) =>
   subscription?.id === subscription_id && subscription?.customer_id === customer_id;
 
 /** So đơn với phiên đã chép giá lúc mua. Trả về lý do đầu tiên không khớp. */
-function mismatch(order: PolarOrder, checkout: Checkout, scope: Scope): string | null {
+function mismatch(order: ProviderOrder, checkout: Checkout, scope: Scope): string | null {
   if (checkout.organizationId !== scope.organizationId) return "Đơn thuộc tổ chức khác với phiên mua";
   if (order.customer.external_id !== checkout.userId) return "Đơn thuộc về khách hàng khác với người mở phiên mua";
   if (order.product_id !== checkout.productId) return "Sản phẩm trên đơn không đúng với phiên mua";
@@ -363,18 +373,18 @@ function mismatch(order: PolarOrder, checkout: Checkout, scope: Scope): string |
   return null;
 }
 
-export async function applyOrder(db: Db, scope: Scope, order: PolarOrder, seenAt = new Date()): Promise<void> {
+export async function applyOrder(db: Db, scope: Scope, order: ProviderOrder, seenAt = new Date()): Promise<void> {
   const checkout = await recordOrder(db, scope, order, seenAt);
   if (checkout !== undefined && order.paid) await fulfill(db, scope, order, checkout);
 }
 
 /** Ghi bản này của đơn. Trả về phiên mua của đơn (null nếu không rõ), hoặc undefined khi bản này không được nhận. */
-async function recordOrder(db: Db, scope: Scope, order: PolarOrder, seenAt: Date): Promise<Checkout | null | undefined> {
+async function recordOrder(db: Db, scope: Scope, order: ProviderOrder, seenAt: Date): Promise<Checkout | null | undefined> {
   if (order.customer.organization_id !== scope.organizationId) {
     await openIssue(db, scope, {
       key: `order:${order.id}:organization`,
       kind: "wrong_organization",
-      message: "Đơn thuộc tổ chức Polar khác",
+      message: `Đơn thuộc tài khoản ${providerName(scope.provider)} khác`,
       polarId: order.id,
     });
     return undefined;
@@ -386,7 +396,7 @@ async function recordOrder(db: Db, scope: Scope, order: PolarOrder, seenAt: Date
     [order.metadata["checkout_ref"], order.subscription?.metadata["checkout_ref"]],
   );
   const modified = stamp(order);
-  const feeCents = knownFee(order);
+  const feeCents = order.platform_fee_amount;
   const state = {
     polarModifiedAt: modified,
     status: order.status,
@@ -401,7 +411,7 @@ async function recordOrder(db: Db, scope: Scope, order: PolarOrder, seenAt: Date
     refundedTaxCents: order.refunded_tax_amount,
     updatedAt: new Date(),
   };
-  // Đơn đã cấp cho người này mà Polar lại báo khách khác thì không được ghi đè.
+  // Đơn đã cấp cho người này mà cổng lại báo khách khác thì không được ghi đè.
   const foreign = !!checkout && order.customer.external_id !== checkout.userId;
   const owner = checkout && {
     appId: checkout.appId,
@@ -463,6 +473,7 @@ async function recordOrder(db: Db, scope: Scope, order: PolarOrder, seenAt: Date
         .insert(billingOrders)
         .values({
           id: orderId,
+          provider: scope.provider,
           environment: scope.environment,
           organizationId: scope.organizationId,
           polarOrderId: order.id,
@@ -511,7 +522,7 @@ async function recordOrder(db: Db, scope: Scope, order: PolarOrder, seenAt: Date
 }
 
 /** Bản này không được ghi. Bản cũ đến muộn thì bỏ qua; bản đổi chủ thì khóa đơn lại cho nhân sự xem. */
-async function rejectOrder(db: Db, scope: Scope, order: PolarOrder, checkout: Checkout | null, foreign: boolean): Promise<void> {
+async function rejectOrder(db: Db, scope: Scope, order: ProviderOrder, checkout: Checkout | null, foreign: boolean): Promise<void> {
   const row = await db
     .select()
     .from(billingOrders)
@@ -531,7 +542,7 @@ async function rejectOrder(db: Db, scope: Scope, order: PolarOrder, checkout: Ch
       // Theo từng phiên bản: nhân sự đã bỏ qua lần trước thì lần đổi mới vẫn phải khóa lại.
       key: `order:${order.id}:identity:${stamp(order)}`,
       kind: IDENTITY_CONFLICT,
-      message: "Polar gửi đơn này với khách hàng, thuê bao, sản phẩm hoặc phiên mua khác bản đã lưu. Đối chiếu trên Polar.",
+      message: `${providerName(scope.provider)} gửi đơn này với khách hàng, thuê bao, sản phẩm hoặc phiên mua khác bản đã lưu. Đối chiếu trên trang của cổng.`,
       appId: row.appId,
       orderId: row.id,
       polarId: order.id,
@@ -565,11 +576,11 @@ async function readAdjustments(db: Db, orderId: string) {
  * Quyết định đúng một lần cho một đơn đã thu: cấp, không cấp vì đã hoàn hết, hoặc chuyển nhân sự.
  * Mọi điều kiện đã đọc được kiểm tra lại trong chính giao dịch ghi; có gì đổi thì đọc lại từ đầu.
  */
-function fulfill(db: Db, scope: Scope, order: PolarOrder, checkout: Checkout | null): Promise<void> {
+function fulfill(db: Db, scope: Scope, order: ProviderOrder, checkout: Checkout | null): Promise<void> {
   return writeConsistently(() => decide(db, scope, order, checkout));
 }
 
-async function decide(db: Db, scope: Scope, order: PolarOrder, checkout: Checkout | null): Promise<void> {
+async function decide(db: Db, scope: Scope, order: ProviderOrder, checkout: Checkout | null): Promise<void> {
   const modified = stamp(order);
   // Bản mới hơn đã đến thì bản đó tự quyết định; đơn đã có kết quả thì không đổi nữa.
   const undecided = and(
@@ -746,7 +757,7 @@ function saveAdjustment(
   scope: Scope,
   polarOrderId: string,
   kind: "refund" | "dispute",
-  value: PolarRefund | PolarDispute,
+  value: ProviderRefund | ProviderDispute,
   polarDisputeId: string | null,
 ): Promise<void> {
   const modified = stamp(value);
@@ -756,6 +767,8 @@ function saveAdjustment(
     reason: value.reason ?? null,
     amountCents: value.amount,
     taxCents: value.tax_amount,
+    // Cổng không báo phí thì giữ số nhân sự đã nhập.
+    ...(value.fee_amount != null && { feeCents: value.fee_amount }),
     polarDisputeId,
     updatedAt: new Date(),
   };
@@ -802,24 +815,24 @@ function saveAdjustment(
   });
 }
 
-const disputeIssue = (db: Db, scope: Scope, order: Order, { id, status }: Pick<PolarDispute, "id" | "status">) =>
+const disputeIssue = (db: Db, scope: Scope, order: Order, { id, status }: Pick<ProviderDispute, "id" | "status">) =>
   DISPUTE_OPEN.has(status)
     ? issueStatement(db, scope, {
         key: `dispute:${id}:open`,
         kind: "dispute_open",
-        message: "Khách đang tranh chấp khoản thanh toán này. Trả lời trong trang Disputes của Polar.",
+        message: `Khách đang tranh chấp khoản thanh toán này. Trả lời trong trang Disputes của ${providerName(scope.provider)}.`,
         appId: order.appId,
         orderId: order.id,
         polarId: id,
       })
     : settleIssue(db, scope, order.id, "dispute_open", `Tranh chấp đã kết thúc: ${status}`, id);
 
-export async function applyRefund(db: Db, scope: Scope, refund: PolarRefund): Promise<void> {
+export async function applyRefund(db: Db, scope: Scope, refund: ProviderRefund): Promise<void> {
   if (refund.organization_id !== scope.organizationId) return;
   await saveAdjustment(db, scope, refund.order_id, "refund", refund, refund.dispute?.id ?? null);
 }
 
-export async function applyDispute(db: Db, scope: Scope, dispute: PolarDispute): Promise<void> {
+export async function applyDispute(db: Db, scope: Scope, dispute: ProviderDispute): Promise<void> {
   if (dispute.customer.organization_id !== scope.organizationId) return;
   await saveAdjustment(db, scope, dispute.order_id, "dispute", dispute, dispute.id);
 }
@@ -974,12 +987,12 @@ async function planReversal(
             environment: scope.environment,
             key: `order:${order.polarOrderId}:subscription_active`,
             kind: "refunded_subscription_active",
-            message: "Đã hoàn hết tiền kỳ Pro nhưng thuê bao vẫn chạy. Hủy trên Polar nếu muốn dừng quyền.",
+            message: `Đã hoàn hết tiền kỳ Pro nhưng thuê bao vẫn chạy. Hủy trên ${providerName(scope.provider)} nếu muốn dừng quyền.`,
           })
           .onConflictDoUpdate({
             target: [billingIssues.environment, billingIssues.key],
             set: { status: "open", resolution: null, resolvedBy: null, resolvedAt: null },
-            // Khi Polar sửa lại số tiền hoàn, chỉ mở lại lời nhắc do hệ thống đóng.
+            // Khi cổng sửa lại số tiền hoàn, chỉ mở lại lời nhắc do hệ thống đóng.
             setWhere: eq(billingIssues.resolvedBy, "system"),
           }),
       );
@@ -989,4 +1002,21 @@ async function planReversal(
   }
   effects.push(...waiting.hold);
   return { checks, lock, effects };
+}
+
+/** Áp một thay đổi vừa đọc từ cổng. */
+export async function applyChange(db: Db, scope: Scope, change: Change, seenAt: Date): Promise<void> {
+  switch (change.resource) {
+    case "order":
+      return applyOrder(db, scope, change.value, seenAt);
+    case "subscription":
+      await applySubscription(db, scope, change.value);
+      return;
+    case "checkout":
+      return applyCheckout(db, scope, change.value);
+    case "refund":
+      return applyRefund(db, scope, change.value);
+    case "dispute":
+      return applyDispute(db, scope, change.value);
+  }
 }

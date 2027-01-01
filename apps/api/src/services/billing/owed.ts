@@ -3,7 +3,7 @@ import type { Db } from "../../db/client.ts";
 import { billingIssues, billingOrders, type creditLots } from "../../db/schema/index.ts";
 import { guard } from "../ledger.ts";
 import { paidReversalStatements } from "../paid-credits.ts";
-import { parseOrderKey } from "./polar.ts";
+import { parseOrderKey } from "./providers/keys.ts";
 
 /*
  * Credit của đơn đã hoàn tiền nhưng lúc đó đang được giữ hoặc đã tiêu. Khi job trả lại phần đó,
@@ -27,6 +27,7 @@ export async function owedOn(db: Db, lot: Lot) {
     .from(billingOrders)
     .where(
       and(
+        eq(billingOrders.provider, key.provider),
         eq(billingOrders.environment, key.environment),
         eq(billingOrders.organizationId, key.organizationId),
         eq(billingOrders.polarOrderId, key.polarOrderId),

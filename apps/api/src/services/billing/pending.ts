@@ -10,109 +10,19 @@ import {
 } from "../../db/schema/index.ts";
 import { guard } from "../ledger.ts";
 import type { BillingLedger, Statement } from "./ledger.ts";
-import { PolarDispute, PolarEvent, PolarOrder, PolarRefund, PolarSubscription } from "./payloads.ts";
-import { type Scope, stamp } from "./polar.ts";
+import { moduleOf } from "./providers/modules.ts";
+import type { Claim, Scope } from "./providers/types.ts";
 
 /*
  * Sự kiện đã xác minh nhưng chưa áp. Webhook chỉ lưu rồi trả lời, nên giữa lúc đó và lúc áp, credit sắp bị
  * thu hồi vẫn có thể được giữ cho job mới. Vì vậy lúc lưu sự kiện, đúng lô nó nhắm tới bị tạm khóa trong cùng
  * giao dịch. Đây chỉ là tạm khóa: không trừ credit, không đổi quyền. Áp xong sự kiện thì tính lại và mở ra.
  */
-/** Trạng thái tranh chấp làm khách mất quyền dùng lô: đang mở, hoặc đã thua. */
-export const DISPUTE_OPEN = new Set(["needs_response", "under_review"]);
-/** Tranh chấp thua thì đơn bên Polar vẫn ghi "paid" và hoàn 0 đồng, nên phải tính từ chính tranh chấp. */
-export const DISPUTE_LOST = new Set(["lost", "prevented"]);
-
-type Claim =
-  | {
-      on: "adjustment";
-      kind: "refund" | "dispute";
-      polarId: string;
-      polarOrderId: string;
-      modified: string;
-    }
-  | {
-      on: "order";
-      polarOrderId: string;
-      modified: string;
-      refundedCents: number;
-      customerId: string;
-      userId: string;
-      subscriptionId: string | null;
-      productId: string | null;
-    }
-  | {
-      on: "subscription";
-      polarSubscriptionId: string;
-      modified: string;
-      customerId: string;
-      userId: string;
-      endedAt: Date;
-    };
-
-/** Điều sự kiện này sẽ lấy lại nếu được áp. Null khi nó không lấy lại gì, sai cấu trúc hoặc thuộc tổ chức khác. */
-function claimOf(scope: Scope, type: string, data: unknown): Claim | null {
-  switch (type.split(".")[0]) {
-    case "refund": {
-      const refund = PolarRefund.safeParse(data).data;
-      if (refund?.organization_id !== scope.organizationId || refund.status !== "succeeded" || refund.amount <= 0) return null;
-      return {
-        on: "adjustment",
-        kind: "refund",
-        polarId: refund.id,
-        polarOrderId: refund.order_id,
-        modified: stamp(refund),
-      };
-    }
-    case "dispute": {
-      const dispute = PolarDispute.safeParse(data).data;
-      if (dispute?.customer.organization_id !== scope.organizationId) return null;
-      if (!DISPUTE_OPEN.has(dispute.status) && !DISPUTE_LOST.has(dispute.status)) return null;
-      return {
-        on: "adjustment",
-        kind: "dispute",
-        polarId: dispute.id,
-        polarOrderId: dispute.order_id,
-        modified: stamp(dispute),
-      };
-    }
-    case "order": {
-      const order = PolarOrder.safeParse(data).data;
-      if (order?.customer.organization_id !== scope.organizationId || !order.customer.external_id || order.refunded_amount <= 0)
-        return null;
-      return {
-        on: "order",
-        polarOrderId: order.id,
-        modified: stamp(order),
-        refundedCents: order.refunded_amount,
-        customerId: order.customer_id,
-        userId: order.customer.external_id,
-        subscriptionId: order.subscription_id,
-        productId: order.product_id,
-      };
-    }
-    case "subscription": {
-      const subscription = PolarSubscription.safeParse(data).data;
-      if (subscription?.customer.organization_id !== scope.organizationId || !subscription.customer.external_id) return null;
-      // Hẹn ngừng ở tương lai thì tới lúc đó quyền mới hết; chưa có gì để khóa.
-      if (!subscription.ended_at || new Date(subscription.ended_at) > new Date()) return null;
-      return {
-        on: "subscription",
-        polarSubscriptionId: subscription.id,
-        modified: stamp(subscription),
-        customerId: subscription.customer_id,
-        userId: subscription.customer.external_id,
-        endedAt: new Date(subscription.ended_at),
-      };
-    }
-    default:
-      return null;
-  }
-}
 
 /** Những đơn đã cấp mà yêu cầu này còn hiệu lực: đúng chủ, và mới hơn mọi thứ đã áp. */
 function affectedOrders(db: Db, scope: Scope, claim: Claim): SQL | undefined {
   const own = and(
+    eq(billingOrders.provider, scope.provider),
     eq(billingOrders.environment, scope.environment),
     eq(billingOrders.organizationId, scope.organizationId),
     eq(billingOrders.fulfillment, "granted"),
@@ -179,11 +89,11 @@ function affectedOrders(db: Db, scope: Scope, claim: Claim): SQL | undefined {
 function holdClaim(db: Db, scope: Scope, ledger: BillingLedger, claim: Claim, when?: SQL): Statement[] {
   if (!ledger.hold) return [];
   const affected = and(affectedOrders(db, scope, claim), when);
-  const { environment, organizationId, polarOrderId } = billingOrders;
+  const { provider, environment, organizationId, polarOrderId } = billingOrders;
   // Ghép giống `orderKey`.
   const lots = db
     .select({
-      key: sql`'polar:' || ${environment} || ':' || ${organizationId} || ':order:' || ${polarOrderId}`,
+      key: sql`${provider} || ':' || ${environment} || ':' || ${organizationId} || ':order:' || ${polarOrderId}`,
     })
     .from(billingOrders)
     .where(affected);
@@ -196,14 +106,14 @@ function holdClaim(db: Db, scope: Scope, ledger: BillingLedger, claim: Claim, wh
   ];
 }
 
-/** Ghép ngay sau câu lưu sự kiện. Polar gửi lại một sự kiện đã áp xong thì không khóa gì. */
+/** Ghép ngay sau câu lưu sự kiện. Cổng gửi lại một sự kiện đã áp xong thì không khóa gì. */
 export function holdOnReceipt(
   db: Db,
   scope: Scope,
   ledger: BillingLedger | null,
-  event: { key: string; type: string; data: unknown },
+  event: { key: string; type: string; body: string },
 ): Statement[] {
-  const claim = ledger && claimOf(scope, event.type, event.data);
+  const claim = ledger && moduleOf(scope.provider).claim(scope, event.type, JSON.parse(event.body));
   if (!claim) return [];
   const waiting = db
     .select({ one: sql`1` })
@@ -234,7 +144,9 @@ export async function waitingHolds(
     eq(billingEvents.organizationId, scope.organizationId),
     or(
       inArray(billingEvents.polarId, polarSubscriptionId ? [polarOrderId, polarSubscriptionId] : [polarOrderId]),
+      // Hoàn tiền và tranh chấp mang mã của chính nó, còn mã đơn nằm trong nội dung.
       sql`json_extract(${billingEvents.body}, '$.data.order_id') = ${polarOrderId}`,
+      sql`json_extract(${billingEvents.body}, '$.data.payment_id') = ${polarOrderId}`,
     ),
   );
   const events = await db
@@ -250,7 +162,7 @@ export async function waitingHolds(
   return {
     unchanged: guard(db, sql`(SELECT coalesce(group_concat(id), '') FROM ${ids}) = ${events.map(({ id }) => id).join(",")}`),
     hold: events.flatMap(({ type, body }) => {
-      const claim = claimOf(scope, type, PolarEvent.parse(JSON.parse(body)).data);
+      const claim = moduleOf(scope.provider).claim(scope, type, JSON.parse(body));
       return claim ? holdClaim(db, scope, ledger, claim) : [];
     }),
   };

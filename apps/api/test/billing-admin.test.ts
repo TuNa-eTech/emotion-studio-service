@@ -1,4 +1,4 @@
-import type { BillingOffer, BillingOrderPage, BillingOverview, OfferCheck, PolarProduct, SalesReport } from "@app-hub/contracts";
+import type { BillingOffer, BillingOrderPage, BillingOverview, BillingProduct, OfferCheck, SalesReport } from "@app-hub/contracts";
 import { env } from "cloudflare:workers";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createAdminApp } from "../src/routes/admin/index.ts";
@@ -108,7 +108,7 @@ describe("price versions", () => {
     expect((await admin<OfferCheck>("POST", `/apps/${slug}/billing/offers/${limits.id}/check`)).problems).toMatchObject([
       { field: "maxTopUpUsd" },
     ]);
-    expect(await admin<PolarProduct[]>("GET", `/apps/${slug}/billing/polar-products`)).toEqual([]);
+    expect(await admin<BillingProduct[]>("GET", `/apps/${slug}/billing/providers/polar/products`)).toEqual([]);
   });
 });
 

@@ -81,6 +81,7 @@ const prompts = [
             </button>
           ))}
         </div>
+        <a class="continue" href="/demo/" data-continue><Icon name="cursor" size={17} />Continue in live demo</a>
       </div>
     </div>
   </div>
@@ -153,6 +154,15 @@ const prompts = [
   .byline img { width: 1.9em; }
   .reply { color: #c3c4c9; min-height: 2.9em; }
   h3 { color: var(--muted); font-size: .85em; font-weight: 520; margin-bottom: .85rem; }
+  .continue {
+    display: inline-flex;
+    align-items: center;
+    gap: .45em;
+    min-height: 2.75rem;
+    margin-top: .75rem;
+    font-size: .92em;
+    font-weight: 550;
+  }
   .options { display: flex; flex-wrap: wrap; gap: .6em; }
   .options button {
     display: grid;

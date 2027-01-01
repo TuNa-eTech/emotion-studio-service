@@ -1,4 +1,4 @@
-// Chạy với Playwright cục bộ và pnpm dev ở DEV_PORT_OFFSET=500. Không gửi yêu cầu đến Polar.
+// Chạy với Playwright cục bộ và pnpm dev ở DEV_PORT_OFFSET=500. Không gửi yêu cầu đến cổng thanh toán nào.
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 const offset = Number(process.env.DEV_PORT_OFFSET ?? 500);
@@ -32,9 +32,21 @@ const offer = {
   publishedBy: null,
   publishedAt: null,
   createdAt: now,
+  links: [
+    {
+      provider: "dodo",
+      proProductId: "pdt_pro",
+      topUpProductId: "pdt_topup",
+      feeEstimateBps: 600,
+      feeEstimateFixedCents: 40,
+      checkedAt: now,
+    },
+  ],
 };
 const overview = {
   environment: "sandbox",
+  provider: "polar",
+  providerName: "Polar",
   organizationId: "local",
   selling: false,
   allowedByConfig: true,
@@ -47,8 +59,45 @@ const overview = {
   openIssues: 0,
   lastReconciledAt: null,
 };
+const polarCard = {
+  id: "polar",
+  name: "Polar",
+  environment: "sandbox",
+  state: "incomplete",
+  selected: true,
+  missing: ["webhook", "offer"],
+  keySource: "worker",
+  accountId: "local",
+  fingerprint: null,
+  webhookUrl: "https://api.example.test/v1/webhooks/polar",
+  webhookReachable: true,
+  changedBy: null,
+  changedAt: null,
+  liveSubscriptions: 3,
+  orders: 5,
+  pendingEvents: 0,
+  lastEventAt: now,
+  lastReconciledAt: now,
+};
+const dodoCard = {
+  ...polarCard,
+  id: "dodo",
+  name: "Dodo Payments",
+  state: "disconnected",
+  selected: false,
+  missing: ["key", "webhook", "offer"],
+  keySource: "cms",
+  accountId: null,
+  webhookUrl: "https://api.example.test/v1/webhooks/dodo",
+  liveSubscriptions: 0,
+  orders: 0,
+  lastEventAt: null,
+  lastReconciledAt: null,
+};
+const products = [{ id, name: "Pro", interval: "month", unitCents: 999 }];
 const order = {
   id,
+  provider: "dodo",
   polarOrderId: id,
   kind: "pro",
   billingReason: "purchase",
@@ -88,12 +137,13 @@ try {
       status = "processing",
       plan = "pro",
       enabled = true,
-      roles = ["view", "review", "edit", "publish"],
+      roles = ["view", "review", "edit", "secrets", "publish"],
       guest = false,
       failed = false,
       posts = 0,
       leaked = false,
-      redirected = false;
+      redirected = false,
+      cards = [polarCard, dodoCard];
     const btn = (name) => page.getByRole("button", { name, exact: true });
     const has = (text) => page.getByText(text).first().waitFor();
     const shot = async (name) => {
@@ -118,7 +168,7 @@ try {
         path = u.pathname;
       if (req.headers().referer?.includes("customer_session_token")) leaked = true;
       if (u.hostname !== "localhost") {
-        redirected = u.hostname === "sandbox.polar.sh";
+        redirected = u.hostname === "test.checkout.dodopayments.com";
         return redirected ? r.fulfill({ contentType: "text/html", body: "<p>Local</p>" }) : r.abort();
       }
       if (path.startsWith("/v1/")) {
@@ -150,9 +200,13 @@ try {
             periodEnd: null,
             quotas: [],
           });
+        if (path.endsWith("/offers") || path.endsWith("/checkouts") || path.endsWith("/portal"))
+          assert.equal(u.searchParams.get("providers"), "polar,dodo");
         if (path.endsWith("/offers"))
           return send({
             enabled,
+            provider: "dodo",
+            providerName: "Dodo Payments",
             currency: "usd",
             proPriceCents: 999,
             proCredits: 2800000,
@@ -171,9 +225,9 @@ try {
             return r.abort();
           }
           assert.equal(req.postDataJSON().requestKey, firstKey);
-          return send({ id, url: "https://sandbox.polar.sh/checkout/local" });
+          return send({ id, provider: "dodo", url: "https://test.checkout.dodopayments.com/session/local" });
         }
-        if (path.endsWith("/portal")) return send({ url: "https://polar.sh.invalid/" });
+        if (path.endsWith("/portal")) return send({ provider: "dodo", url: "https://dodopayments.com.invalid/" });
         return send([]);
       }
       if (path === "/api/apps/second")
@@ -186,10 +240,12 @@ try {
           ["offers/" + id]: offer,
           overview,
           offers: [offer],
-          "polar-products": [{ id, name: "Pro", interval: "month", unitCents: 999 }],
+          providers: cards,
+          "providers/polar/products": products,
+          "providers/dodo/products": [{ ...products[0], id: "pdt_pro" }, { id: "pdt_topup", name: "Nạp thêm", interval: null, unitCents: 100 }],
           orders: { items: [order], next: null },
           ["orders/" + id]: order,
-          ["offers/" + id + "/check"]: { ok: true, checkedAt: now, problems: [] },
+          ["offers/" + id + "/check"]: { provider: "polar", ok: true, checkedAt: now, problems: [] },
           reconcile: { scanned: 1, processed: 1, changed: 0, done: true },
         };
         return r.fulfill({ json: data[key] ?? [] });
@@ -209,11 +265,11 @@ try {
     await has("Payment confirmed");
     await shot("pro");
     await btn("Manage billing").click();
-    await has("Couldn’t open Polar");
+    await has("Couldn’t open the billing page");
     assert.equal(page.url(), profile);
     const input = page.getByRole("spinbutton");
     await input.fill("4");
-    await btn("Continue to Polar").click();
+    await btn("Continue to Dodo Payments").click();
     assert.equal(posts, 0);
     await input.fill("7");
     await input.press("Tab");
@@ -222,7 +278,7 @@ try {
     await btn("Resume top-up ($7 USD)").waitFor();
     assert.equal(posts, 1);
     await btn("Resume top-up ($7 USD)").click();
-    await page.waitForURL("https://sandbox.polar.sh/**", { timeout: 5000 });
+    await page.waitForURL("https://test.checkout.dodopayments.com/**", { timeout: 5000 });
     assert.equal(posts, 2);
     assert(redirected);
     await page.goto(profile);
@@ -250,20 +306,52 @@ try {
     await has("Chưa công bố");
     assert(await btn("Bật bán trong ứng dụng").isDisabled());
     await shot("overview");
+    // Nối Dodo: dán khóa, khóa không còn trên màn hình, rồi chuyển bán sang Dodo.
+    await btn("Cổng thanh toán").click();
+    await has("Chưa kết nối");
+    await shot("providers");
+    const dodo = page.getByRole("region", { name: "Dodo Payments" });
+    await dodo.getByLabel("Khóa API", { exact: true }).fill("dodo_test_ui_only_key");
+    await dodo.getByLabel("Lý do").first().fill("Nối Dodo");
+    const put = page.waitForRequest((r) => r.method() === "PUT" && r.url().endsWith("/billing/providers/dodo/key"));
+    const connectedCard = { ...dodoCard, state: "ready", missing: [], accountId: "bus_ui", fingerprint: "••••_key", changedBy: "tester", changedAt: now };
+    await page.route("**/billing/providers/dodo/key", (r) => {
+      cards = [polarCard, connectedCard];
+      return r.fulfill({ json: connectedCard });
+    });
+    await btn("Kiểm tra và lưu khóa").click();
+    assert.deepEqual((await put).postDataJSON(), { apiKey: "dodo_test_ui_only_key", reason: "Nối Dodo" });
+    await dodo.getByText("Sẵn sàng").waitFor();
+    assert.equal(await page.locator("input[type=password]").evaluateAll((all) => all.some((input) => input.value)), false);
+    await btn("Dùng Dodo Payments để bán").click();
+    await has("Polar còn 3 thuê bao");
+    await shot("switch");
+    await dodo.getByLabel("Lý do").last().fill("Bắt đầu bán");
+    const swap = page.waitForRequest((r) => r.method() === "PUT" && r.url().endsWith("/billing/active-provider"));
+    await page.route("**/billing/active-provider", (r) => {
+      cards = [{ ...polarCard, selected: false, state: "serving", missing: ["webhook"] }, { ...connectedCard, selected: true, state: "active" }];
+      return r.fulfill({ json: cards });
+    });
+    await btn("Chuyển sang Dodo Payments").click();
+    assert.deepEqual((await swap).postDataJSON(), { provider: "dodo", reason: "Bắt đầu bán" });
+    await has("Phục vụ khách cũ");
+    await btn("Kiểm tra kết nối Dodo Payments").waitFor();
+    cards = [polarCard, connectedCard];
+    await page.reload();
     await btn("Bảng giá").click();
     await page.getByText("Sửa giá và sản phẩm").click();
     await btn("Đối chiếu bản đã lưu với Polar").click();
     await btn("Công bố v1").waitFor();
     assert.equal(await page.locator("select[name=proProductId]").inputValue(), id);
     await shot("offer");
-    await page.getByLabel("Lý do").first().fill("Kiểm tra mã");
+    await page.locator("form", { has: btn("Lưu bản nháp") }).getByLabel("Lý do").fill("Kiểm tra mã");
     const patch = page.waitForRequest((r) => r.method() === "PATCH");
     await btn("Lưu bản nháp").click();
     const data = (await patch).postDataJSON();
     assert.deepEqual(data, { values: offer.values, reason: "Kiểm tra mã", revision: 1 });
     await btn("Đơn hàng").click();
     await page.getByText(user.email).first().click();
-    await has("Phí dự kiến");
+    await has("Phí Dodo Payments");
     await btn("Đối soát lại đơn").scrollIntoViewIfNeeded();
     assert(await btn("Đối soát lại đơn").evaluate((e) => e.getBoundingClientRect().bottom <= innerHeight + 1));
     await shot("orders");
@@ -278,7 +366,7 @@ try {
     await page.route("**/billing/offers", r => r.fulfill({
       json: r.request().method() === "GET" ? [unbound] : { ...offer, values: { ...offer.values, topUpProductId } },
     }));
-    await page.route("**/billing/polar-products", r => r.fulfill({ json: [
+    await page.route("**/billing/providers/polar/products", r => r.fulfill({ json: [
       { id, name: "Pro", interval: "month", unitCents: 999 },
       { id: topUpProductId, name: "Nạp thêm", interval: null, unitCents: 100 },
     ] }));
@@ -289,7 +377,7 @@ try {
     assert.equal(await btn("Lưu bản nháp").count(), 0);
     await page.locator("select[name=proProductId]").selectOption(id);
     await page.locator("select[name=topUpProductId]").selectOption(topUpProductId);
-    await page.getByLabel("Lý do").fill("Liên kết Polar");
+    await page.locator("form", { has: btn("Tạo bản nháp") }).getByLabel("Lý do").fill("Liên kết Polar");
     const copy = page.waitForRequest(r => r.method() === "POST" && r.url().endsWith("/billing/offers"));
     await btn("Tạo bản nháp").click();
     assert.deepEqual((await copy).postDataJSON(), { values: { ...offer.values, topUpProductId }, reason: "Liên kết Polar" });

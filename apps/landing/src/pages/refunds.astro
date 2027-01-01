@@ -1,14 +1,23 @@
 ---
 import Legal from "../layouts/Legal.astro";
+import { buildPlans } from "../lib/build-plans.ts";
 import { legal } from "../lib/legal.ts";
+import { sellersOf } from "../lib/sellers.ts";
+
+const sellers = sellersOf(await buildPlans());
+const seller = sellers[0]!;
+// Khách cũ có thể đã mua ở cổng khác, nên câu chung chỉ gọi tên khi chỉ có một cổng.
+const merchant = sellers.length === 1 ? seller.name : "The merchant of record";
 ---
 
 <Legal title="Refund Policy" description="How to request a refund for an Emotion Studio Pro purchase or credit top-up, stop a renewal and check what happens to your credits.">
   <p>
     For an unused Pro subscription, renewal or credit top-up, email{" "}
     <a href={`mailto:${legal.contactEmail}`}>{legal.contactEmail}</a>{" "}
-    <strong>within {legal.unusedRefundDays} days of the charge</strong> to request a refund review.
-    Polar is the merchant of record for these purchases and processes approved refunds.
+    <strong>within {legal.unusedRefundDays} days of the charge</strong> to request a refund review.{" "}
+    {sellers.length === 1
+      ? `${seller.name} is the merchant of record for these purchases and processes approved refunds.`
+      : `The merchant of record processes approved refunds. That is ${seller.name} for new purchases, or the company named on your receipt for earlier ones.`}
   </p>
 
   <h2>What qualifies for review?</h2>
@@ -32,9 +41,11 @@ import { legal } from "../lib/legal.ts";
     confirm its final charge first. A change of mind after credits have been used, or dissatisfaction
     with a delivered AI result, does not automatically qualify for a refund.
   </p>
+  {sellers.map(({ name, buyerTerms, refundTerms }) => (
+    <p>Under the <a href={buyerTerms}>{name} Buyer Terms</a>, {refundTerms}</p>
+  ))}
   <p>
-    Under the <a href={legal.buyerTerms}>Polar Buyer Terms</a>, past subscription periods are generally
-    non-refundable unless the service was not provided or the law requires a refund. You keep all rights
+    You keep all rights
     to withdraw from a purchase, obtain a remedy or dispute a charge under applicable law.
     Those rights take priority over the review conditions above.
   </p>
@@ -42,18 +53,21 @@ import { legal } from "../lib/legal.ts";
   <h2>How to request a refund</h2>
   <ol>
     <li>Use the email address on your Emotion Studio account to write to <a href={`mailto:${legal.contactEmail}`}>{legal.contactEmail}</a>.</li>
-    <li>Include the order number from the Polar receipt, the charge date, the amount and a short explanation.</li>
+    <li>Include the order number from your receipt, the charge date, the amount and a short explanation.</li>
     <li>For a missing AI result, include the task ID if available. Keep passwords, sign-in codes and full card numbers out of the email.</li>
   </ol>
   <p>
-    We will reply by email about the decision or any details we need. Polar sends approved refunds
+    We will reply by email about the decision or any details we need. {merchant} sends approved refunds
     through the payment method used for the order. Your bank or payment provider determines when the credit appears.
   </p>
 
   <h2>How to stop a renewal</h2>
   <p>
     Before your next billing date, open <a href="/profile/">your account</a>, select <strong>Manage billing</strong>{" "}
-    and confirm cancellation in Polar. You can also contact <a href="mailto:support@polar.sh">Polar support</a>.
+    and cancel your subscription.{" "}
+    {sellers.map(({ name, support, cancel }) => (
+      <>{sellers.length > 1 && `For purchases from ${name}: `}{cancel} You can also contact <a href={`mailto:${support}`}>{name} support</a>.{" "}</>
+    ))}
     Keep the confirmation. You can undo a scheduled cancellation in the billing portal before the period ends.
   </p>
   <p>
@@ -64,15 +78,14 @@ import { legal } from "../lib/legal.ts";
 
   <h2>After a refund or dispute</h2>
   <p>
-    Polar includes the applicable share of tax in the refund. We remove the unused credits from that
+    Refunds include the applicable share of tax. We remove the unused credits from that
     purchase. For a partial refund, we reverse the corresponding proportion of credits, rounded down to
     a whole credit. This also applies to credits later released from a hold on that purchase.
     Credits from other orders are unaffected.
   </p>
   <p>
     During a payment dispute we may freeze the unused credits from that order. The outcome determines
-    whether those credits are released or reversed. If Polar issues a refund to prevent a dispute,
-    it may also cancel the related subscription.
+    whether those credits are released or reversed.{" "}{sellers.map(({ dispute }) => `${dispute} `)}
   </p>
 
   <h2>Failed AI tasks</h2>

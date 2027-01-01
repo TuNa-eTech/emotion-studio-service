@@ -483,7 +483,7 @@ function ExistingReports({ app, roles, month }: { app: string; roles: string[]; 
                             />
                             {o.feeChanges.map((entry, i) => (
                               <p key={i}>
-                                {date(entry.observedAt)} / Phí Polar {usd(entry.fee)}
+                                {date(entry.observedAt)} / Phí cổng thanh toán {usd(entry.fee)}
                               </p>
                             ))}
                           </details>

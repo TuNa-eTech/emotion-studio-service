@@ -14,7 +14,7 @@ export const plans: Record<NonNullable<InsightFilter["plan"]>, string> = {
 export const funding: Record<NonNullable<InsightFilter["funding"]>, string> = {
   trial: "Quà dùng thử",
   gift: "Tặng / bù",
-  manual: "Mua ngoài Polar",
+  manual: "Mua ngoài hệ thống",
   pro: "Gói Pro",
   topup: "Nạp thêm",
   uncharged: "Không thu credit",

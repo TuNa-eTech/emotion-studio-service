@@ -7,7 +7,8 @@ import type {
   BillingOrderQuery,
   BillingOverview,
   BillingSubscription,
-  PolarProduct,
+  BillingProduct,
+  BillingProvider,
   ResolveIssue,
   SalesQuery,
   SalesReport,
@@ -21,6 +22,7 @@ import {
   billingEvents,
   billingFeeRevisions,
   billingIssues,
+  billingOfferProducts,
   billingOffers,
   billingOrders,
   billingSubscriptions,
@@ -32,16 +34,18 @@ import { toUser } from "../licenses.ts";
 import { syncReversal } from "./apply.ts";
 import { retryEvent } from "./inbox.ts";
 import { ledgerReady, requireLedger } from "./ledger.ts";
-import { audit, DEFAULT_OFFER, requireConfig, salesState, toOffer } from "./offers.ts";
-import { describePolarError, orderKey, polarClient } from "./polar.ts";
-import { resyncOrder } from "./reconcile.ts";
+import { ask, audit, DEFAULT_OFFER, requireGateway, salesState, withLinks } from "./offers.ts";
+import { orderKey } from "./providers/keys.ts";
+import { moduleOf } from "./providers/modules.ts";
+import { billingEnvironment } from "./providers/registry.ts";
+import { resyncOrder, syncScope } from "./reconcile.ts";
+import { inEnvironment } from "./scope.ts";
 
 /** Dữ liệu và thao tác thanh toán cho CMS. Không trả nội dung sự kiện, địa chỉ thanh toán hay khóa. */
 const iso = (date: Date | null) => date?.toISOString() ?? null;
 
 export async function getOverview(env: Env, db: Db, appId: string): Promise<BillingOverview> {
-  const { config, offer, salesEnabled, selling } = await salesState(env, db, appId);
-  const environment = env.POLAR_ENVIRONMENT;
+  const { environment, provider, gateway, offer, products, salesEnabled, selling } = await salesState(env, db, appId);
   const [pending, issues, synced] = await db.batch([
     db
       .select({ total: count() })
@@ -54,52 +58,40 @@ export async function getOverview(env: Env, db: Db, appId: string): Promise<Bill
     db
       .select({ at: max(billingSync.finishedAt) })
       .from(billingSync)
-      .where(and(eq(billingSync.environment, environment), inArray(billingSync.scope, ["", appId]))),
+      .where(and(eq(billingSync.environment, environment), inArray(billingSync.scope, [syncScope(provider), syncScope(provider, appId)]))),
   ]);
   return {
     environment,
-    organizationId: env.POLAR_ORGANIZATION_ID,
+    provider,
+    providerName: moduleOf(provider).name,
+    organizationId: provider === "polar" ? env.POLAR_ORGANIZATION_ID : (gateway?.organizationId ?? ""),
     selling,
-    allowedByConfig: config !== null,
-    apiTokenSet: !!config?.accessToken,
-    webhookSecretSet: !!config?.webhookSecret,
+    allowedByConfig: gateway !== null,
+    apiTokenSet: !!gateway?.canCall,
+    webhookSecretSet: !!gateway?.canReceive,
     ledgerReady: ledgerReady(),
     salesEnabled,
-    published: offer && offer.organizationId === config?.organizationId ? toOffer(offer) : null,
+    published: offer && products ? await withLinks(db, offer) : null,
     pendingEvents: pending[0]?.total ?? 0,
     openIssues: issues[0]?.total ?? 0,
     lastReconciledAt: iso(synced[0]?.at ?? null),
   };
 }
 
-export async function listProducts(env: Env): Promise<PolarProduct[]> {
-  const config = requireConfig(env);
-  const client = polarClient(config);
-  if (!client) throw new AppError("service_paused", "Chưa có token để đọc sản phẩm từ Polar");
-  try {
-    const { items } = await client.products.list({ organization_id: config.organizationId, is_archived: false, limit: 100 });
-    return items.map(({ id, name, recurring_interval, prices }) => {
-      const price = prices.find(({ is_archived }) => !is_archived);
-      const unitCents =
-        price?.amount_type === "fixed"
-          ? price.price_amount
-          : price?.amount_type === "unit_based"
-            ? Number(price.tiers.tiers[0]?.unit_amount ?? Number.NaN)
-            : null;
-      return { id, name, interval: recurring_interval, unitCents: Number.isFinite(unitCents) ? unitCents : null };
-    });
-  } catch (error) {
-    console.error({ message: "polar products failed", error: describePolarError(error) });
-    throw new AppError("service_paused", "Chưa đọc được sản phẩm từ Polar");
-  }
+export async function listProducts(env: Env, db: Db, provider: BillingProvider): Promise<BillingProduct[]> {
+  const gateway = await requireGateway(env, db, provider);
+  return ask(gateway, () => gateway.listProducts());
 }
 
 // ─── Đơn ─────────────────────────────────────────────────────────────────────
 
-/** Phí dự kiến khi Polar chưa báo. Polar tính phí trên tổng tiền gồm cả thuế. */
+/** Phí dự kiến khi cổng chưa báo. Các cổng đều tính phí trên tổng tiền gồm cả thuế. */
 const estimatedFee = sql<number>`CASE WHEN ${billingOrders.totalCents} = 0 THEN 0 ELSE
-  (${billingOrders.totalCents} * coalesce(json_extract(${billingOffers.values}, '$.feeEstimateBps'), ${DEFAULT_OFFER.feeEstimateBps}) + 9999) / 10000
-  + coalesce(json_extract(${billingOffers.values}, '$.feeEstimateFixedCents'), ${DEFAULT_OFFER.feeEstimateFixedCents}) END`;
+  (${billingOrders.totalCents} * coalesce(${billingOfferProducts.feeEstimateBps}, json_extract(${billingOffers.values}, '$.feeEstimateBps'), ${DEFAULT_OFFER.feeEstimateBps}) + 9999) / 10000
+  + coalesce(${billingOfferProducts.feeEstimateFixedCents}, json_extract(${billingOffers.values}, '$.feeEstimateFixedCents'), ${DEFAULT_OFFER.feeEstimateFixedCents}) END`;
+
+/** Phí riêng của cổng đã thu đơn. Đơn Polar không có dòng này và dùng phí trong bản giá. */
+const ofProvider = and(eq(billingOfferProducts.offerId, billingOrders.offerId), eq(billingOfferProducts.provider, billingOrders.provider));
 
 const joinedOrders = (db: Db) =>
   db
@@ -107,11 +99,13 @@ const joinedOrders = (db: Db) =>
     .from(billingOrders)
     .leftJoin(user, eq(user.id, billingOrders.userId))
     .leftJoin(billingOffers, eq(billingOffers.id, billingOrders.offerId))
+    .leftJoin(billingOfferProducts, ofProvider)
     .$dynamic();
 type JoinedOrder = Awaited<ReturnType<typeof joinedOrders>>[number];
 
 const toOrder = ({ order, user, offerVersion, estimatedFeeCents }: JoinedOrder): BillingOrder => ({
   id: order.id,
+  provider: order.provider,
   polarOrderId: order.polarOrderId,
   kind: order.kind,
   billingReason: order.billingReason,
@@ -138,17 +132,14 @@ const toOrder = ({ order, user, offerVersion, estimatedFeeCents }: JoinedOrder):
 
 /** Đơn chưa đối chiếu được giữ trong D1, không chia sẻ cho nhân sự từng ứng dụng. */
 const visibleOrders = (env: Env, appId: string) =>
-  and(
-    eq(billingOrders.environment, env.POLAR_ENVIRONMENT),
-    eq(billingOrders.organizationId, env.POLAR_ORGANIZATION_ID),
-    eq(billingOrders.appId, appId),
-  );
+  and(inEnvironment(env, billingOrders), eq(billingOrders.appId, appId));
 
 export async function listOrders(env: Env, db: Db, appId: string, query: BillingOrderQuery): Promise<BillingOrderPage> {
   const limit = query.limit ?? 50;
   const where: (SQL | undefined)[] = [visibleOrders(env, appId)];
   if (query.userId) where.push(eq(billingOrders.userId, query.userId));
   if (query.email) where.push(eq(user.email, query.email.toLowerCase()));
+  if (query.provider) where.push(eq(billingOrders.provider, query.provider));
   if (query.kind) where.push(eq(billingOrders.kind, query.kind));
   if (query.fulfillment) where.push(eq(billingOrders.fulfillment, query.fulfillment));
   if (query.from) where.push(gte(billingOrders.polarCreatedAt, new Date(query.from)));
@@ -185,7 +176,7 @@ export async function getOrder(env: Env, db: Db, appId: string, id: string): Pro
     db
       .select()
       .from(billingIssues)
-      .where(and(visibleIssues(env.POLAR_ENVIRONMENT, appId), eq(billingIssues.orderId, id)))
+      .where(and(visibleIssues(billingEnvironment(env), appId), eq(billingIssues.orderId, id)))
       .orderBy(desc(billingIssues.createdAt)),
   ]);
   let lot: BillingOrderDetail["lot"] = null;
@@ -216,20 +207,17 @@ export async function getOrder(env: Env, db: Db, appId: string, id: string): Pro
 }
 
 export async function resync(env: Env, db: Db, appId: string, id: string, actor: string, reason: string): Promise<BillingOrderDetail> {
-  const config = requireConfig(env);
   const { order } = await requireOrder(env, db, appId, id);
-  await audit(db, config, { appId, actor, action: "order.resync", targetId: id, reason });
-  await askPolar(() => resyncOrder(env, db, appId, order.polarOrderId));
-  await syncReversal(db, config, id);
+  await audit(db, order, { appId, actor, action: "order.resync", targetId: id, reason });
+  await askAgain(env, db, appId, order);
   return getOrder(env, db, appId, id);
 }
 
-async function askPolar(run: () => Promise<boolean>): Promise<void> {
-  const reached = await run().catch((error: unknown) => {
-    console.error({ message: "polar resync failed", error: describePolarError(error) });
-    return false;
-  });
-  if (!reached) throw new AppError("service_paused", "Chưa hỏi được Polar. Hãy thử lại.");
+async function askAgain(env: Env, db: Db, appId: string, order: JoinedOrder["order"]): Promise<void> {
+  const { name } = moduleOf(order.provider);
+  if (!(await ask({ provider: order.provider, name }, () => resyncOrder(env, db, appId, order))))
+    throw new AppError("service_paused", `Chưa hỏi được ${name}. Hãy thử lại.`);
+  await syncReversal(db, order, order.id);
 }
 
 export async function setAdjustmentFee(
@@ -240,18 +228,18 @@ export async function setAdjustmentFee(
   input: SetDisputeFee,
   actor: string,
 ): Promise<BillingOrderDetail> {
-  const config = requireConfig(env);
+  const environment = billingEnvironment(env);
   const row = await db
     .select({ orderId: billingAdjustments.orderId, kind: billingAdjustments.kind, feeCents: billingAdjustments.feeCents })
     .from(billingAdjustments)
-    .where(and(eq(billingAdjustments.id, id), eq(billingAdjustments.environment, config.environment)))
+    .where(and(eq(billingAdjustments.id, id), eq(billingAdjustments.environment, environment)))
     .get();
   if (!row) throw notFound("tranh chấp");
   await requireOrder(env, db, appId, row.orderId);
   if (row.kind !== "dispute") throw new AppError("invalid_state", "Chỉ nhập phí cho tranh chấp");
   await db.batch([
     db.update(billingAdjustments).set({ feeCents: input.feeCents, updatedAt: new Date() }).where(eq(billingAdjustments.id, id)),
-    audit(db, config, {
+    audit(db, { environment }, {
       appId,
       actor,
       action: "dispute.fee",
@@ -274,14 +262,14 @@ export async function listSubscriptions(env: Env, db: Db, appId: string): Promis
     .where(
       and(
         eq(billingSubscriptions.appId, appId),
-        eq(billingSubscriptions.organizationId, env.POLAR_ORGANIZATION_ID),
-        eq(billingSubscriptions.environment, env.POLAR_ENVIRONMENT),
+        inEnvironment(env, billingSubscriptions),
       ),
     )
     .orderBy(desc(billingSubscriptions.createdAt))
     .limit(200);
   return rows.map(({ subscription, user, offerVersion }) => ({
     id: subscription.id,
+    provider: subscription.provider,
     polarSubscriptionId: subscription.polarSubscriptionId,
     user: toUser(user),
     status: subscription.status,
@@ -313,7 +301,7 @@ export async function listIssues(env: Env, db: Db, appId: string, status: Billin
   const rows = await db
     .select()
     .from(billingIssues)
-    .where(and(visibleIssues(env.POLAR_ENVIRONMENT, appId), eq(billingIssues.status, status)))
+    .where(and(visibleIssues(billingEnvironment(env), appId), eq(billingIssues.status, status)))
     .orderBy(desc(billingIssues.createdAt))
     .limit(200);
   return rows.map(toIssue);
@@ -349,19 +337,18 @@ async function stillBroken(db: Db, issue: typeof billingIssues.$inferSelect): Pr
 }
 
 export async function resolveIssue(env: Env, db: Db, appId: string, id: string, input: ResolveIssue, actor: string): Promise<BillingIssue> {
-  const config = requireConfig(env);
-  const where = and(visibleIssues(config.environment, appId), eq(billingIssues.id, id));
+  const environment = billingEnvironment(env);
+  const where = and(visibleIssues(environment, appId), eq(billingIssues.id, id));
   const issue = await db.select().from(billingIssues).where(where).get();
   if (!issue) throw notFound("việc cần xem");
   if (issue.status === "resolved") return toIssue(issue);
 
-  await audit(db, config, { appId, actor, action: `issue.${input.action}`, targetId: id, reason: input.reason });
+  await audit(db, { environment }, { appId, actor, action: `issue.${input.action}`, targetId: id, reason: input.reason });
   if (input.action === "retry") {
-    if (issue.eventId) await retryEvent(env, db, appId, issue.eventId);
+    if (issue.eventId) await retryEvent(env, db, visibleEvents(env, appId), issue.eventId);
     else if (issue.orderId) {
       const { order } = await requireOrder(env, db, appId, issue.orderId);
-      await askPolar(() => resyncOrder(env, db, appId, order.polarOrderId));
-      await syncReversal(db, config, order.id);
+      await askAgain(env, db, appId, order);
     } else throw new AppError("invalid_state", "Việc này không chạy lại được");
   }
   if (input.action === "dismiss" || !(await stillBroken(db, issue))) {
@@ -380,6 +367,7 @@ const toEvent = (row: Pick<typeof billingEvents.$inferSelect, keyof typeof event
 });
 const eventColumns = {
   id: billingEvents.id,
+  provider: billingEvents.provider,
   source: billingEvents.source,
   type: billingEvents.type,
   status: billingEvents.status,
@@ -391,11 +379,7 @@ const eventColumns = {
 };
 
 const visibleEvents = (env: Env, appId: string) =>
-  and(
-    eq(billingEvents.environment, env.POLAR_ENVIRONMENT),
-    eq(billingEvents.organizationId, env.POLAR_ORGANIZATION_ID),
-    eq(billingEvents.appId, appId),
-  );
+  and(inEnvironment(env, billingEvents), eq(billingEvents.appId, appId));
 
 export async function listEvents(env: Env, db: Db, appId: string, status?: BillingEvent["status"]): Promise<BillingEvent[]> {
   const rows = await db
@@ -408,11 +392,10 @@ export async function listEvents(env: Env, db: Db, appId: string, status?: Billi
 }
 
 export async function rerunEvent(env: Env, db: Db, appId: string, id: string, actor: string, reason: string): Promise<BillingEvent> {
-  const config = requireConfig(env);
   const byId = and(eq(billingEvents.id, id), visibleEvents(env, appId));
   if (!(await db.select({ id: billingEvents.id }).from(billingEvents).where(byId).get())) throw notFound("sự kiện");
-  await audit(db, config, { appId, actor, action: "event.retry", targetId: id, reason });
-  await retryEvent(env, db, appId, id);
+  await audit(db, { environment: billingEnvironment(env) }, { appId, actor, action: "event.retry", targetId: id, reason });
+  await retryEvent(env, db, visibleEvents(env, appId), id);
   const row = await db.select(eventColumns).from(billingEvents).where(byId).get();
   if (!row) throw notFound("sự kiện");
   return toEvent(row);
@@ -423,11 +406,9 @@ export async function rerunEvent(env: Env, db: Db, appId: string, id: string, ac
 const total = (value: SQL | Parameters<typeof sum>[0]) => sql<number>`coalesce(sum(${value}), 0)`.mapWith(Number);
 
 export async function salesReport(env: Env, db: Db, appId: string, { from, to }: SalesQuery): Promise<SalesReport> {
-  const environment = env.POLAR_ENVIRONMENT;
   const [start, end] = [new Date(from), new Date(to)];
   const paid = and(
-    eq(billingOrders.organizationId, env.POLAR_ORGANIZATION_ID),
-    eq(billingOrders.environment, environment),
+    inEnvironment(env, billingOrders),
     eq(billingOrders.appId, appId),
     eq(billingOrders.paid, true),
     isNotNull(billingOrders.kind),
@@ -453,6 +434,7 @@ export async function salesReport(env: Env, db: Db, appId: string, { from, to }:
       })
       .from(billingOrders)
       .leftJoin(billingOffers, eq(billingOffers.id, billingOrders.offerId))
+      .leftJoin(billingOfferProducts, ofProvider)
       .where(paid)
       .groupBy(billingOrders.kind, billingOrders.currency),
     db
@@ -479,9 +461,8 @@ export async function salesReport(env: Env, db: Db, appId: string, { from, to }:
       .leftJoin(billingOrders, and(eq(billingOrders.checkoutId, billingCheckouts.id), eq(billingOrders.paid, true)))
       .where(
         and(
-          eq(billingCheckouts.environment, environment),
+          inEnvironment(env, billingCheckouts),
           eq(billingCheckouts.appId, appId),
-          eq(billingCheckouts.organizationId, env.POLAR_ORGANIZATION_ID),
           gte(billingCheckouts.createdAt, start),
           lt(billingCheckouts.createdAt, end),
         ),

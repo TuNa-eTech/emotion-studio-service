@@ -604,7 +604,7 @@ it("đơn nạp đã mở vẫn nhận webhook ký sau khi rút quyền và ch�
   expect(await access()).toMatchObject({ enabled: false, availableCredits: 3_800_000 });
   const url = "https://sandbox.polar.sh/portal/x";
   const polar = mockPolar({ "POST /v1/customer-sessions": () => ({ customer_portal_url: url }) });
-  expect(await api(shop, "POST", "/portal")).toEqual({ url });
+  expect(await api(shop, "POST", "/portal")).toEqual({ provider: "polar", url });
   expect(polar.calls).toHaveLength(1);
   polar.restore();
 });

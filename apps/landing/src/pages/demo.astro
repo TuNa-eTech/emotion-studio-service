@@ -1,0 +1,204 @@
+---
+import Base from "../layouts/Base.astro";
+import Icon from "../components/Icon.astro";
+import { en } from "../lib/live/copy.ts";
+import { effects, styles } from "../lib/live/model.ts";
+import "../styles/live.css";
+
+const label = (text: string) => ({ "aria-label": text, title: text });
+const tools = ["select", "comment", "draw"] as const;
+const icons = { short: "scissors", vertical: "phone", mono: "contrast", select: "cursor", comment: "chat", draw: "pencil" } as const;
+const actions = ["split", "earlier", "later", "remove", "undo", "redo", "reset"] as const;
+const buttons = { split: "scissors", earlier: "earlier", later: "later", remove: "trash", undo: "undo", redo: "redo", reset: "reset" } as const;
+---
+<Base
+  title="Live demo — Edit a trailer in Emotion Studio"
+  description="Edit a video in your browser. Try simulated AI chat, mark a frame, rearrange and split clips, and export a silent trailer."
+>
+  <header class="desk-head desk" slot="demo-header">
+    <a href="/" class="wordmark" aria-label="Emotion Studio"><img src="/logo.svg" width="38" height="38" alt="" /><span>Emotion Studio</span></a>
+    <button id="sidebar" type="button" {...label(en.workspace)} aria-controls="workspace" aria-expanded="false"><Icon name="side" size={17} /></button>
+    <h1>Live demo</h1>
+    <button id="project-name" type="button" {...label(en.projects)}><span>Beyond</span><Icon name="chevron" size={15} /></button>
+    <a class="get" data-download href="/download/" {...label(en.get)}><Icon name="download" size={16} /><span class="full-label">{en.get}</span><span class="short-label">{en.getShort}</span></a>
+    <button class="signal" id="export" type="button"><Icon name="export" size={16} /><span>{en.export}</span></button>
+  </header>
+
+  <div class="desk workbench">
+    <aside id="workspace" hidden>
+      <div class="identity"><Icon name="monitor" size={22} /><div><strong>{en.workspace}</strong><small>{en.disk}</small></div></div>
+      <button id="new-project" type="button"><Icon name="plus" size={17} /><span>{en.create}</span></button>
+      <a href="/"><Icon name="home" size={16} /><span>{en.returnHome}</span></a>
+      <button id="browse" type="button"><Icon name="folder" size={17} /><span>{en.mediaLibrary}</span></button>
+      <button id="edit-text" type="button"><Icon name="text" size={17} /><span>{en.inspect}</span></button>
+      <h2>{en.projects}</h2>
+      <div id="projects"></div>
+      <div class="shortcuts">
+        <h2>{en.shortcuts}</h2>
+        <p><span>{en.play}</span><kbd>Space</kbd></p>
+        <p><span>{en.split}</span><kbd>⌘ / Ctrl B</kbd></p>
+        <p><span>{en.step}</span><kbd>,</kbd><kbd>.</kbd></p>
+      </div>
+    </aside>
+    <div class="mobile-switch">
+      {(["chat", "media", "titles"] as const).map(tab => <button type="button" data-panel={tab}>{en[tab]}</button>)}
+    </div>
+    <section class="chat-pane">
+      <div class="desk-bar">
+        <h2>{en.chat}</h2>
+        <button class="simulation" type="button" {...label(en.demoHint)}>{en.simulation}</button>
+        <button type="button" id="clear" {...label(en.clear)}><Icon name="plus" size={17} /></button>
+      </div>
+      <div class="chat-body">
+        <div class="messages" role="log" aria-live="polite"></div>
+        <div class="prompts">
+          {effects.map(effect => (
+            <button type="button" data-effect={effect} aria-pressed="false">
+              <Icon name={icons[effect]} size={15} /><span>{en[effect]}</span><Icon name="up" size={13} />
+            </button>
+          ))}
+        </div>
+        <div id="examples" hidden>
+          <div class="desk-bar"><h3>{en.examples}</h3><button type="button" {...label(en.close)} id="close-examples"><Icon name="close" size={15} /></button></div>
+          {(["film", "text", "earlier", "eyeOff"] as const).map(name =>
+            <button type="button" class="example"><Icon name={name} size={17} /><span></span></button>
+          )}
+        </div>
+        <form id="chat-form">
+          <button id="attachment" type="button" hidden><canvas width="56" height="36" aria-hidden="true"></canvas><span></span><Icon name="close" size={14} /></button>
+          <textarea id="chat-input" name="prompt" placeholder={en.ask} {...label(en.ask)} maxlength="300" rows="3" autocomplete="off"></textarea>
+          <div class="form-bar">
+            <button type="button" id="add-media" {...label(en.import)}><Icon name="plus" size={19} /></button>
+            <button type="button" id="reference" {...label(en.attach)}>@</button>
+            <button type="button" id="suggest" aria-expanded="false" aria-controls="examples" {...label(en.examples)}>#</button>
+            <button type="submit" id="send" {...label(en.send)}><Icon name="up" size={18} /></button>
+          </div>
+        </form>
+      </div>
+    </section>
+    <section class="viewer">
+      <div class="desk-bar">
+        <div class="tools">
+          {tools.map(tool => <button type="button" id={tool} {...label(en[tool])}><Icon name={icons[tool]} size={16} /><span>{en[tool]}</span></button>)}
+        </div>
+        <div class="compare">
+          <button type="button" id="before" aria-pressed="false">{en.original}</button>
+          <button type="button" id="after" aria-pressed="true">{en.edited}</button>
+        </div>
+      </div>
+      <div class="stage">
+        <video src="/showreel.mp4" poster="/reel/sun.webp" preload="auto" muted playsinline hidden></video>
+        <div class="frame">
+          <img class="poster" src="/reel/sun.webp" alt="Beyond" width="1672" height="941" fetchpriority="high" />
+          <canvas width="1280" height="720" aria-label="Beyond" hidden></canvas>
+          <button type="button" class="handle" aria-label={en.move} hidden></button>
+          <svg class="sketch" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path fill="none" vector-effect="non-scaling-stroke" /></svg>
+        </div>
+        <div class="warning" role="status" hidden>
+          <span></span><button type="button" id="retry">{en.retry}</button>
+        </div>
+        <button type="button" id="send-mark" hidden><Icon name="plus" size={15} /><span>{en.attach}</span></button>
+      </div>
+      <div class="transport">
+        <input id="scrub" type="range" min="0" max="20" step="0.01" value="2" {...label(en.seek)} />
+        <div class="playback">
+          <button type="button" id="previous" {...label(en.previous)}><Icon name="previous" size={17} /></button>
+          <button type="button" id="play" aria-label={en.play}><Icon name="play" size={20} /><Icon name="pause" size={20} /></button>
+          <button type="button" id="next" {...label(en.next)}><Icon name="next" size={17} /></button>
+        </div>
+        <div class="time"><span id="elapsed">00:00:00</span><span id="length"> / 00:20:00</span></div>
+        <div class="view-tools">
+          <button id="ratio" type="button">16:9</button>
+          <button id="expand" type="button" aria-label={en.expand}><Icon name="expand" size={17} /><Icon name="shrink" size={17} /></button>
+        </div>
+      </div>
+    </section>
+    <section class="media-pane">
+      <div class="desk-bar">
+        <h2>{en.media}</h2>
+        <button type="button" id="open-files" {...label(en.import)}><Icon name="folder" size={17} /></button>
+        <button type="button" id="upload" {...label(en.import)}><Icon name="plus" size={18} /></button>
+      </div>
+      <div class="media-tabs">
+        {(["project", "library", "titles"] as const).map(tab => <button type="button" data-tab={tab}>{en[tab]}</button>)}
+      </div>
+      <div id="assets">
+        <label class="search"><Icon name="search" size={15} /><input id="filter" type="search" placeholder={en.filter} {...label(en.filter)} autocomplete="off" /></label>
+        <div id="count"></div>
+        <div id="items"></div>
+        <input id="file" type="file" multiple accept="image/png,image/jpeg,image/webp,image/avif,video/*" hidden />
+        <button type="button" id="drop"><Icon name="image" size={17} /><span>{en.hint}</span></button>
+        <p>{en.local}</p>
+      </div>
+      <div id="inspector" hidden>
+        <form id="rename">
+          <label for="title-input"><span>{en.rename}</span><span class="shot-name"></span></label>
+          <div class="composer">
+            <input type="text" id="title-input" name="title" value="Beyond" maxlength="24" autocomplete="off" required />
+            <button type="submit" {...label(en.apply)}><Icon name="check" size={17} /></button>
+          </div>
+        </form>
+        <h3>{en.titleStyle}</h3>
+        <div class="styles">
+          {styles.map(style => <button type="button" data-style={style}><span>Aa</span>{style.charAt(0).toUpperCase()+style.slice(1)}</button>)}
+        </div>
+        <p>{en.titleHint}</p>
+      </div>
+      <div id="notice" role="status"></div>
+    </section>
+    <section class="timeline-pane">
+      <div class="timeline-tools">
+        <h2>{en.timeline}</h2>
+        {actions.map(key => (
+          <button type="button" id={key} {...label(en[key])}><Icon name={buttons[key]} size={17} /></button>
+        ))}
+        <button id="attach" type="button" {...label(en.attach)}><Icon name="plus" size={16} /><span>{en.attach}</span></button>
+        <label class="zoom"><Icon name="minus" size={14} /><input id="zoom" type="range" min="1" max="4" step=".25" value="1" {...label(en.zoom)} /><Icon name="plus" size={14} /></label>
+      </div>
+      <div class="tracks">
+        <div class="track-labels">
+          <small id="total"></small>
+          <button type="button" id="visibility"><Icon name="text" size={16} /><span>{en.titles}</span><Icon name="eye" size={15} /><Icon name="eyeOff" size={15} /></button>
+          <span><Icon name="film" size={16} /><span>{en.footage}</span></span>
+        </div>
+        <div class="track-scroll">
+          <div class="sequence">
+            <div class="ruler" aria-hidden="true"></div>
+            <div class="title-row"></div>
+            <div class="strip"></div>
+            <div class="playhead" aria-hidden="true"></div>
+            <input type="range" name="time" id="seek" {...label(en.seek)} min="0" max="20" step="0.01" value="0" />
+          </div>
+        </div>
+      </div>
+    </section>
+    <noscript><p>{en.noScript} <a href="/showreel.mp4">{en.watch}</a></p></noscript>
+  </div>
+  <dialog id="theater" class="desk" aria-label={en.preview}></dialog>
+  <dialog id="save" class="desk" aria-labelledby="save-title">
+    <div class="desk-bar">
+      <h2 id="save-title">{en.exportTitle}</h2>
+      <form method="dialog"><button type="submit" {...label(en.close)}><Icon name="close" /></button></form>
+    </div>
+    <div class="save-body">
+      <canvas width="1280" height="720" aria-label={en.preview}></canvas>
+      <p class="details">{en.details}</p>
+      <div class="render-state" role="status">
+        <p id="message"></p>
+        <progress max="1" value="0" aria-label={en.rendering} hidden></progress>
+      </div>
+      <div class="save-actions">
+        <button id="render" type="button" class="signal"></button>
+        <button id="cancel" type="button" hidden>{en.cancel}</button>
+        <a id="result" class="signal" hidden download></a>
+        <button id="still" type="button"><Icon name="download" size={17} /><span>{en.saveFrame}</span></button>
+      </div>
+      <p class="pitch">{en.desktop}</p>
+      <a class="get" href="/download/" data-download><Icon name="download" size={16} /><span>{en.get}</span></a>
+    </div>
+  </dialog>
+</Base>
+
+<script>
+  import "../lib/live/editor.ts";
+</script>

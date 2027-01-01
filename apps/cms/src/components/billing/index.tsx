@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { request } from "@/lib/api";
 import { Context, Loading, useBilling, Action, row, grid, date, money } from "./shared";
 import { Offers } from "./offers";
+import { canCall, missingSteps, Providers, useProviders } from "./providers";
 import { Orders, Issues, Events, Subscriptions } from "./operations";
 
 export function Billing({ app }: { app: string }) {
@@ -24,7 +25,7 @@ export function Billing({ app }: { app: string }) {
   if (!p.includes("view")) return <p role="alert">Bạn không có quyền xem thanh toán của ứng dụng này.</p>;
   return (
     <Context.Provider
-      value={{ app, edit: p.includes("edit"), publish: p.includes("publish"), review: p.includes("review") }}
+      value={{ app, edit: p.includes("edit"), secrets: p.includes("secrets"), publish: p.includes("publish"), review: p.includes("review") }}
     >
       <Dashboard />
     </Context.Provider>
@@ -35,9 +36,13 @@ function Dashboard() {
   const { publish, review } = permissions;
   const query = useBilling(BillingOverview, "overview");
   const o = query.data;
-  const connected = !!(o?.allowedByConfig && o.organizationId && o.apiTokenSet && !query.isError);
+  const providers = useProviders();
+  const cards = providers.isError ? [] : (providers.data ?? []);
+  const selected = cards.find((card) => card.selected);
+  // Cổng thôi bán vẫn phải đối soát được, nên chỉ cần một cổng còn kết nối.
+  const connected = cards.some(canCall);
   const [tab, setTab] = useState("Tổng quan");
-  const tabs = ["Tổng quan", "Bảng giá", "Đơn hàng", "Thuê bao", "Cần xem xét", ...(review ? ["Đối soát"] : [])];
+  const tabs = ["Tổng quan", "Cổng thanh toán", "Bảng giá", "Đơn hàng", "Thuê bao", "Cần xem xét", ...(review ? ["Đối soát"] : [])];
   return (
     <div className="billing mx-auto max-w-6xl space-y-6 text-sm tabular-nums [overflow-wrap:anywhere]">
       <PageHeader
@@ -48,10 +53,10 @@ function Dashboard() {
         </>}
         description={
           o && !query.isError
-            ? (o.environment === "sandbox" ? "Polar thử nghiệm" : "Polar chính thức") +
+            ? o.providerName + (o.environment === "sandbox" ? " thử nghiệm" : " chính thức") +
               " / " +
               (o.selling ? "Đang nhận đơn mới" : "Đang đóng bán")
-            : "Cấu hình Polar và tra cứu giao dịch."
+            : "Cổng thanh toán, bảng giá và giao dịch."
         }
       />
       <nav aria-label="Thanh toán" className={row}>
@@ -80,14 +85,17 @@ function Dashboard() {
                     " / Pro " +
                     money(o.published.values.proPriceCents) +
                     " mỗi tháng"
-                  : "Chưa công bố bảng giá"}
+                  : selected && !selected.missing.includes("offer")
+                    ? "Bảng giá chưa nối sản phẩm " + o.providerName
+                    : "Chưa công bố bảng giá"}
               </h2>
               <dl className={grid}>
                 {Object.entries({
-                  "Tổ chức Polar": o.organizationId || "Chưa đặt",
+                  "Cổng dùng để bán": o.providerName,
+                  ["Tài khoản " + o.providerName]: o.organizationId || "Chưa đặt",
                   "Bán trong ứng dụng": o.salesEnabled ? "Bật" : "Tắt",
                   "Cấu hình máy chủ": o.allowedByConfig ? "Cho phép" : "Chặn",
-                  "Khóa API Polar": o.apiTokenSet ? "Đã đặt" : "Thiếu",
+                  "Khóa API": o.apiTokenSet ? "Đã đặt" : "Thiếu",
                   "Khóa webhook": o.webhookSecretSet ? "Đã đặt" : "Thiếu",
                   "Sổ credit": o.ledgerReady ? "Sẵn sàng" : "Chưa kết nối",
                   "Sự kiện chờ": o.pendingEvents,
@@ -101,9 +109,9 @@ function Dashboard() {
                 ))}
               </dl>
               <p>
-                {o.apiTokenSet && o.webhookSecretSet
-                  ? "Hãy đối chiếu sản phẩm ở Bảng giá để kiểm tra quyền truy cập Polar."
-                  : "Có thể chuẩn bị giá tại Bảng giá. Cần kết nối Polar và cấu hình webhook trước khi mở bán."}{" "}
+                {selected?.missing.length
+                  ? "Để mở bán bằng " + o.providerName + " còn thiếu: " + missingSteps(selected) + "."
+                  : "Đủ điều kiện bán bằng " + o.providerName + "."}{" "}
                 Tạm dừng chỉ chặn phiên mới, đơn đã thu vẫn được xử lý.
               </p>
               {publish ? (
@@ -124,8 +132,10 @@ function Dashboard() {
               )}
             </div>
           )
+        ) : tab === "Cổng thanh toán" ? (
+          !o || query.isError ? <Loading query={query} /> : <Providers salesEnabled={o.salesEnabled} onOffers={() => setTab("Bảng giá")} />
         ) : tab === "Bảng giá" ? (
-          !o || query.isError ? <Loading query={query}/> : <Offers key={String(connected)+o.organizationId} connected={connected} />
+          providers.isError || !providers.data ? <Loading query={providers} /> : <Offers cards={providers.data} />
         ) : tab === "Đơn hàng" ? (
           <Orders />
         ) : tab === "Thuê bao" ? (
