@@ -8,6 +8,8 @@ import {
   creditEntries,
   creditLots,
   jobAllocations,
+  mediaSteps,
+  providerCalls,
   quotaCounters,
   quotaReservations,
   studioAudit,
@@ -162,6 +164,14 @@ export function settle(db: Db, original: Job, input: Conclusion): Promise<boolea
         .update(aiJobs)
         .set({ ...usage, chargedCredits: charged, finishedAt: new Date() })
         .where(isOpen),
+      // Chốt ví và nhả suất đồng thời trong cùng giao dịch. Không chờ lịch
+      // quét khi CMS đối soát hoặc Worker dừng ngay sau khi chốt.
+      ...(outcome && job.snapshot && !job.snapshot.agent
+        ? [
+            db.update(providerCalls).set({ closedAt: new Date() }).where(eq(providerCalls.jobId, jobId)),
+            db.update(mediaSteps).set({ phase: "done", lease: null, nextAt: null, outcome }).where(eq(mediaSteps.jobId, jobId)),
+          ]
+        : []),
     ]);
     return true;
   });
@@ -173,6 +183,10 @@ export async function settleManagedJob(db: Db, input: MediaSettlement, review?: 
   if (job.chargedCredits !== null) return false;
   const s = job.snapshot;
   const delivered = input.outcome === "success";
+  const lost = input.outcome === "undelivered";
+  if (lost && (s.refundPercent !== 100 || job.request.capability !== "speech.generate.v1" || job.resultKey || job.providerRequestId)) {
+    throw new AppError("invalid_state", "Không thể tự chốt giọng đọc");
+  }
   if (delivered && !input.resultKey) throw new AppError("invalid_state", "Chưa xác minh kết quả");
   const units = input.units ?? job.units ?? s.units;
   if (!Number.isSafeInteger(units) || units < 0) throw new AppError("invalid_state", "Lượng sử dụng không hợp lệ");
@@ -197,7 +211,7 @@ export async function settleManagedJob(db: Db, input: MediaSettlement, review?: 
     settledBy: review?.actor,
     reason: review?.reason,
     outcome: input.outcome,
-    error: delivered ? null : "Không giao được kết quả",
+    error: delivered ? null : lost ? "Không nhận được âm thanh. Đã nhả credit, chưa xác định phí nhà cung cấp." : "Không giao được kết quả",
   });
 }
 

@@ -85,13 +85,17 @@ export function AddModel({
   const suggested = knownModel(provider, purpose);
   const kind = kindOfCapability(purpose);
   const fits = (listed ?? []).filter((name) => [kind, null].includes(guessKind(name)));
+  // ViLao liệt kê cả tên nhóm "tts" khi khóa chỉ có quyền gọi từng model con.
+  const directSpeech = provider === "vilao" && kind === "speech"
+    ? fits.find((name) => name === "eleven_v4") ?? fits.find((name) => guessKind(name) === "speech" && name !== "tts")
+    : undefined;
   const preset = !listed
     ? canList && busy
       ? undefined
       : suggested
     : suggested && listed.includes(suggested)
       ? suggested
-      : fits.find((name) => guessKind(name) === kind);
+      : directSpeech ?? fits.find((name) => guessKind(name) === kind && !(provider === "vilao" && name === "tts"));
   const model = typed ?? preset ?? "";
   const guessed = guessKind(model);
   const setup = ModelName.safeParse(model).success ? modelSetup(provider, model, purpose) : null;

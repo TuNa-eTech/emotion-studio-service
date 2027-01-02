@@ -6,7 +6,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { httpProvider } from "../src/ai/media-provider.ts";
 import { simulated } from "../src/ai/simulated.ts";
 import { createDb } from "../src/db/client.ts";
-import { mediaSteps, providerCalls, studioAudit } from "../src/db/schema/index.ts";
+import { aiJobs, mediaSteps, providerCalls, studioAudit } from "../src/db/schema/index.ts";
 import { createAdminApp } from "../src/routes/admin/index.ts";
 import { createPublicApp } from "../src/routes/public/index.ts";
 import { requireApp } from "../src/services/apps.ts";
@@ -35,6 +35,10 @@ const cases = [
   ["video.edit.v1", ["source"], "ok"],
   ["video.extend.v1", ["source"], "ok"],
   ["speech.generate.v1", [], "ok"],
+  ["speech.generate.v1", [], "speechDenied"],
+  ["speech.generate.v1", [], "speechTimeout"],
+  ["speech.generate.v1", [], "speechPartial"],
+  ["speech.generate.v1", [], "speechLegacy"],
   ["video.generate.v1", [], "vilao"],
   ["video.generate.v1", [], "ambiguous"],
   ["video.generate.v1", [], "recover"],
@@ -61,6 +65,7 @@ it.each(cases)(
     const image = capability.startsWith("image.");
     const video = capability.startsWith("video.");
     const speech = capability === "speech.generate.v1";
+    const partial = resultType === "partial" || resultType === "freeFailure" || resultType === "speechPartial";
     const viaVilao = resultType === "vilao" || resultType === "ambiguous";
     const durationMs = viaVilao ? 8000 : 5000;
     const provider = video && !viaVilao ? "runway" : "vilao";
@@ -129,7 +134,7 @@ it.each(cases)(
       roles: [...new Set<string>(roles)],
       maxCount: 1,
       allowAudio: false,
-      refundPercent: resultType === "partial" || resultType === "freeFailure" ? 75 : null,
+      refundPercent: partial ? 75 : speech ? 100 : null,
       price: { unit: "request", per: 1, costMicros: 10000, manualCredits: 20000, formula: null },
     };
     const settings = {
@@ -305,6 +310,14 @@ it.each(cases)(
                       { headers: { "Content-Type": "audio/wav" } },
                     ),
                   ];
+    if (resultType === "speechTimeout" || resultType === "speechPartial") {
+      responses.splice(0, responses.length, new Response(null, { status: 504 }));
+    }
+    if (resultType === "speechDenied") {
+      responses.splice(0, responses.length, Response.json({
+        error: { code: "FORBIDDEN", type: "permission_error", message: "Please subscribe to model in the API Key: " + model },
+      }, { status: 403 }));
+    }
     const transport = vi.fn<typeof fetch>(async () => {
       const response = responses.shift();
       if (!response) throw new Error("Lần gọi ngoài dự kiến");
@@ -315,7 +328,30 @@ it.each(cases)(
         runtime: mediaRuntime,
         provider: (_, context) => httpProvider(context, transport),
       });
+    if (resultType === "speechLegacy") {
+      await db.update(aiJobs).set({ status: "needs_review" }).where(eq(aiJobs.id, id));
+      await db.update(providerCalls).set({ submittedAt: new Date() }).where(eq(providerCalls.jobId, id));
+      await db.update(mediaSteps).set({
+        phase: "review", reason: "Mất phản hồi khi gửi, cần đối soát", nextAt: null,
+      }).where(eq(mediaSteps.jobId, id));
+      await sweepMediaJobs(local, db);
+      await sweepMediaJobs(local, db);
+      await process();
+      expect(transport).not.toHaveBeenCalled();
+      expect(await (await request("GET", "/jobs/" + id)).json()).toMatchObject({ status: "failed", chargedCredits: 0 });
+      const call = await db.select().from(providerCalls).where(eq(providerCalls.jobId, id)).get();
+      expect(call?.actualMicros).toBeNull();
+      expect(call?.closedAt).toBeTruthy();
+      expect(await (await manage("POST", "/wallets/audit", {})).json()).toMatchObject({ exceptions: [] });
+      return;
+    }
     await process();
+    if (resultType === "speechPartial") {
+      await sweepMediaJobs(local, db);
+      expect(await (await request("GET", "/jobs/" + id)).json()).toMatchObject({ status: "needs_review", chargedCredits: null });
+      expect(transport).toHaveBeenCalledTimes(1);
+      return;
+    }
     if (video) {
       await manage("PATCH", "/connections/" + providerAccountId, { revision: 1, secret: crypto.randomUUID(), reason });
       await manage("PUT", "/safety", { ...safety, revision: 1, paused: true });
@@ -368,6 +404,8 @@ it.each(cases)(
         const path = "/jobs/" + id + "/resolve";
         const resolution = { outcome: "unbilled", reason: "Có xác nhận miễn phí" };
         await manage("POST", path, resolution);
+        expect((await db.select().from(providerCalls).where(eq(providerCalls.jobId, id)).get())?.closedAt).toBeTruthy();
+        expect((await db.select().from(mediaSteps).where(eq(mediaSteps.jobId, id)).get())?.phase).toBe("done");
         await manage("POST", path, resolution, 422);
         await sweepMediaJobs(local, db);
         await process();
@@ -379,6 +417,10 @@ it.each(cases)(
           "https://api.vilao.ai/v1/videos/video_fixture/content?model=sora-2",
         ]);
       }
+    }
+    if (resultType === "speechTimeout") {
+      await process();
+      expect((await db.select().from(mediaSteps).where(eq(mediaSteps.jobId, id)).get())?.outcome).toBe("undelivered");
     }
     const result = await (await request("GET", "/jobs/" + id)).json<{ status: string; chargedCredits: number }>();
     expect(result).toMatchObject({
@@ -396,7 +438,7 @@ it.each(cases)(
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({
       estimatedMicros: 10000,
-      actualMicros: resultType === "freeFailure" || resultType === "ambiguous" ? 0 : provider === "runway" ? 8800 : null,
+      actualMicros: resultType === "freeFailure" || resultType === "ambiguous" || resultType === "speechDenied" ? 0 : provider === "runway" ? 8800 : null,
     });
     expect(calls[0]!.closedAt).toBeTruthy();
     expect(transport.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1);

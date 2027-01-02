@@ -29,6 +29,7 @@ import { mediaRuntime, type MediaRuntime } from "./media-runtime.ts";
 
 const LEASE_MS = 8 * 60_000;
 const READ_LIMIT = 100;
+const lostResponse = "Mất phản hồi khi gửi, cần đối soát";
 type Step = typeof mediaSteps.$inferSelect;
 type Job = typeof aiJobs.$inferSelect;
 type Dependencies = { runtime: MediaRuntime; provider: typeof mediaProvider };
@@ -168,14 +169,14 @@ class MediaRun {
         .where(and(eq(providerCalls.id, call.id), leased(jobId, lease)));
     }
     try {
-      await this.deps.runtime.settleManagedJob(db, {
+      const settled = await this.deps.runtime.settleManagedJob(db, {
         jobId,
         outcome,
         resultKey,
         units: call.units,
         providerRequestId: call.externalId ?? undefined,
       });
-      await closeTerminal(db, jobId);
+      if (!settled) await closeTerminal(db, jobId);
     } catch {
       await this.retry("settling");
     }
@@ -317,7 +318,13 @@ class MediaRun {
       if (e instanceof ProviderFault && e.kind === "unbilled") {
         return this.received({ status: "failed", actualMicros: 0, externalId: e.externalId }, adapter);
       }
-      return this.review("Mất phản hồi khi gửi, cần đối soát", e instanceof ProviderFault ? e.externalId : undefined);
+      const evidence = e instanceof ProviderFault ? e.externalId : undefined;
+      // Speech trả tệp đồng bộ. Khi không có mã tra lại và chính sách hoàn
+      // toàn bộ, phí người dùng luôn bằng 0 dù chưa biết giá vốn thực tế.
+      if (this.request.capability === "speech.generate.v1" && this.snapshot?.refundPercent === 100 && !evidence) {
+        return this.settle("undelivered");
+      }
+      return this.review(lostResponse, evidence);
     }
     await this.received(receipt, adapter);
   }
@@ -400,6 +407,30 @@ export async function sweepMediaJobs(env: Env, db: Db, now = new Date()) {
     .orderBy(asc(mediaSteps.nextAt))
     .limit(100);
   for (const { jobId } of due) await enqueue(env, jobId, 0);
+
+  // Khôi phục các lần mất phản hồi từ phiên bản trước. Không chạm công
+  // việc còn mã tra cứu, còn tệp hoặc cần biết chi phí mới chốt được ví.
+  const lostSpeech = await db
+    .select({ jobId: mediaSteps.jobId })
+    .from(aiJobs)
+    .innerJoin(mediaSteps, eq(mediaSteps.jobId, aiJobs.id))
+    .innerJoin(providerCalls, eq(providerCalls.jobId, aiJobs.id))
+    .where(and(
+      eq(aiJobs.status, "needs_review"),
+      eq(mediaSteps.phase, "review"),
+      eq(mediaSteps.reason, lostResponse),
+      isNull(aiJobs.chargedCredits),
+      isNull(aiJobs.resultKey),
+      isNull(aiJobs.providerRequestId),
+      isNull(providerCalls.externalId),
+      isNull(providerCalls.closedAt),
+      sql`json_extract(${aiJobs.request}, '$.capability') = 'speech.generate.v1'
+          AND json_extract(${aiJobs.snapshot}, '$.refundPercent') = 100`,
+    ))
+    .limit(8);
+  for (const { jobId } of lostSpeech) {
+    await mediaRuntime.settleManagedJob(db, { jobId, outcome: "undelivered" });
+  }
 }
 
 // Chỉ tiếp tục tra cứu mã video đã nhận từ biên nhận. Mã HTTP khi mất phản hồi

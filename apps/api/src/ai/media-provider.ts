@@ -123,7 +123,21 @@ export function httpProvider(context: ProviderContext, transport: typeof fetch =
     });
     if (!response.ok) {
       const id = response.headers.get("x-request-id");
-      await response.body?.cancel();
+      // Cổng ViLao có thể liệt kê tên nhóm trong /models dù khóa chỉ được
+      // phép gọi model con. Chỉ nhận đúng phản hồi từ chối trước khi tạo.
+      if (payload && vilao && path === "audio/speech" && response.status === 403) {
+        const body = await json(response, 4096).catch(() => null);
+        const error = body && typeof body.error === "object" ? (body.error as Json | null) : null;
+        if (
+          error?.code === "FORBIDDEN" &&
+          error.type === "permission_error" &&
+          error.message === "Please subscribe to model in the API Key: " + model
+        ) {
+          throw new ProviderFault("unbilled", validExternalId(id) ? id : undefined);
+        }
+      } else {
+        await response.body?.cancel();
+      }
       // ViLao xác nhận chặn tại cổng nếu tài khoản hết tiền. Không suy ra
       // miễn phí từ mã 4xx/5xx khác hoặc từ nội dung báo lỗi tùy ý.
       if (payload && vilao && response.status === 402) {

@@ -247,3 +247,22 @@ it.each(["http", "mock"])("cùng giao diện gửi, tra cứu và tải %s", asy
   expect(await client.poll(externalId)).toEqual({ status: "complete", externalId });
   expect((await client.fetch(externalId)).map((f) => f.mimeType)).toEqual(["video/mp4"]);
 });
+
+describe("Từ chối trước khi tạo giọng đọc", () => {
+  const speech = { capability: "speech.generate.v1", input: { text: "Xin chào", voice: "alloy" } };
+  const message = "Please subscribe to model in the API Key: tts-1";
+  const denied = (detail: string) =>
+    Response.json({ error: { code: "FORBIDDEN", type: "permission_error", message: detail } }, { status: 403 });
+
+  it("nhận diện đúng lỗi chưa đăng ký model của ViLao, không gửi lại", async () => {
+    const { adapter, transport } = mock("tts-1", denied(message));
+    await expect(adapter.submit(speech, [])).rejects.toMatchObject({ kind: "unbilled" });
+    expect(transport).toHaveBeenCalledTimes(1);
+  });
+
+  it("không suy ra phí khi thiếu bằng chứng hoặc sai model", async () => {
+    for (const reply of [denied(message + "-x"), new Response(null, { status: 403 }), denied("Forbidden")]) {
+      await expect(mock("tts-1", reply).adapter.submit(speech, [])).rejects.toMatchObject({ kind: "ambiguous" });
+    }
+  });
+});

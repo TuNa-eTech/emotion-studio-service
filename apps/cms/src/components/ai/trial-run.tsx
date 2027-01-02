@@ -70,6 +70,7 @@ export function TrialRun({
   const video = m.capability === "video.generate.v1";
   const edit = m.capability === "image.edit.v1";
   const [text, write] = useState(speech ? "Xin chào, đây là giọng đọc thử." : "Một chiếc cốc gốm trên bàn gỗ, ánh sáng buổi sáng");
+  const [voice, setVoice] = useState("alloy");
   const [ratio, setRatio] = useState(m.aspectRatios[0]);
   const [resolution, setResolution] = useState(m.resolutions[0]);
   const [duration, setDuration] = useState(m.durationsMs[0]);
@@ -103,7 +104,7 @@ export function TrialRun({
         if (edit && !file) throw new Error("missing");
         const request = (
           speech
-            ? { capability: m.capability, input: { text, voice: "alloy" } }
+            ? { capability: m.capability, input: { text, voice } }
             : {
                 capability: m.capability,
                 input: {
@@ -157,6 +158,17 @@ export function TrialRun({
           />
         </Field>
         <div className={grid}>
+          {speech && (
+            <Choice
+              title="Giọng đọc thử"
+              options={choices(["alloy", "echo", "nova"])}
+              value={voice}
+              set={(v) => {
+                setVoice(v);
+                show(undefined);
+              }}
+            />
+          )}
           {edit && (
             <Field title={"Ảnh cần sửa (PNG hoặc JPEG, tối đa " + TRIAL_IMAGE_BYTES / 1024 / 1024 + " MB)"}>
               <Input ref={picture} type="file" accept="image/png,image/jpeg" />
@@ -189,6 +201,9 @@ export function TrialRun({
               {result.status === "passed" ? "App nhận được kết quả này" : result.status === "waiting" ? "Đang tạo" : "Chưa đạt"}
             </Status>
             {result.problem && <p>{result.problem}</p>}
+            {speech && account.provider === "vilao" && result.httpStatus === 403 && (
+              <p>Chọn tên model giọng đọc đã đăng ký trực tiếp trên khóa ViLao. Tên nhóm có thể xuất hiện trong danh sách dù khóa chưa có quyền gọi.</p>
+            )}
             {result.status === "waiting" && (
               <p>Video có thể mất tới 20 phút. Giữ trang này mở, CMS tự kiểm tra mỗi 15 giây.</p>
             )}

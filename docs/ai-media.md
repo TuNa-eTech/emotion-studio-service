@@ -4,7 +4,15 @@
 
 ## Ma trận adapter
 
-[ViLao API Reference](https://vilao.ai/docs/api-reference) mô tả các trường khi mở từng mục. Endpoint phụ thuộc tài khoản. Kết nối loại ViLao chỉ dùng `https://api.vilao.ai/v1`. Model ngoài bảng này và kết nối `custom` dùng quy tắc chung của API tương thích OpenAI: tạo và sửa ảnh, tạo video từ chữ, lời đọc. Phần đó mới thử giả, chưa gọi dịch vụ thật. Chất lượng chỉ gửi đi khi là Low, Medium, High, Standard hoặc HD. Cần đối chiếu endpoint và đăng ký model của tài khoản trước khi mở. Giới hạn của Worker dưới đây có thể hẹp hơn khả năng nhà cung cấp.
+[ViLao API Reference](https://vilao.ai/docs/api-reference) mô tả các trường khi mở từng mục. Endpoint phụ thuộc tài khoản. Kết nối loại ViLao chỉ dùng `https://api.vilao.ai/v1`. Model ngoài bảng này và kết nối `custom` dùng quy tắc chung của API tương thích OpenAI: tạo và sửa ảnh, tạo video từ chữ, lời đọc. Kết nối tùy chỉnh cần kiểm tra riêng trên đúng khóa. Chất lượng chỉ gửi đi khi là Low, Medium, High, Standard hoặc HD. Cần đối chiếu endpoint và đăng ký model của tài khoản trước khi mở. Giới hạn của Worker dưới đây có thể hẹp hơn khả năng nhà cung cấp.
+
+### Giọng đọc qua ViLao
+
+Tên nhóm `tts` có thể xuất hiện trong danh sách dù khóa chỉ gọi được model con. Ưu tiên tên trực tiếp đã đăng ký. Dùng mục Chạy thử trong CMS để kiểm tra WAV thực tế với giọng của desktop. Cấu hình sản xuất đã xác minh tiếng Việt qua `eleven_v4`.
+
+- Chỉ coi phản hồi 403 của Speech API là từ chối trước khi tổng hợp khi cả mã, loại và nội dung lỗi đăng ký khớp đúng model đã gửi.
+- Nếu mất phản hồi, không có mã tra lại và chính sách của job hoàn 100%, hệ thống chốt `undelivered` và nhả credit. Giá vốn thực tế vẫn chưa biết. Không gửi lại yêu cầu tới nhà cung cấp. Lịch quét xử lý các job cũ cùng điều kiện.
+- Với chính sách khác hoặc có bằng chứng cần kiểm tra, giữ bước đối soát. Chốt ví và nhả suất trong một giao dịch, kể cả khi kết luận từ CMS.
 
 ### Cách gọi từng model
 

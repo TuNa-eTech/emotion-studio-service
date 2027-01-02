@@ -134,7 +134,7 @@ export const providerCalls = sqliteTable(
 );
 
 export type MediaPhase = "queued" | "submitting" | "polling" | "fetching" | "settling" | "review" | "done";
-export type MediaOutcome = "success" | "unsubmitted" | "unbilled" | "billed_failure";
+export type MediaOutcome = "success" | "unsubmitted" | "unbilled" | "billed_failure" | "undelivered";
 
 export const mediaSteps = sqliteTable(
   "media_steps",
